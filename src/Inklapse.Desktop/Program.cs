@@ -372,7 +372,7 @@ public sealed class MainWindow : Window
             updatingHistory = true;
             historyList.ItemsSource = canvas.HistoryLabels;
             historyList.SelectedIndex = canvas.HistoryPosition;
-            timelineView.Update(canvas.FrameStarts, canvas.FrameDurations, canvas.SelectedFrame, (double)(fps.Value ?? 12));
+            timelineView.Update(canvas.FrameStarts, canvas.FrameDurations, canvas.SelectedFrame, (double)(fps.Value ?? 12), canvas);
             updatingHold = true;
             hold.Value = canvas.SelectedFrameDuration;
             updatingHold = false;

@@ -28,6 +28,7 @@ public sealed class DrawingCanvas : Control
     public int SelectedFrameDuration => durations[SelectedFrame];
     public int[] FrameDurations => durations.ToArray();
     public int[] FrameStarts => starts.ToArray();
+    public int TimelineRevision { get; private set; }
     public int PlaybackFrameIndex { get; set; } = 0;
     public bool OnionSkin { get; set; } = true;
     public bool IsPlaying { get; set; }
@@ -353,6 +354,7 @@ public sealed class DrawingCanvas : Control
 
     private void Changed()
     {
+        TimelineRevision++;
         InvalidateVisual();
         DrawingChanged?.Invoke();
     }
