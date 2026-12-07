@@ -110,8 +110,12 @@ public sealed class MainWindow : Window
         var opacity = new NumericUpDown { Minimum = 1, Maximum = 100, Increment = 5, Value = 100, FormatString = "0" };
         var palette = new[] { "#161923", "#E6526B", "#F4A340", "#F6D85D", "#48B89C", "#538AED", "#A67AF5", "#FFFFFF" };
         var colorSwatches = new UniformGrid { Columns = 4, Rows = 2, Margin = new Thickness(4) };
+        var savedColors = SavedColors.Load();
+        var savedColorSwatches = new WrapPanel { Margin = new Thickness(4) };
         var activeColor = new Border { Width = 38, Height = 38, CornerRadius = new CornerRadius(5), Background = Brush.Parse(palette[0]) };
         var pickColor = new Button { Content = "Drawing color…", Background = Brush.Parse("#5148B7"), FontWeight = FontWeight.SemiBold };
+        var saveColor = new Button { Content = "Save color" };
+        ToolTip.SetTip(saveColor, "Keep this color across app upgrades");
         var focusColorSwatch = new Border { Width = 30, Height = 30, CornerRadius = new CornerRadius(5), Background = Brush.Parse(palette[0]) };
         var focusColorButton = new Button
         {
@@ -140,6 +144,29 @@ public sealed class MainWindow : Window
             swatch.Click += (_, _) => SetColor(color);
             colorSwatches.Children.Add(swatch);
         }
+        void RefreshSavedColors()
+        {
+            savedColorSwatches.Children.Clear();
+            foreach (var color in savedColors)
+            {
+                var swatch = new Button { Width = 31, Height = 31, Margin = new Thickness(2), Padding = new Thickness(0), Background = Brush.Parse(color), BorderThickness = new Thickness(1), BorderBrush = Brush.Parse("#A8AFBF") };
+                ToolTip.SetTip(swatch, color);
+                swatch.Click += (_, _) => SetColor(color);
+                savedColorSwatches.Children.Add(swatch);
+            }
+        }
+        RefreshSavedColors();
+        saveColor.Click += (_, _) =>
+        {
+            if (savedColors.Contains(selectedColor, StringComparer.OrdinalIgnoreCase)) return;
+            if (savedColors.Count == 32) savedColors.RemoveAt(0);
+            savedColors.Add(selectedColor);
+            try { SavedColors.Save(savedColors); }
+            catch (IOException) { savedColors.Remove(selectedColor); saveColor.Content = "Save failed"; return; }
+            catch (UnauthorizedAccessException) { savedColors.Remove(selectedColor); saveColor.Content = "Save failed"; return; }
+            saveColor.Content = "Save color";
+            RefreshSavedColors();
+        };
         async Task ChooseDrawingColor()
         {
             var chosen = await ColorPickerDialog.Show(this, Color.Parse(selectedColor));
@@ -153,7 +180,7 @@ public sealed class MainWindow : Window
             Orientation = Orientation.Horizontal,
             Spacing = 8,
             Margin = new Thickness(10, 0),
-            Children = { activeColor, pickColor }
+            Children = { activeColor, pickColor, saveColor }
         };
         brushSize.ValueChanged += (_, _) => UpdateBrush();
         opacity.ValueChanged += (_, _) => UpdateBrush();
@@ -639,6 +666,8 @@ public sealed class MainWindow : Window
         var brushPanel = new StackPanel { Margin = new Thickness(2, 0, 8, 0), Spacing = 9, Background = Brush.Parse("#1D2028") };
         brushPanel.Children.Add(new TextBlock { Text = "DRAWING COLOR  /  BRUSH & SHAPES", FontSize = 11, FontWeight = FontWeight.SemiBold, Margin = new Thickness(10, 10, 10, 0), Foreground = Brush.Parse("#B7AFFA"), TextWrapping = TextWrapping.Wrap });
         brushPanel.Children.Add(colorSwatches);
+        brushPanel.Children.Add(new TextBlock { Text = "SAVED COLORS", FontSize = 11, FontWeight = FontWeight.SemiBold, Margin = new Thickness(10, 6, 10, 0), Foreground = Brush.Parse("#9FA8BC") });
+        brushPanel.Children.Add(savedColorSwatches);
         brushPanel.Children.Add(new TextBlock { Text = "OBJECT  /  ASSETS", FontSize = 11, FontWeight = FontWeight.SemiBold, Margin = new Thickness(10, 10, 10, 4), Foreground = Brush.Parse("#9FA8BC") });
         brushPanel.Children.Add(backgroundMode);
         brushPanel.Children.Add(importImage);
