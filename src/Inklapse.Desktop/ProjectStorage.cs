@@ -1,11 +1,13 @@
 ﻿using System.Text.Json;
 
 namespace Inklapse.Desktop;
+using SkiaSharp;
 
 public sealed record InkPoint(double X, double Y);
 public sealed record InkStyle(string Color, double Width, double Opacity = 1);
 public sealed record FrameExposure(int Frame, int Start, int Duration);
-public sealed record ProjectFile(int Version, int Width, int Height, double Fps, InkPoint[][][] Frames, int[]? FrameDurations = null, InkStyle[][]? StrokeStyles = null, InkPoint[][]? Background = null, InkStyle[]? BackgroundStyles = null, int[]? FrameStarts = null, FrameExposure[]? ExtraExposures = null);
+public sealed record CanvasObject(Guid Id, string Kind, double X, double Y, double Width, double Height, string? Text = null, string FontFamily = "Arial", double FontSize = 48, string Color = "#161923", string? PngBase64 = null);
+public sealed record ProjectFile(int Version, int Width, int Height, double Fps, InkPoint[][][] Frames, int[]? FrameDurations = null, InkStyle[][]? StrokeStyles = null, InkPoint[][]? Background = null, InkStyle[]? BackgroundStyles = null, int[]? FrameStarts = null, FrameExposure[]? ExtraExposures = null, CanvasObject[][]? FrameObjects = null);
 
 public static class ProjectStorage
 {
@@ -27,6 +29,41 @@ public static class ProjectStorage
         if (project.ExtraExposures is { } extras &&
             (extras.Length > 100000 || extras.Any(clip => clip == null || clip.Frame < 0 || clip.Frame >= project.Frames.Length || clip.Start is < 0 or > 1000000 || clip.Duration is < 1 or > 1000)))
             throw new InvalidDataException("Invalid repeated frame exposures.");
+        if (project.FrameObjects is { } objectFrames)
+        {
+            if (objectFrames.Length != project.Frames.Length || objectFrames.Any(items => items == null) || objectFrames.Sum(items => items.Length) > 10000)
+                throw new InvalidDataException("Invalid frame objects.");
+            long imageBytes = 0;
+            var ids = new HashSet<Guid>();
+            foreach (var item in objectFrames.SelectMany(items => items))
+            {
+                if (item == null || item.Id == Guid.Empty || !ids.Add(item.Id) || item.Kind is not ("Text" or "Image") ||
+                    !double.IsFinite(item.X) || !double.IsFinite(item.Y) || !double.IsFinite(item.Width) || !double.IsFinite(item.Height) ||
+                    item.X < 0 || item.Y < 0 || item.Width < 10 || item.Height < 10 || item.X + item.Width > project.Width + 0.001 || item.Y + item.Height > project.Height + 0.001)
+                    throw new InvalidDataException("Invalid object bounds or identity.");
+                if (item.Kind == "Text")
+                {
+                    if (item.Text == null || item.Text.Length > 10000 || item.FontFamily == null || item.FontFamily.Length is < 1 or > 100 ||
+                        !double.IsFinite(item.FontSize) || item.FontSize is < 6 or > 300 ||
+                        !System.Text.RegularExpressions.Regex.IsMatch(item.Color, "^#[0-9A-Fa-f]{6}$"))
+                        throw new InvalidDataException("Invalid text object.");
+                }
+                else
+                {
+                    if (item.PngBase64 == null || item.PngBase64.Length > 24_000_000) throw new InvalidDataException("Invalid image object.");
+                    byte[] bytes;
+                    try { bytes = Convert.FromBase64String(item.PngBase64); }
+                    catch (FormatException) { throw new InvalidDataException("Invalid image encoding."); }
+                    imageBytes += bytes.Length;
+                    if (imageBytes > 40_000_000 || bytes.Length < 8 || !bytes.AsSpan(0, 8).SequenceEqual(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 }))
+                        throw new InvalidDataException("Invalid embedded PNG image.");
+                    using var imageStream = new MemoryStream(bytes);
+                    using var codec = SKCodec.Create(imageStream);
+                    if (codec == null || codec.Info.Width is < 1 or > 8192 || codec.Info.Height is < 1 or > 8192 || (long)codec.Info.Width * codec.Info.Height > 32_000_000)
+                        throw new InvalidDataException("Invalid embedded image dimensions.");
+                }
+            }
+        }
         if (project.StrokeStyles != null &&
             (project.StrokeStyles.Length != project.Frames.Length ||
              project.StrokeStyles.Where((styles, i) => styles == null || styles.Length != project.Frames[i].Length)

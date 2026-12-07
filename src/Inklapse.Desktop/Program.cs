@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Layout;
 using Avalonia.Input;
+using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
 using Avalonia.Styling;
 using Avalonia.Themes.Fluent;
@@ -72,10 +73,13 @@ public sealed class MainWindow : Window
             }
         });
         var canvas = new DrawingCanvas();
-        var toolGrid = new UniformGrid { Columns = 2, Rows = 2, Margin = new Thickness(2) };
+        var toolGrid = new UniformGrid { Columns = 1, Rows = 8, Margin = new Thickness(4) };
         var toolButtons = new Dictionary<DrawingTool, Button>();
+        CheckBox? backgroundModeControl = null;
         void SelectTool(DrawingTool selected)
         {
+            if (selected is (DrawingTool.Select or DrawingTool.Text or DrawingTool.Image) && backgroundModeControl != null)
+                backgroundModeControl.IsChecked = false;
             canvas.Tool = selected;
             foreach (var (tool, button) in toolButtons)
                 button.Background = Brush.Parse(tool == selected ? "#6258DC" : "#303544");
@@ -148,6 +152,7 @@ public sealed class MainWindow : Window
         object savedState = canvas.DocumentState;
         double savedFps = 12;
         bool fileBusy = false, closeApproved = false;
+        Action commitObjectInputs = () => { };
         bool IsDirty() => canvas.HasActiveStroke || !ReferenceEquals(savedState, canvas.DocumentState) ||
             (double)(fps.Value ?? 12) != savedFps;
         var documentName = new TextBlock { MaxWidth = 200, TextTrimming = TextTrimming.CharacterEllipsis, FontSize = 13, Foreground = Brush.Parse("#A8AFBF"), VerticalAlignment = VerticalAlignment.Center };
@@ -158,6 +163,7 @@ public sealed class MainWindow : Window
         async Task<bool> SaveProject(bool choosePath)
         {
             StopPlayback();
+            commitObjectInputs();
             canvas.CompleteStroke();
             try
             {
@@ -197,6 +203,7 @@ public sealed class MainWindow : Window
             if (fileBusy) return;
             fileBusy = true;
             StopPlayback();
+            commitObjectInputs();
             canvas.CompleteStroke();
             if (Content is Control content) content.IsEnabled = false;
             try { await action(); }
@@ -241,6 +248,66 @@ public sealed class MainWindow : Window
             }
             catch (Exception ex) { await EditorDialog.Show(this, "Could not open project", ex.Message, "OK"); }
         }
+        async Task ImportImageAt(Point position)
+        {
+            try
+            {
+                var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+                {
+                    Title = "Import image as editable object", AllowMultiple = false,
+                    FileTypeFilter = new[] { new FilePickerFileType("Images") { Patterns = new[] { "*.png", "*.jpg", "*.jpeg", "*.webp", "*.bmp" } } }
+                });
+                if (files.Count == 0) return;
+                using var file = files[0];
+                await using var stream = await file.OpenReadAsync();
+                var image = ImageAsset.Normalize(await ReadImageBytes(stream));
+                canvas.AddImageAt(position, image.Png, image.Width, image.Height);
+                SelectTool(DrawingTool.Select);
+            }
+            catch (Exception ex) { await EditorDialog.Show(this, "Could not import image", ex.Message, "OK"); }
+        }
+        async Task PasteImage()
+        {
+            try
+            {
+                var clipboard = Clipboard;
+                if (clipboard == null) return;
+                using var bitmap = await clipboard.TryGetBitmapAsync();
+                if (bitmap != null)
+                {
+                    using var memory = new MemoryStream();
+                    bitmap.Save(memory, Avalonia.Media.Imaging.PngBitmapEncoderOptions.Default);
+                    var image = ImageAsset.Normalize(memory.ToArray());
+                    canvas.AddImageAt(canvas.LastDocumentPoint, image.Png, image.Width, image.Height);
+                    SelectTool(DrawingTool.Select);
+                    return;
+                }
+                var files = await clipboard.TryGetFilesAsync();
+                if (files?.FirstOrDefault() is IStorageFile file)
+                {
+                    await using var stream = await file.OpenReadAsync();
+                    var image = ImageAsset.Normalize(await ReadImageBytes(stream));
+                    canvas.AddImageAt(canvas.LastDocumentPoint, image.Png, image.Width, image.Height);
+                    SelectTool(DrawingTool.Select);
+                    return;
+                }
+                await EditorDialog.Show(this, "No image to paste", "Copy an image or image file, then paste it into the stage.", "OK");
+            }
+            catch (Exception ex) { await EditorDialog.Show(this, "Could not paste image", ex.Message, "OK"); }
+        }
+        static async Task<byte[]> ReadImageBytes(Stream stream)
+        {
+            using var memory = new MemoryStream();
+            var buffer = new byte[81920];
+            int read;
+            while ((read = await stream.ReadAsync(buffer)) > 0)
+            {
+                if (memory.Length + read > 32_000_000) throw new InvalidDataException("Image must be smaller than 32 MB.");
+                await memory.WriteAsync(buffer.AsMemory(0, read));
+            }
+            return memory.ToArray();
+        }
+        canvas.ImagePlacementRequested += async point => await ImportImageAt(point);
         open.Click += async (_, _) => await FileAction(OpenProject);
         save.Click += async (_, _) => await FileAction(async () => { await SaveProject(false); });
         saveAs.Click += async (_, _) => await FileAction(async () => { await SaveProject(true); });
@@ -349,6 +416,18 @@ public sealed class MainWindow : Window
                 e.Handled = true;
                 return;
             }
+            if (e.Key == Key.Delete && e.KeyModifiers == KeyModifiers.None && canvas.IsKeyboardFocusWithin && canvas.SelectedObject != null)
+            {
+                canvas.DeleteSelectedObject();
+                e.Handled = true;
+                return;
+            }
+            if (e.KeyModifiers == primary && e.Key == Key.V && canvas.IsKeyboardFocusWithin)
+            {
+                e.Handled = true;
+                await PasteImage();
+                return;
+            }
             if (e.KeyModifiers == primary && e.Key == Key.N)
             {
                 e.Handled = true;
@@ -420,24 +499,32 @@ public sealed class MainWindow : Window
         layout.RowDefinitions[3].MinHeight = 150;
         layout.Children.Add(toolbar);
         canvas.Margin = new Thickness(30);
-        var workspace = new Grid { ColumnDefinitions = new ColumnDefinitions("92,6,250,6,*,6,220") };
-        workspace.ColumnDefinitions[0].MinWidth = 80;
+        var workspace = new Grid { ColumnDefinitions = new ColumnDefinitions("60,6,250,6,*,6,220") };
+        workspace.ColumnDefinitions[0].MinWidth = 54;
         workspace.ColumnDefinitions[2].MinWidth = 170;
         workspace.ColumnDefinitions[4].MinWidth = 300;
         workspace.ColumnDefinitions[6].MinWidth = 130;
         var toolsPanel = new StackPanel { Margin = new Thickness(4, 0), Spacing = 8, Background = Brush.Parse("#24272F") };
         toolsPanel.Children.Add(new TextBlock { Text = "TOOLS", FontSize = 10, FontWeight = FontWeight.SemiBold, Margin = new Thickness(8), Foreground = Brush.Parse("#9FA8BC") });
         toolsPanel.Children.Add(toolGrid);
+        var importImage = new Button { Content = "Import image", FontSize = 10, Padding = new Thickness(4), Margin = new Thickness(2, 8, 2, 0) };
+        ToolTip.SetTip(importImage, "Import an editable image object");
+        importImage.Click += async (_, _) => await ImportImageAt(canvas.LastDocumentPoint);
+        var pasteImage = new Button { Content = "Paste image", FontSize = 10, Padding = new Thickness(4), Margin = new Thickness(2) };
+        ToolTip.SetTip(pasteImage, "Paste an editable image from the clipboard");
+        pasteImage.Click += async (_, _) => await PasteImage();
         var backgroundMode = new CheckBox { Content = "Edit background", Margin = new Thickness(6) };
+        backgroundModeControl = backgroundMode;
         ToolTip.SetTip(backgroundMode, "Draw artwork visible on every frame");
         backgroundMode.IsCheckedChanged += (_, _) =>
         {
             canvas.CompleteStroke();
             canvas.EditBackground = backgroundMode.IsChecked == true;
+            if (canvas.EditBackground && canvas.Tool is (DrawingTool.Select or DrawingTool.Text or DrawingTool.Image))
+                SelectTool(DrawingTool.Pencil);
             canvas.InvalidateVisual();
             UpdateStatus();
         };
-        toolsPanel.Children.Add(backgroundMode);
         timelineView.SelectFrame = index =>
         {
             StopPlayback();
@@ -481,9 +568,12 @@ public sealed class MainWindow : Window
             backgroundMode.IsChecked = false;
             canvas.CopyExposure(id, start);
         };
-        workspace.Children.Add(toolsPanel);
+        workspace.Children.Add(new ScrollViewer { Content = toolsPanel, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
         var brushPanel = new StackPanel { Margin = new Thickness(2, 0, 8, 0), Spacing = 9, Background = Brush.Parse("#1D2028") };
         brushPanel.Children.Add(new TextBlock { Text = "BRUSHES  /  SETTINGS", FontSize = 11, FontWeight = FontWeight.SemiBold, Margin = new Thickness(10, 10, 10, 4), Foreground = Brush.Parse("#9FA8BC") });
+        brushPanel.Children.Add(backgroundMode);
+        brushPanel.Children.Add(importImage);
+        brushPanel.Children.Add(pasteImage);
         var presets = new[] { ("Fine liner", 3m, 100m), ("Hard round", 8m, 100m), ("Marker", 18m, 45m), ("Broad stroke", 32m, 100m) };
         var presetButtons = new List<Button>();
         for (var i = 0; i < presets.Length; i++)
@@ -536,6 +626,72 @@ public sealed class MainWindow : Window
             Children = { activeColor, pickColor }
         };
         brushPanel.Children.Add(colorActions);
+        var objectPanel = new StackPanel { Margin = new Thickness(8, 16, 8, 8), Spacing = 6, IsVisible = false };
+        var objectTitle = new TextBlock { Text = "SELECTED OBJECT", FontSize = 11, FontWeight = FontWeight.SemiBold, Foreground = Brush.Parse("#B7AFFA") };
+        var textContent = new TextBox { AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, Height = 90, PlaceholderText = "Type text here" };
+        var fontInput = new TextBox { PlaceholderText = "Font family" };
+        var fontSize = new NumericUpDown { Minimum = 6, Maximum = 300, Increment = 1, FormatString = "0.#" };
+        var textColor = new Button { Content = "Text color…" };
+        var objectWidth = new NumericUpDown { Minimum = 10, Maximum = 1280, Increment = 1, FormatString = "0.#" };
+        var objectHeight = new NumericUpDown { Minimum = 10, Maximum = 720, Increment = 1, FormatString = "0.#" };
+        var removeObject = new Button { Content = "Delete object" };
+        var contentLabel = new TextBlock { Text = "CONTENT", FontSize = 10, Foreground = Brush.Parse("#9FA8BC") };
+        var familyLabel = new TextBlock { Text = "FONT FAMILY", FontSize = 10, Foreground = Brush.Parse("#9FA8BC") };
+        var sizeLabel = new TextBlock { Text = "FONT SIZE", FontSize = 10, Foreground = Brush.Parse("#9FA8BC") };
+        objectPanel.Children.Add(objectTitle);
+        objectPanel.Children.Add(contentLabel);
+        objectPanel.Children.Add(textContent);
+        objectPanel.Children.Add(familyLabel);
+        objectPanel.Children.Add(fontInput);
+        objectPanel.Children.Add(sizeLabel);
+        objectPanel.Children.Add(fontSize);
+        objectPanel.Children.Add(textColor);
+        objectPanel.Children.Add(new TextBlock { Text = "WIDTH", FontSize = 10, Foreground = Brush.Parse("#9FA8BC") });
+        objectPanel.Children.Add(objectWidth);
+        objectPanel.Children.Add(new TextBlock { Text = "HEIGHT", FontSize = 10, Foreground = Brush.Parse("#9FA8BC") });
+        objectPanel.Children.Add(objectHeight);
+        objectPanel.Children.Add(removeObject);
+        brushPanel.Children.Add(objectPanel);
+        var updatingObjectPanel = false;
+        void RefreshObjectPanel()
+        {
+            var item = canvas.SelectedObject;
+            updatingObjectPanel = true;
+            objectPanel.IsVisible = item != null;
+            if (item != null)
+            {
+                objectTitle.Text = item.Kind == "Text" ? "TEXT OBJECT" : "IMAGE OBJECT";
+                textContent.IsVisible = fontInput.IsVisible = fontSize.IsVisible = textColor.IsVisible = item.Kind == "Text";
+                contentLabel.IsVisible = familyLabel.IsVisible = sizeLabel.IsVisible = item.Kind == "Text";
+                textContent.Text = item.Text;
+                fontInput.Text = item.FontFamily;
+                fontSize.Value = (decimal)item.FontSize;
+                objectWidth.Value = (decimal)item.Width;
+                objectHeight.Value = (decimal)item.Height;
+            }
+            updatingObjectPanel = false;
+            foreach (var (tool, button) in toolButtons)
+                button.Background = Brush.Parse(tool == canvas.Tool ? "#6258DC" : "#303544");
+        }
+        commitObjectInputs = () =>
+        {
+            if (updatingObjectPanel || canvas.SelectedObject is not { Kind: "Text" } item) return;
+            var family = string.IsNullOrWhiteSpace(fontInput.Text) ? item.FontFamily : fontInput.Text.Trim();
+            canvas.UpdateSelectedObject(item with { Text = textContent.Text ?? "", FontFamily = family });
+        };
+        textContent.LostFocus += (_, _) => commitObjectInputs();
+        fontInput.LostFocus += (_, _) => commitObjectInputs();
+        fontSize.ValueChanged += (_, _) => { if (!updatingObjectPanel && canvas.SelectedObject is { Kind: "Text" } item && fontSize.Value is { } size) canvas.UpdateSelectedObject(item with { FontSize = (double)size }); };
+        objectWidth.ValueChanged += (_, _) => { if (!updatingObjectPanel && canvas.SelectedObject is { } item && objectWidth.Value is { } value) canvas.UpdateSelectedObject(item with { Width = Math.Min((double)value, 1280 - item.X) }); };
+        objectHeight.ValueChanged += (_, _) => { if (!updatingObjectPanel && canvas.SelectedObject is { } item && objectHeight.Value is { } value) canvas.UpdateSelectedObject(item with { Height = Math.Min((double)value, 720 - item.Y) }); };
+        textColor.Click += async (_, _) =>
+        {
+            if (canvas.SelectedObject is not { Kind: "Text" } item) return;
+            var chosen = await ColorPickerDialog.Show(this, Color.Parse(item.Color));
+            if (chosen is { } color) canvas.UpdateSelectedObject(item with { Color = $"#{color.R:X2}{color.G:X2}{color.B:X2}" });
+        };
+        removeObject.Click += (_, _) => canvas.DeleteSelectedObject();
+        canvas.DrawingChanged += RefreshObjectPanel;
         Grid.SetColumn(brushPanel, 2);
         var brushScroll = new ScrollViewer
         {
@@ -630,6 +786,9 @@ public sealed class MainWindow : Window
             {
                 Item("_Undo", () => canvas.Undo(), new KeyGesture(Key.Z, primary), undo),
                 Item("_Redo", () => canvas.Redo(), new KeyGesture(Key.Z, primary | KeyModifiers.Shift), redo),
+                new Separator(),
+                Item("_Paste image", async () => await PasteImage(), new KeyGesture(Key.V, primary)),
+                Item("_Import image…", async () => await ImportImageAt(canvas.LastDocumentPoint)),
                 new Separator(),
                 Item("_Clear frame", () => canvas.ClearDrawing(), source: clear)
             }

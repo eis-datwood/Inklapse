@@ -5,7 +5,7 @@ using Avalonia.Media;
 
 namespace Inklapse.Desktop;
 
-public enum DrawingTool { Pencil, Line, Rectangle, Ellipse }
+public enum DrawingTool { Select, Pencil, Line, Rectangle, Ellipse, Eraser, Text, Image }
 
 /// <summary>A fixed-size drawing surface fitted to the available viewport.</summary>
 public sealed class DrawingCanvas : Control
@@ -13,9 +13,10 @@ public sealed class DrawingCanvas : Control
     private const double DocumentWidth = 1280;
     private const double DocumentHeight = 720;
     private const double PencilWidth = 3;
-    private sealed record Snapshot(List<List<List<Point>>> Frames, List<List<InkStyle>> Styles, List<int> Durations, List<int> Starts, List<FrameExposure> ExtraExposures, int Selected, int SelectedExposure, List<List<Point>> Background, List<InkStyle> BackgroundStyles);
+    private sealed record Snapshot(List<List<List<Point>>> Frames, List<List<InkStyle>> Styles, List<List<CanvasObject>> Objects, List<int> Durations, List<int> Starts, List<FrameExposure> ExtraExposures, int Selected, int SelectedExposure, List<List<Point>> Background, List<InkStyle> BackgroundStyles);
     private List<List<List<Point>>> frames = new() { new() };
     private List<List<InkStyle>> styles = new() { new() };
+    private List<List<CanvasObject>> objects = new() { new() };
     private List<int> durations = new() { 1 };
     private List<int> starts = new() { 0 };
     private List<FrameExposure> extraExposures = new();
@@ -43,9 +44,13 @@ public sealed class DrawingCanvas : Control
     public bool IsPlaying { get; set; }
     public InkStyle CurrentStyle { get; set; } = new("#161923", 3);
     public DrawingTool Tool { get; set; } = DrawingTool.Pencil;
+    public Guid? SelectedObjectId { get; private set; }
+    public CanvasObject? SelectedObject => SelectedObjectId is { } id ? objects[SelectedFrame].FirstOrDefault(item => item.Id == id) : null;
+    public int ObjectCount => objects[SelectedFrame].Count;
+    public Point LastDocumentPoint { get; private set; } = new(320, 180);
     private Point shapeStart;
-    private Snapshot Capture() => new(frames.Select(f => new List<List<Point>>(f)).ToList(), styles.Select(s => new List<InkStyle>(s)).ToList(), new List<int>(durations), new List<int>(starts), new List<FrameExposure>(extraExposures), SelectedFrame, SelectedExposure, new List<List<Point>>(background), new List<InkStyle>(backgroundStyles));
-    private EditHistory<Snapshot> history = new(new(new() { new() }, new() { new() }, new() { 1 }, new() { 0 }, new(), 0, 0, new(), new()));
+    private Snapshot Capture() => new(frames.Select(f => new List<List<Point>>(f)).ToList(), styles.Select(s => new List<InkStyle>(s)).ToList(), objects.Select(items => new List<CanvasObject>(items)).ToList(), new List<int>(durations), new List<int>(starts), new List<FrameExposure>(extraExposures), SelectedFrame, SelectedExposure, new List<List<Point>>(background), new List<InkStyle>(backgroundStyles));
+    private EditHistory<Snapshot> history = new(new(new() { new() }, new() { new() }, new() { new() }, new() { 1 }, new() { 0 }, new(), 0, 0, new(), new()));
 
     private FrameExposure GetExposure(int id) => id < FrameCount
         ? new FrameExposure(id, starts[id], durations[id])
@@ -53,13 +58,19 @@ public sealed class DrawingCanvas : Control
 
     private List<Point>? activeStroke;
     private IPointer? activePointer;
+    private IPointer? activeObjectPointer;
+    private CanvasObject? objectBeforeDrag;
+    private Point objectDragStart;
+    private bool resizeObject;
+    private readonly Dictionary<Guid, Avalonia.Media.Imaging.Bitmap> imageCache = new();
+    public event Action<Point>? ImagePlacementRequested;
 
     public event Action? DrawingChanged;
     public bool CanUndo => activeStroke != null || history.CanUndo;
     public bool CanRedo => activeStroke == null && history.CanRedo;
     public string[] HistoryLabels => history.Labels;
     public int HistoryPosition => history.Position;
-    public bool HasDrawing => strokes.Count > 0;
+    public bool HasDrawing => strokes.Count > 0 || (!EditBackground && objects[SelectedFrame].Count > 0);
     public int StrokeCount => strokes.Count;
 
     public DrawingCanvas()
@@ -97,9 +108,59 @@ public sealed class DrawingCanvas : Control
             if (IsPlaying)
             {
                 foreach (var frame in PlaybackTiming.ActiveFramesAt(PlaybackTick, Exposures))
+                {
                     DrawStrokes(context, frames[frame], styles[frame], page);
+                    DrawObjects(context, objects[frame], page);
+                }
             }
-            else DrawStrokes(context, frames[SelectedFrame], styles[SelectedFrame], page);
+            else
+            {
+                DrawStrokes(context, frames[SelectedFrame], styles[SelectedFrame], page);
+                DrawObjects(context, objects[SelectedFrame], page);
+                if (SelectedObject is { } selected && !EditBackground)
+                {
+                    var rect = ObjectRect(selected, page);
+                    context.DrawRectangle(null, new Pen(Brush.Parse("#6258DC"), 2), rect);
+                    context.FillRectangle(Brushes.White, new Rect(rect.Right - 5, rect.Bottom - 5, 10, 10));
+                    context.DrawRectangle(null, new Pen(Brush.Parse("#6258DC"), 2), new Rect(rect.Right - 5, rect.Bottom - 5, 10, 10));
+                }
+            }
+        }
+    }
+
+    private Rect ObjectRect(CanvasObject item, Rect page) => new(page.X + item.X * Scale, page.Y + item.Y * Scale, item.Width * Scale, item.Height * Scale);
+
+    private void DrawObjects(DrawingContext context, List<CanvasObject> items, Rect page)
+    {
+        foreach (var item in items)
+        {
+            var rect = ObjectRect(item, page);
+            if (item.Kind == "Image" && item.PngBase64 != null)
+            {
+                if (!imageCache.TryGetValue(item.Id, out var image))
+                {
+                    using var stream = new MemoryStream(Convert.FromBase64String(item.PngBase64));
+                    image = new Avalonia.Media.Imaging.Bitmap(stream);
+                    imageCache[item.Id] = image;
+                }
+                context.DrawImage(image, rect);
+            }
+            else if (item.Kind == "Text")
+            {
+                using (context.PushClip(rect))
+                {
+                    var typeface = new Typeface(new FontFamily(item.FontFamily));
+                    var brush = Brush.Parse(item.Color);
+                    var y = rect.Y;
+                    foreach (var line in (item.Text ?? "").Split('\n'))
+                    {
+                        var formatted = new FormattedText(line, System.Globalization.CultureInfo.CurrentCulture, FlowDirection.LeftToRight, typeface, item.FontSize * Scale, brush);
+                        context.DrawText(formatted, new Point(rect.X, y));
+                        y += item.FontSize * 1.2 * Scale;
+                        if (y > rect.Bottom) break;
+                    }
+                }
+            }
         }
     }
 
@@ -128,7 +189,40 @@ public sealed class DrawingCanvas : Control
             return;
         Focus();
 
-        shapeStart = DocumentPoint(position);
+        var documentPoint = DocumentPoint(position);
+        LastDocumentPoint = documentPoint;
+        if (Tool == DrawingTool.Eraser)
+        {
+            var objectHit = !EditBackground ? objects[SelectedFrame].LastOrDefault(item => new Rect(item.X, item.Y, item.Width, item.Height).Contains(documentPoint)) : null;
+            if (objectHit != null) { SelectedObjectId = objectHit.Id; DeleteSelectedObject(); }
+            else EraseStrokeAt(documentPoint);
+            e.Handled = true;
+            return;
+        }
+        if (!EditBackground && Tool is (DrawingTool.Select or DrawingTool.Text or DrawingTool.Image))
+        {
+            var hit = objects[SelectedFrame].LastOrDefault(item => new Rect(item.X, item.Y, item.Width, item.Height).Contains(documentPoint));
+            if (Tool == DrawingTool.Text && hit?.Kind != "Text") AddTextAt(documentPoint);
+            else if (Tool == DrawingTool.Image && hit?.Kind != "Image") ImagePlacementRequested?.Invoke(documentPoint);
+            else
+            {
+                SelectedObjectId = hit?.Id;
+                if (hit != null && Tool == DrawingTool.Select)
+                {
+                    activeObjectPointer = e.Pointer;
+                    objectBeforeDrag = hit;
+                    objectDragStart = documentPoint;
+                    var rect = ObjectRect(hit, Page);
+                    resizeObject = Math.Abs(position.X - rect.Right) <= 14 && Math.Abs(position.Y - rect.Bottom) <= 14;
+                    e.Pointer.Capture(this);
+                }
+                Changed();
+            }
+            e.Handled = true;
+            return;
+        }
+
+        shapeStart = documentPoint;
         activeStroke = new List<Point> { shapeStart };
         strokes.Add(activeStroke);
         currentStyles.Add(CurrentStyle);
@@ -141,6 +235,21 @@ public sealed class DrawingCanvas : Control
     protected override void OnPointerMoved(PointerEventArgs e)
     {
         base.OnPointerMoved(e);
+        if (e.Pointer == activeObjectPointer && objectBeforeDrag != null)
+        {
+            var objectPoint = DocumentPoint(e.GetPosition(this));
+            var delta = objectPoint - objectDragStart;
+            var item = objectBeforeDrag;
+            CanvasObject proposed;
+            if (resizeObject)
+                proposed = item with { Width = Math.Clamp(item.Width + delta.X, 10, DocumentWidth - item.X), Height = Math.Clamp(item.Height + delta.Y, 10, DocumentHeight - item.Y) };
+            else
+                proposed = item with { X = Math.Clamp(item.X + delta.X, 0, DocumentWidth - item.Width), Y = Math.Clamp(item.Y + delta.Y, 0, DocumentHeight - item.Height) };
+            ReplaceObject(proposed);
+            InvalidateVisual();
+            e.Handled = true;
+            return;
+        }
         if (activeStroke == null || e.Pointer != activePointer)
             return;
         var point = DocumentPoint(e.GetPosition(this));
@@ -156,6 +265,12 @@ public sealed class DrawingCanvas : Control
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
     {
         base.OnPointerReleased(e);
+        if (e.Pointer == activeObjectPointer)
+        {
+            FinishObjectDrag();
+            e.Handled = true;
+            return;
+        }
         if (e.Pointer != activePointer || e.InitialPressMouseButton != MouseButton.Left)
             return;
         var point = DocumentPoint(e.GetPosition(this));
@@ -172,6 +287,7 @@ public sealed class DrawingCanvas : Control
     protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
     {
         base.OnPointerCaptureLost(e);
+        FinishObjectDrag();
         FinishStroke();
         Changed();
     }
@@ -185,6 +301,24 @@ public sealed class DrawingCanvas : Control
         if (hadStroke)
             history.Record($"Pencil stroke · Frame {SelectedFrame + 1}", Capture());
         pointer?.Capture(null);
+    }
+
+    private void FinishObjectDrag()
+    {
+        if (activeObjectPointer == null) return;
+        var pointer = activeObjectPointer;
+        activeObjectPointer = null;
+        if (objectBeforeDrag != null && SelectedObject is { } current && current != objectBeforeDrag)
+            history.Record(resizeObject ? "Resize object" : "Move object", Capture());
+        objectBeforeDrag = null;
+        pointer.Capture(null);
+        Changed();
+    }
+
+    private void ReplaceObject(CanvasObject item)
+    {
+        var index = objects[SelectedFrame].FindIndex(existing => existing.Id == item.Id);
+        if (index >= 0) objects[SelectedFrame][index] = item;
     }
 
     private void ReplaceShape(List<Point> stroke, Point start, Point end)
@@ -229,6 +363,8 @@ public sealed class DrawingCanvas : Control
         history.MoveTo(position);
         frames = history.Current.Frames.Select(f => new List<List<Point>>(f)).ToList();
         styles = history.Current.Styles.Select(s => new List<InkStyle>(s)).ToList();
+        objects = history.Current.Objects.Select(items => new List<CanvasObject>(items)).ToList();
+        SelectedObjectId = null;
         background = new List<List<Point>>(history.Current.Background);
         backgroundStyles = new List<InkStyle>(history.Current.BackgroundStyles);
         durations = new List<int>(history.Current.Durations);
@@ -246,8 +382,90 @@ public sealed class DrawingCanvas : Control
             return;
         strokes = new();
         currentStyles = new();
+        if (!EditBackground) { objects[SelectedFrame] = new(); SelectedObjectId = null; }
         history.Record($"Clear · Frame {SelectedFrame + 1}", Capture());
         Changed();
+    }
+
+    public void AddTextAt(Point position)
+    {
+        FinishStroke();
+        var x = Math.Min(position.X, DocumentWidth - 120);
+        var y = Math.Min(position.Y, DocumentHeight - 60);
+        var item = new CanvasObject(Guid.NewGuid(), "Text", x, y, Math.Min(360, DocumentWidth - x), Math.Min(120, DocumentHeight - y),
+            "Text", "Arial", 48, CurrentStyle.Color);
+        objects[SelectedFrame].Add(item);
+        SelectedObjectId = item.Id;
+        Tool = DrawingTool.Select;
+        history.Record("Add text object", Capture());
+        Changed();
+    }
+
+    public void AddImageAt(Point position, byte[] png, int pixelWidth, int pixelHeight)
+    {
+        if (png.Length is < 8 or > 16_000_000 || pixelWidth < 1 || pixelHeight < 1) throw new InvalidDataException("Image is too large or invalid.");
+        FinishStroke();
+        var x = Math.Min(position.X, DocumentWidth - 20);
+        var y = Math.Min(position.Y, DocumentHeight - 20);
+        var scale = Math.Min(1, Math.Min(640.0 / pixelWidth, 360.0 / pixelHeight));
+        scale = Math.Min(scale, Math.Min((DocumentWidth - x) / pixelWidth, (DocumentHeight - y) / pixelHeight));
+        var item = new CanvasObject(Guid.NewGuid(), "Image", x, y, Math.Max(10, pixelWidth * scale), Math.Max(10, pixelHeight * scale), PngBase64: Convert.ToBase64String(png));
+        objects[SelectedFrame].Add(item);
+        SelectedObjectId = item.Id;
+        Tool = DrawingTool.Select;
+        history.Record("Add image object", Capture());
+        Changed();
+    }
+
+    public void UpdateSelectedObject(CanvasObject updated)
+    {
+        var current = SelectedObject;
+        if (current == null || current.Id != updated.Id || current.Kind != updated.Kind || current == updated) return;
+        if (updated.X < 0 || updated.Y < 0 || updated.Width < 10 || updated.Height < 10 ||
+            updated.X + updated.Width > DocumentWidth || updated.Y + updated.Height > DocumentHeight ||
+            updated.FontSize is < 6 or > 300 || updated.FontFamily.Length is < 1 or > 100 || updated.Text?.Length > 10000) return;
+        FinishStroke();
+        ReplaceObject(updated);
+        history.Record("Edit object", Capture());
+        Changed();
+    }
+
+    public void DeleteSelectedObject()
+    {
+        if (SelectedObjectId == null) return;
+        FinishStroke();
+        if (objects[SelectedFrame].RemoveAll(item => item.Id == SelectedObjectId) == 0) return;
+        SelectedObjectId = null;
+        history.Record("Delete object", Capture());
+        Changed();
+    }
+
+    private void EraseStrokeAt(Point point)
+    {
+        var content = strokes;
+        for (var i = content.Count - 1; i >= 0; i--)
+        {
+            var stroke = content[i];
+            var radius = Math.Max(12, currentStyles[i].Width / 2);
+            var hit = stroke.Any(p => Math.Sqrt(Math.Pow(p.X - point.X, 2) + Math.Pow(p.Y - point.Y, 2)) <= radius);
+            for (var j = 1; j < stroke.Count && !hit; j++)
+            {
+                var a = stroke[j - 1];
+                var b = stroke[j];
+                var segment = b - a;
+                var lengthSquared = segment.X * segment.X + segment.Y * segment.Y;
+                var t = lengthSquared == 0 ? 0 : Math.Clamp(((point.X - a.X) * segment.X + (point.Y - a.Y) * segment.Y) / lengthSquared, 0, 1);
+                var nearest = new Point(a.X + segment.X * t, a.Y + segment.Y * t);
+                hit = Math.Sqrt(Math.Pow(nearest.X - point.X, 2) + Math.Pow(nearest.Y - point.Y, 2)) <= radius;
+            }
+            if (!hit) continue;
+            FinishStroke();
+            content.RemoveAt(i);
+            currentStyles.RemoveAt(i);
+            history.Record("Erase stroke", Capture());
+            Changed();
+            return;
+        }
     }
     public void SelectFrame(int index)
     {
@@ -255,6 +473,7 @@ public sealed class DrawingCanvas : Control
         FinishStroke();
         SelectedFrame = index;
         SelectedExposure = index;
+        SelectedObjectId = null;
         PlaybackFrameIndex = index;
         Changed();
     }
@@ -266,6 +485,7 @@ public sealed class DrawingCanvas : Control
         var content = duplicate ? new List<List<Point>>(strokes) : new();
         frames.Insert(SelectedFrame + 1, content);
         styles.Insert(SelectedFrame + 1, duplicate ? new List<InkStyle>(styles[SelectedFrame]) : new());
+        objects.Insert(SelectedFrame + 1, duplicate ? objects[SelectedFrame].Select(item => item with { Id = Guid.NewGuid() }).ToList() : new());
         durations.Insert(SelectedFrame + 1, duplicate ? selectedClip.Duration : 1);
         starts.Insert(SelectedFrame + 1, selectedClip.Start + selectedClip.Duration);
         var added = SelectedFrame + 1;
@@ -282,18 +502,20 @@ public sealed class DrawingCanvas : Control
         if (FrameCount == 1) return;
         frames.RemoveAt(SelectedFrame);
         styles.RemoveAt(SelectedFrame);
+        objects.RemoveAt(SelectedFrame);
         durations.RemoveAt(SelectedFrame);
         starts.RemoveAt(SelectedFrame);
         extraExposures.RemoveAll(clip => clip.Frame == SelectedFrame);
         extraExposures = extraExposures.Select(clip => clip.Frame > SelectedFrame ? clip with { Frame = clip.Frame - 1 } : clip).ToList();
         SelectedFrame = Math.Min(SelectedFrame, FrameCount - 1);
         SelectedExposure = SelectedFrame;
+        SelectedObjectId = null;
         history.Record("Delete frame", Capture());
         Changed();
     }
 
     public object DocumentState => history.Current;
-    public bool HasActiveStroke => activeStroke != null;
+    public bool HasActiveStroke => activeStroke != null || activeObjectPointer != null;
 
     public void SetSelectedFrameDuration(int duration)
     {
@@ -306,6 +528,7 @@ public sealed class DrawingCanvas : Control
         FinishStroke();
         SelectedExposure = id;
         SelectedFrame = GetExposure(id).Frame;
+        SelectedObjectId = null;
         PlaybackFrameIndex = SelectedFrame;
         Changed();
     }
@@ -395,10 +618,13 @@ public sealed class DrawingCanvas : Control
         var start = starts[from];
         frames.RemoveAt(from);
         styles.RemoveAt(from);
+        var frameObjects = objects[from];
+        objects.RemoveAt(from);
         durations.RemoveAt(from);
         starts.RemoveAt(from);
         frames.Insert(to, frame);
         styles.Insert(to, frameStyles);
+        objects.Insert(to, frameObjects);
         durations.Insert(to, duration);
         starts.Insert(to, start);
         extraExposures = extraExposures.Select(clip => clip with
@@ -407,6 +633,7 @@ public sealed class DrawingCanvas : Control
         }).ToList();
         SelectedFrame = to;
         SelectedExposure = to;
+        SelectedObjectId = null;
         history.Record($"Move frame {from + 1} to {to + 1}", Capture());
         Changed();
     }
@@ -418,11 +645,12 @@ public sealed class DrawingCanvas : Control
 
     public ProjectFile ExportProject(double fps)
     {
+        FinishObjectDrag();
         FinishStroke();
         return new ProjectFile(1, 1280, 720, fps,
             frames.Select(f => f.Select(s => s.Select(p => new InkPoint(p.X, p.Y)).ToArray()).ToArray()).ToArray(), FrameDurations,
             styles.Select(s => s.ToArray()).ToArray(),
-            background.Select(s => s.Select(p => new InkPoint(p.X, p.Y)).ToArray()).ToArray(), backgroundStyles.ToArray(), FrameStarts, extraExposures.ToArray());
+            background.Select(s => s.Select(p => new InkPoint(p.X, p.Y)).ToArray()).ToArray(), backgroundStyles.ToArray(), FrameStarts, extraExposures.ToArray(), objects.Select(items => items.ToArray()).ToArray());
     }
 
     public void LoadProject(ProjectFile project)
@@ -432,6 +660,7 @@ public sealed class DrawingCanvas : Control
         FinishStroke();
         frames = loaded;
         styles = project.StrokeStyles?.Select(s => s.ToList()).ToList() ?? loaded.Select(f => f.Select(_ => new InkStyle("#161923", 3)).ToList()).ToList();
+        objects = project.FrameObjects?.Select(items => items.ToList()).ToList() ?? loaded.Select(_ => new List<CanvasObject>()).ToList();
         background = project.Background?.Select(s => s.Select(p => new Point(p.X, p.Y)).ToList()).ToList() ?? new();
         backgroundStyles = project.BackgroundStyles?.ToList() ?? new();
         EditBackground = false;
@@ -440,12 +669,15 @@ public sealed class DrawingCanvas : Control
         extraExposures = project.ExtraExposures?.ToList() ?? new();
         SelectedFrame = 0;
         SelectedExposure = 0;
+        SelectedObjectId = null;
+        foreach (var image in imageCache.Values) image.Dispose();
+        imageCache.Clear();
         PlaybackFrameIndex = 0;
         history = new EditHistory<Snapshot>(Capture());
         Changed();
     }
 
-    public void CompleteStroke() => FinishStroke();
+    public void CompleteStroke() { FinishObjectDrag(); FinishStroke(); }
 
     private void Changed()
     {

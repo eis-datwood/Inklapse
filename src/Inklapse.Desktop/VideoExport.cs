@@ -34,6 +34,7 @@ public static class VideoExport
         info.ArgumentList.Add(temp);
         using var process = Process.Start(info) ?? throw new IOException("Could not start FFmpeg.");
         var errors = process.StandardError.ReadToEndAsync();
+        var images = new Dictionary<Guid, SKBitmap>();
         try
         {
             using var bitmap = new SKBitmap(width, height);
@@ -55,6 +56,38 @@ public static class VideoExport
                         var stroke = project.Frames[frameIndex][strokeIndex];
                         var style = project.StrokeStyles?[frameIndex][strokeIndex] ?? new InkStyle("#161923", 3);
                         DrawStroke(stroke, style);
+                    }
+                    if (project.FrameObjects != null)
+                        foreach (var item in project.FrameObjects[frameIndex]) DrawObject(item);
+                }
+                void DrawObject(CanvasObject item)
+                {
+                    var rect = new SKRect((float)item.X, (float)item.Y, (float)(item.X + item.Width), (float)(item.Y + item.Height));
+                    if (item.Kind == "Image" && item.PngBase64 != null)
+                    {
+                        if (!images.TryGetValue(item.Id, out var bitmapImage))
+                        {
+                            bitmapImage = SKBitmap.Decode(Convert.FromBase64String(item.PngBase64)) ?? throw new InvalidDataException("Could not decode embedded image.");
+                            images[item.Id] = bitmapImage;
+                        }
+                        surface.DrawBitmap(bitmapImage, rect);
+                    }
+                    else if (item.Kind == "Text")
+                    {
+                        using var typeface = SKTypeface.FromFamilyName(item.FontFamily);
+                        using var font = new SKFont(typeface, (float)item.FontSize);
+                        paint.Color = SKColor.Parse(item.Color);
+                        paint.Style = SKPaintStyle.Fill;
+                        surface.Save();
+                        surface.ClipRect(rect);
+                        var y = (float)(item.Y + item.FontSize);
+                        foreach (var line in (item.Text ?? "").Split('\n'))
+                        {
+                            surface.DrawText(line, (float)item.X, y, font, paint);
+                            y += (float)(item.FontSize * 1.2);
+                            if (y > rect.Bottom + item.FontSize) break;
+                        }
+                        surface.Restore();
                     }
                 }
                 void DrawStroke(InkPoint[] stroke, InkStyle style)
@@ -79,6 +112,7 @@ public static class VideoExport
         }
         finally
         {
+            foreach (var image in images.Values) image.Dispose();
             if (!process.HasExited) { process.Kill(true); await process.WaitForExitAsync(); }
             if (File.Exists(temp)) File.Delete(temp);
         }

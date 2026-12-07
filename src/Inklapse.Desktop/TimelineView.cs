@@ -6,6 +6,7 @@ using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 
 namespace Inklapse.Desktop;
 
@@ -429,12 +430,46 @@ public sealed class TimelineView : Grid
 
     private sealed class FrameThumbnail(ProjectFile project, int frameIndex) : Control
     {
+        private readonly Dictionary<Guid, Avalonia.Media.Imaging.Bitmap> images = new();
+
+        protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+        {
+            foreach (var image in images.Values) image.Dispose();
+            images.Clear();
+            base.OnDetachedFromVisualTree(e);
+        }
+
         public override void Render(DrawingContext context)
         {
             base.Render(context);
             context.FillRectangle(Brushes.White, Bounds);
             Draw(project.Background ?? Array.Empty<InkPoint[]>(), project.BackgroundStyles ?? Array.Empty<InkStyle>());
             Draw(project.Frames[frameIndex], project.StrokeStyles![frameIndex]);
+            if (project.FrameObjects != null)
+            {
+                foreach (var item in project.FrameObjects[frameIndex])
+                {
+                    var rect = new Rect(item.X * Bounds.Width / 1280, item.Y * Bounds.Height / 720,
+                        item.Width * Bounds.Width / 1280, item.Height * Bounds.Height / 720);
+                    if (item.Kind == "Image" && item.PngBase64 != null)
+                    {
+                        if (!images.TryGetValue(item.Id, out var image))
+                        {
+                            using var stream = new MemoryStream(Convert.FromBase64String(item.PngBase64));
+                            image = new Avalonia.Media.Imaging.Bitmap(stream);
+                            images[item.Id] = image;
+                        }
+                        context.DrawImage(image, rect);
+                    }
+                    else if (item.Kind == "Text")
+                    {
+                        var typeface = new Typeface(new FontFamily(item.FontFamily));
+                        var text = new FormattedText(item.Text ?? "", System.Globalization.CultureInfo.CurrentCulture,
+                            FlowDirection.LeftToRight, typeface, Math.Max(5, item.FontSize * Bounds.Height / 720), Brush.Parse(item.Color));
+                        context.DrawText(text, rect.TopLeft);
+                    }
+                }
+            }
 
             void Draw(InkPoint[][] strokes, InkStyle[] styles)
             {
