@@ -62,6 +62,7 @@ public sealed class DrawingCanvas : Control
     private CanvasObject? objectBeforeDrag;
     private Point objectDragStart;
     private bool resizeObject;
+    private bool rotateObject;
     private readonly Dictionary<Guid, Avalonia.Media.Imaging.Bitmap> imageCache = new();
     public event Action<Point>? ImagePlacementRequested;
 
@@ -101,9 +102,15 @@ public sealed class DrawingCanvas : Control
             if (OnionSkin && !IsPlaying)
             {
                 if (SelectedFrame > 0)
+                {
                     DrawStrokes(context, frames[SelectedFrame - 1], styles[SelectedFrame - 1], page, new SolidColorBrush(Color.FromArgb(70, 220, 50, 70)));
+                    using (context.PushOpacity(0.25)) DrawObjects(context, objects[SelectedFrame - 1], page);
+                }
                 if (SelectedFrame + 1 < frames.Count)
+                {
                     DrawStrokes(context, frames[SelectedFrame + 1], styles[SelectedFrame + 1], page, new SolidColorBrush(Color.FromArgb(70, 40, 110, 230)));
+                    using (context.PushOpacity(0.25)) DrawObjects(context, objects[SelectedFrame + 1], page);
+                }
             }
             if (IsPlaying)
             {
@@ -120,21 +127,42 @@ public sealed class DrawingCanvas : Control
                 if (SelectedObject is { } selected && !EditBackground)
                 {
                     var rect = ObjectRect(selected, page);
-                    context.DrawRectangle(null, new Pen(Brush.Parse("#6258DC"), 2), rect);
-                    context.FillRectangle(Brushes.White, new Rect(rect.Right - 5, rect.Bottom - 5, 10, 10));
-                    context.DrawRectangle(null, new Pen(Brush.Parse("#6258DC"), 2), new Rect(rect.Right - 5, rect.Bottom - 5, 10, 10));
+                    using (context.PushTransform(ObjectTransform(selected, rect)))
+                    {
+                        var pen = new Pen(Brush.Parse("#6258DC"), 2);
+                        context.DrawRectangle(null, pen, rect);
+                        context.FillRectangle(Brushes.White, new Rect(rect.Right - 6, rect.Bottom - 6, 12, 12));
+                        context.DrawRectangle(null, pen, new Rect(rect.Right - 6, rect.Bottom - 6, 12, 12));
+                        context.DrawLine(pen, new Point(rect.Center.X, rect.Top), new Point(rect.Center.X, rect.Top - 24));
+                        context.DrawEllipse(Brushes.White, pen, new Point(rect.Center.X, rect.Top - 24), 6, 6);
+                    }
                 }
             }
         }
     }
 
     private Rect ObjectRect(CanvasObject item, Rect page) => new(page.X + item.X * Scale, page.Y + item.Y * Scale, item.Width * Scale, item.Height * Scale);
+    private static Matrix ObjectTransform(CanvasObject item, Rect rect) => Matrix.CreateTranslation(-rect.Center.X, -rect.Center.Y) * Matrix.CreateRotation(item.Rotation * Math.PI / 180) * Matrix.CreateTranslation(rect.Center.X, rect.Center.Y);
+    private static Point RotatePoint(Point point, Point center, double degrees)
+    {
+        var angle = degrees * Math.PI / 180;
+        var x = point.X - center.X;
+        var y = point.Y - center.Y;
+        return new Point(center.X + x * Math.Cos(angle) - y * Math.Sin(angle), center.Y + x * Math.Sin(angle) + y * Math.Cos(angle));
+    }
+    private static Point ObjectCenter(CanvasObject item) => new(item.X + item.Width / 2, item.Y + item.Height / 2);
+    private static bool HitsObject(CanvasObject item, Point point)
+    {
+        var local = RotatePoint(point, ObjectCenter(item), -item.Rotation);
+        return new Rect(item.X, item.Y, item.Width, item.Height).Contains(local);
+    }
 
     private void DrawObjects(DrawingContext context, List<CanvasObject> items, Rect page)
     {
         foreach (var item in items)
         {
             var rect = ObjectRect(item, page);
+            using var transform = context.PushTransform(ObjectTransform(item, rect));
             if (item.Kind == "Image" && item.PngBase64 != null)
             {
                 if (!imageCache.TryGetValue(item.Id, out var image))
@@ -193,7 +221,7 @@ public sealed class DrawingCanvas : Control
         LastDocumentPoint = documentPoint;
         if (Tool == DrawingTool.Eraser)
         {
-            var objectHit = !EditBackground ? objects[SelectedFrame].LastOrDefault(item => new Rect(item.X, item.Y, item.Width, item.Height).Contains(documentPoint)) : null;
+            var objectHit = !EditBackground ? objects[SelectedFrame].LastOrDefault(item => HitsObject(item, documentPoint)) : null;
             if (objectHit != null) { SelectedObjectId = objectHit.Id; DeleteSelectedObject(); }
             else EraseStrokeAt(documentPoint);
             e.Handled = true;
@@ -201,7 +229,10 @@ public sealed class DrawingCanvas : Control
         }
         if (!EditBackground && Tool is (DrawingTool.Select or DrawingTool.Text or DrawingTool.Image))
         {
-            var hit = objects[SelectedFrame].LastOrDefault(item => new Rect(item.X, item.Y, item.Width, item.Height).Contains(documentPoint));
+            var selected = SelectedObject;
+            var rotateHandle = selected == null ? default : RotatePoint(new Point(selected.X + selected.Width / 2, selected.Y - 24 / Scale), ObjectCenter(selected), selected.Rotation);
+            var onRotationHandle = selected != null && Math.Sqrt(Math.Pow(documentPoint.X - rotateHandle.X, 2) + Math.Pow(documentPoint.Y - rotateHandle.Y, 2)) <= 12 / Scale;
+            var hit = onRotationHandle ? selected : objects[SelectedFrame].LastOrDefault(item => HitsObject(item, documentPoint));
             if (Tool == DrawingTool.Text && hit?.Kind != "Text") AddTextAt(documentPoint);
             else if (Tool == DrawingTool.Image && hit?.Kind != "Image") ImagePlacementRequested?.Invoke(documentPoint);
             else
@@ -213,7 +244,9 @@ public sealed class DrawingCanvas : Control
                     objectBeforeDrag = hit;
                     objectDragStart = documentPoint;
                     var rect = ObjectRect(hit, Page);
-                    resizeObject = Math.Abs(position.X - rect.Right) <= 14 && Math.Abs(position.Y - rect.Bottom) <= 14;
+                    var localPoint = RotatePoint(position, rect.Center, -hit.Rotation);
+                    resizeObject = !onRotationHandle && Math.Abs(localPoint.X - rect.Right) <= 14 && Math.Abs(localPoint.Y - rect.Bottom) <= 14;
+                    rotateObject = onRotationHandle;
                     e.Pointer.Capture(this);
                 }
                 Changed();
@@ -241,8 +274,27 @@ public sealed class DrawingCanvas : Control
             var delta = objectPoint - objectDragStart;
             var item = objectBeforeDrag;
             CanvasObject proposed;
-            if (resizeObject)
-                proposed = item with { Width = Math.Clamp(item.Width + delta.X, 10, DocumentWidth - item.X), Height = Math.Clamp(item.Height + delta.Y, 10, DocumentHeight - item.Y) };
+            if (rotateObject)
+            {
+                var center = ObjectCenter(item);
+                var startAngle = Math.Atan2(objectDragStart.Y - center.Y, objectDragStart.X - center.X);
+                var angle = Math.Atan2(objectPoint.Y - center.Y, objectPoint.X - center.X);
+                proposed = item with { Rotation = Math.Round((item.Rotation + (angle - startAngle) * 180 / Math.PI + 360) % 360, 1) };
+            }
+            else if (resizeObject)
+            {
+                var localDelta = RotatePoint(new Point(delta.X, delta.Y), new Point(0, 0), -item.Rotation);
+                var width = Math.Clamp(item.Width + localDelta.X, 10, DocumentWidth - item.X);
+                var height = Math.Clamp(item.Height + localDelta.Y, 10, DocumentHeight - item.Y);
+                if (e.KeyModifiers.HasFlag(KeyModifiers.Control))
+                {
+                    var ratio = Math.Abs(localDelta.X / item.Width) >= Math.Abs(localDelta.Y / item.Height) ? width / item.Width : height / item.Height;
+                    ratio = Math.Clamp(ratio, Math.Max(10 / item.Width, 10 / item.Height), Math.Min((DocumentWidth - item.X) / item.Width, (DocumentHeight - item.Y) / item.Height));
+                    width = item.Width * ratio;
+                    height = item.Height * ratio;
+                }
+                proposed = item with { Width = width, Height = height };
+            }
             else
                 proposed = item with { X = Math.Clamp(item.X + delta.X, 0, DocumentWidth - item.Width), Y = Math.Clamp(item.Y + delta.Y, 0, DocumentHeight - item.Height) };
             ReplaceObject(proposed);
@@ -309,8 +361,9 @@ public sealed class DrawingCanvas : Control
         var pointer = activeObjectPointer;
         activeObjectPointer = null;
         if (objectBeforeDrag != null && SelectedObject is { } current && current != objectBeforeDrag)
-            history.Record(resizeObject ? "Resize object" : "Move object", Capture());
+            history.Record(rotateObject ? "Rotate object" : resizeObject ? "Resize object" : "Move object", Capture());
         objectBeforeDrag = null;
+        rotateObject = false;
         pointer.Capture(null);
         Changed();
     }
@@ -423,7 +476,7 @@ public sealed class DrawingCanvas : Control
         if (current == null || current.Id != updated.Id || current.Kind != updated.Kind || current == updated) return;
         if (updated.X < 0 || updated.Y < 0 || updated.Width < 10 || updated.Height < 10 ||
             updated.X + updated.Width > DocumentWidth || updated.Y + updated.Height > DocumentHeight ||
-            updated.FontSize is < 6 or > 300 || updated.FontFamily.Length is < 1 or > 100 || updated.Text?.Length > 10000) return;
+            updated.FontSize is < 6 or > 300 || updated.FontFamily.Length is < 1 or > 100 || updated.Text?.Length > 10000 || !double.IsFinite(updated.Rotation)) return;
         FinishStroke();
         ReplaceObject(updated);
         history.Record("Edit object", Capture());

@@ -451,6 +451,8 @@ public sealed class TimelineView : Grid
                 {
                     var rect = new Rect(item.X * Bounds.Width / 1280, item.Y * Bounds.Height / 720,
                         item.Width * Bounds.Width / 1280, item.Height * Bounds.Height / 720);
+                    using var transform = context.PushTransform(Matrix.CreateTranslation(-rect.Center.X, -rect.Center.Y) *
+                        Matrix.CreateRotation(item.Rotation * Math.PI / 180) * Matrix.CreateTranslation(rect.Center.X, rect.Center.Y));
                     if (item.Kind == "Image" && item.PngBase64 != null)
                     {
                         if (!images.TryGetValue(item.Id, out var image))

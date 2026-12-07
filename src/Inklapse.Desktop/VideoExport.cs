@@ -63,6 +63,8 @@ public static class VideoExport
                 void DrawObject(CanvasObject item)
                 {
                     var rect = new SKRect((float)item.X, (float)item.Y, (float)(item.X + item.Width), (float)(item.Y + item.Height));
+                    surface.Save();
+                    surface.RotateDegrees((float)item.Rotation, rect.MidX, rect.MidY);
                     if (item.Kind == "Image" && item.PngBase64 != null)
                     {
                         if (!images.TryGetValue(item.Id, out var bitmapImage))
@@ -89,6 +91,7 @@ public static class VideoExport
                         }
                         surface.Restore();
                     }
+                    surface.Restore();
                 }
                 void DrawStroke(InkPoint[] stroke, InkStyle style)
                 {
