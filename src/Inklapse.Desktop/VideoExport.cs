@@ -6,6 +6,7 @@ namespace Inklapse.Desktop;
 
 public static class VideoExport
 {
+    public static int DeliveryFrameRate(double animationFps) => animationFps > 30 ? 60 : 30;
     public static string BundledEncoderPath => Path.Combine(AppContext.BaseDirectory, "tools", OperatingSystem.IsWindows() ? "ffmpeg.exe" : "ffmpeg");
     public static string ResolveEncoder()
     {
@@ -27,8 +28,9 @@ public static class VideoExport
         var height = width * 9 / 16;
         var temp = path + "." + Guid.NewGuid().ToString("N") + (webm ? ".webm" : ".mp4");
         var info = new ProcessStartInfo(encoder) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardError = true };
-        var frameRate = project.Fps.ToString(CultureInfo.InvariantCulture);
-        foreach (var arg in new[] { "-y", "-loglevel", "error", "-f", "image2pipe", "-vcodec", "png", "-framerate", frameRate, "-i", "pipe:0", "-an", "-c:v", webm ? "libvpx-vp9" : "libx264", "-crf", crf.ToString(CultureInfo.InvariantCulture), "-pix_fmt", "yuv420p", "-r", frameRate, "-fps_mode", "cfr", "-g", Math.Max(1, (int)Math.Ceiling(project.Fps * 2)).ToString(CultureInfo.InvariantCulture) })
+        var inputFrameRate = project.Fps.ToString(CultureInfo.InvariantCulture);
+        var deliveryFrameRate = DeliveryFrameRate(project.Fps).ToString(CultureInfo.InvariantCulture);
+        foreach (var arg in new[] { "-y", "-loglevel", "error", "-f", "image2pipe", "-vcodec", "png", "-framerate", inputFrameRate, "-i", "pipe:0", "-vf", "fps=" + deliveryFrameRate, "-an", "-c:v", webm ? "libvpx-vp9" : "libx264", "-crf", crf.ToString(CultureInfo.InvariantCulture), "-pix_fmt", "yuv420p", "-r", deliveryFrameRate, "-fps_mode", "cfr", "-g", (DeliveryFrameRate(project.Fps) * 2).ToString(CultureInfo.InvariantCulture) })
             info.ArgumentList.Add(arg);
         if (webm) { info.ArgumentList.Add("-b:v"); info.ArgumentList.Add("0"); }
         else

@@ -14,7 +14,8 @@ public static class ExportDialog
         var resolution = new ComboBox { ItemsSource = new[] { "1280 × 720", "1920 × 1080" }, SelectedIndex = 1 };
         var quality = new ComboBox { ItemsSource = new[] { "High", "Balanced", "Smaller file" }, SelectedIndex = 1 };
         var encoder = new TextBox { Text = "ffmpeg", PlaceholderText = "FFmpeg executable path" };
-        var status = new TextBlock { Text = $"Full animation · {project.Fps} FPS · no audio", TextWrapping = Avalonia.Media.TextWrapping.Wrap };
+        var duration = PlaybackTiming.TotalTicks(PlaybackTiming.Exposures(project)) / project.Fps;
+        var status = new TextBlock { Text = $"{duration:0.##} seconds · {project.Fps} FPS animation → {VideoExport.DeliveryFrameRate(project.Fps)} FPS video · no audio", TextWrapping = Avalonia.Media.TextWrapping.Wrap };
         var export = new Button { Content = "Export…" };
         var busy = false;
         var baseName = projectPath == null ? "Animation" : Path.GetFileNameWithoutExtension(projectPath);
