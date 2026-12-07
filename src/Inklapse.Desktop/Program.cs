@@ -1,8 +1,8 @@
-using Avalonia;
+﻿using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Layout;
-using Avalonia.Media;
+using Avalonia.Styling;
 using Avalonia.Themes.Fluent;
 
 namespace Inklapse.Desktop;
@@ -17,7 +17,11 @@ internal static class Program
 
 public sealed class App : Application
 {
-    public override void Initialize() => Styles.Add(new FluentTheme());
+    public override void Initialize()
+    {
+        RequestedThemeVariant = ThemeVariant.Dark;
+        Styles.Add(new FluentTheme());
+    }
 
     public override void OnFrameworkInitializationCompleted()
     {
@@ -36,34 +40,42 @@ public sealed class MainWindow : Window
         Height = 760;
         MinWidth = 640;
         MinHeight = 480;
-        var layout = new Grid { RowDefinitions = new RowDefinitions("Auto,*,Auto") };
-        layout.Children.Add(new TextBlock
+        var canvas = new DrawingCanvas();
+        var undo = new Button { Content = "Undo", IsEnabled = false };
+        var redo = new Button { Content = "Redo", IsEnabled = false };
+        var clear = new Button { Content = "Clear", IsEnabled = false };
+        var status = new TextBlock { Margin = new Thickness(20, 12) };
+        void UpdateStatus()
         {
-            Text = "Inklapse", FontSize = 24, Margin = new Thickness(20)
-        });
-        var stage = new Border
+            undo.IsEnabled = canvas.CanUndo;
+            redo.IsEnabled = canvas.CanRedo;
+            clear.IsEnabled = canvas.HasDrawing;
+            status.Text = $"1280 × 720 • Pencil • {canvas.StrokeCount} strokes • Unsaved session";
+        }
+        canvas.DrawingChanged += UpdateStatus;
+        undo.Click += (_, _) => canvas.Undo();
+        redo.Click += (_, _) => canvas.Redo();
+        clear.Click += (_, _) => canvas.ClearDrawing();
+        var toolbar = new StackPanel
         {
-            Background = Brushes.White,
-            Margin = new Thickness(24),
-            HorizontalAlignment = HorizontalAlignment.Stretch,
-            VerticalAlignment = VerticalAlignment.Stretch,
-            Child = new TextBlock
+            Orientation = Orientation.Horizontal,
+            Spacing = 12,
+            Margin = new Thickness(20),
+            Children =
             {
-                Text = "Your animation starts here",
-                Foreground = Brushes.Gray,
-                HorizontalAlignment = HorizontalAlignment.Center,
-                VerticalAlignment = VerticalAlignment.Center
+                new TextBlock { Text = "Inklapse", FontSize = 24, VerticalAlignment = VerticalAlignment.Center },
+                new TextBlock { Text = "Pencil", VerticalAlignment = VerticalAlignment.Center },
+                undo, redo, clear
             }
         };
-        Grid.SetRow(stage, 1);
-        layout.Children.Add(stage);
-        var status = new TextBlock
-        {
-            Text = "Workspace scaffold � Drawing and timeline are next",
-            Margin = new Thickness(20, 12)
-        };
+        var layout = new Grid { RowDefinitions = new RowDefinitions("Auto,*,Auto") };
+        layout.Children.Add(toolbar);
+        canvas.Margin = new Thickness(24, 0);
+        Grid.SetRow(canvas, 1);
+        layout.Children.Add(canvas);
         Grid.SetRow(status, 2);
         layout.Children.Add(status);
         Content = layout;
+        UpdateStatus();
     }
 }

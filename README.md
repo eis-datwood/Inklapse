@@ -1,4 +1,4 @@
-# Inklapse
+﻿# Inklapse
 
 A cross-platform 2D animation desktop app, starting with a minimal Avalonia workspace.
 
@@ -10,7 +10,7 @@ Run:
 Build:
     dotnet build Inklapse.sln
 
-The current shell contains a blank stage. Drawing, timeline, playback, and persistence are planned.
+The editor defaults to dark mode and provides a white 1280 x 720 drawing page. Drag with the left mouse button to draw pencil strokes. Undo, Redo, and Clear operate on the current session; Clear can be undone. Resizing fits the page without changing artwork coordinates. Drawings are not saved yet. Timeline, playback, and persistence are planned.
 
 Pull requests run Release builds on Windows, macOS, and Linux. These checks verify compilation; interactive drawing and platform behavior still need manual testing.
 
@@ -20,3 +20,4 @@ If Windows cannot find an installed SDK, check your user installation:
 Use that executable in place of dotnet, or add its directory to your PATH.
 
 Use feature/feature-name for working branches and open a pull request targeting main.
+
