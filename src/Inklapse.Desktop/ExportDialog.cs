@@ -7,7 +7,7 @@ namespace Inklapse.Desktop;
 
 public static class ExportDialog
 {
-    public static async Task Show(Window owner, ProjectFile project)
+    public static async Task Show(Window owner, ProjectFile project, string? projectPath = null)
     {
         var window = new Window { Title = "Export video", Width = 480, SizeToContent = SizeToContent.Height, WindowStartupLocation = WindowStartupLocation.CenterOwner };
         var format = new ComboBox { ItemsSource = new[] { "MP4 · H.264", "WebM · VP9" }, SelectedIndex = 0 };
@@ -17,6 +17,8 @@ public static class ExportDialog
         var status = new TextBlock { Text = $"Full animation · {project.Fps} FPS · no audio", TextWrapping = Avalonia.Media.TextWrapping.Wrap };
         var export = new Button { Content = "Export…" };
         var busy = false;
+        var baseName = projectPath == null ? "Animation" : Path.GetFileNameWithoutExtension(projectPath);
+        if (string.IsNullOrWhiteSpace(baseName)) baseName = "Animation";
         window.Closing += (_, e) => e.Cancel = busy;
         export.Click += async (_, _) =>
         {
@@ -24,7 +26,7 @@ public static class ExportDialog
             var extension = webm ? "webm" : "mp4";
             var file = await window.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
             {
-                SuggestedFileName = "Animation." + extension, DefaultExtension = extension, ShowOverwritePrompt = true,
+                SuggestedFileName = baseName + "." + extension, DefaultExtension = extension, ShowOverwritePrompt = true,
                 FileTypeChoices = new[] { new FilePickerFileType(extension) { Patterns = new[] { "*." + extension } } }
             });
             if (file == null) return;

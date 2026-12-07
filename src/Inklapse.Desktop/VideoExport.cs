@@ -27,10 +27,15 @@ public static class VideoExport
         var height = width * 9 / 16;
         var temp = path + "." + Guid.NewGuid().ToString("N") + (webm ? ".webm" : ".mp4");
         var info = new ProcessStartInfo(encoder) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardError = true };
-        foreach (var arg in new[] { "-y", "-loglevel", "error", "-f", "image2pipe", "-vcodec", "png", "-framerate", project.Fps.ToString(CultureInfo.InvariantCulture), "-i", "pipe:0", "-an", "-c:v", webm ? "libvpx-vp9" : "libx264", "-crf", crf.ToString(), "-pix_fmt", "yuv420p" })
+        var frameRate = project.Fps.ToString(CultureInfo.InvariantCulture);
+        foreach (var arg in new[] { "-y", "-loglevel", "error", "-f", "image2pipe", "-vcodec", "png", "-framerate", frameRate, "-i", "pipe:0", "-an", "-c:v", webm ? "libvpx-vp9" : "libx264", "-crf", crf.ToString(CultureInfo.InvariantCulture), "-pix_fmt", "yuv420p", "-r", frameRate, "-fps_mode", "cfr", "-g", Math.Max(1, (int)Math.Ceiling(project.Fps * 2)).ToString(CultureInfo.InvariantCulture) })
             info.ArgumentList.Add(arg);
         if (webm) { info.ArgumentList.Add("-b:v"); info.ArgumentList.Add("0"); }
-        else { info.ArgumentList.Add("-movflags"); info.ArgumentList.Add("+faststart"); }
+        else
+        {
+            foreach (var arg in new[] { "-profile:v", "baseline", "-bf", "0", "-movflags", "+faststart" })
+                info.ArgumentList.Add(arg);
+        }
         info.ArgumentList.Add(temp);
         using var process = Process.Start(info) ?? throw new IOException("Could not start FFmpeg.");
         var errors = process.StandardError.ReadToEndAsync();

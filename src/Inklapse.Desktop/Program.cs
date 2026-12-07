@@ -517,6 +517,11 @@ public sealed class MainWindow : Window
         var brushButton = new Button { Content = new ToolGlyph { Tool = DrawingTool.Pencil, Width = 26, Height = 26 }, Height = 42, Margin = new Thickness(2), Padding = new Thickness(3), Background = Brush.Parse("#373257") };
         ToolTip.SetTip(brushButton, "Brush presets, size, opacity, and color");
         toolsPanel.Children.Add(brushButton);
+        var focusAddFrame = new Button { Content = "+", Height = 42, Margin = new Thickness(2), Padding = new Thickness(3), FontSize = 23, FontWeight = FontWeight.SemiBold };
+        ToolTip.SetTip(focusAddFrame, "New blank frame");
+        focusAddFrame.Bind(IsEnabledProperty, addFrame.GetObservable(IsEnabledProperty));
+        focusAddFrame.Click += (_, _) => { StopPlayback(); canvas.AddFrame(false); canvas.Focus(); };
+        toolsPanel.Children.Add(focusAddFrame);
         var focusButton = new Button { Content = "⛶", Height = 42, Margin = new Thickness(2), Padding = new Thickness(3), FontSize = 22 };
         ToolTip.SetTip(focusButton, "Toggle focused full-screen editing (F11)");
         toolsPanel.Children.Add(focusButton);
@@ -798,7 +803,7 @@ public sealed class MainWindow : Window
                 Item("_Save", async () => await FileAction(async () => { await SaveProject(false); }), new KeyGesture(Key.S, primary)),
                 Item("Save _as…", async () => await FileAction(async () => { await SaveProject(true); }), new KeyGesture(Key.S, primary | KeyModifiers.Shift)),
                 new Separator(),
-                Item("_Export video…", async () => await FileAction(async () => await ExportDialog.Show(this, canvas.ExportProject((double)(fps.Value ?? 12))))),
+                Item("_Export video…", async () => await FileAction(async () => await ExportDialog.Show(this, canvas.ExportProject((double)(fps.Value ?? 12)), currentPath))),
                 Item("E_xit", Close)
             }
         };
