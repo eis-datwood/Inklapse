@@ -1,0 +1,43 @@
+name: Collect FFmpeg corresponding source
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fetch pinned build recipe
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api -H 'Accept: application/vnd.github+json' \
+            repos/FFmpeg-Builds/FFmpeg-Builds/zipball/451e14d68f79cb7aa7916ff7f50961fc306ffb1f \
+            > recipe.zip
+          mkdir recipe
+          unzip -q recipe.zip -d recipe
+          mv recipe/*/* recipe/
+      - name: Fetch source for every pinned dependency
+        run: |
+          set -euo pipefail
+          cd recipe
+          bash download.sh
+          test "$(find .cache/downloads -type f -name '*.tar.xz' | wc -l)" -gt 50
+      - name: Archive and attach source to draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir output
+          tar -C recipe -cf - .cache/downloads | zstd -T0 -3 | split -b 1500m - output/FFmpeg-dependency-source.tar.zst.part-
+          sha256sum output/* > output/SHA256SUMS.txt
+          cat > output/README-source.txt <<'EOF'
+          These archives contain the source inputs downloaded by the pinned
+          FFmpeg-Builds recipe at commit 451e14d68f79cb7aa7916ff7f50961fc306ffb1f.
+          The Inklapse release also provides the FFmpeg source and recipe.
+          To unpack, concatenate the part files in name order and pipe to
+          `zstd -d | tar -xf -` in a directory containing the recipe.
+          Verify each part with SHA256SUMS.txt first.
+          EOF
+          gh release upload v0.1.0-preview.2 output/* --repo eis-datwood/Inklapse --clobber
