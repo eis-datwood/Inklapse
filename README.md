@@ -12,7 +12,7 @@ Build:
 
 The editor defaults to dark mode and provides a white 1280 x 720 drawing page. Drag with the left mouse button to draw pencil strokes. Undo, Redo, and Clear operate on the current session; Clear can be undone. Resizing fits the page without changing artwork coordinates. Use Open, Save, or Save as for .inklapse projects.
 
-Pull requests run a Release build on Windows. The workflow uploads a self-contained Windows development build with a pinned FFmpeg executable, its GPLv3 license, FFmpeg source archive, and provenance notice for one day. The bundled encoder supports MP4/H.264 and WebM/VP9 export. This remains a development artifact until the external codec source and build inputs are reviewed for release. macOS and Linux CI builds are paused to conserve GitHub Actions usage. Interactive drawing and platform behavior still need manual testing.
+The GitHub Actions workflow runs only when started manually, so pushes to the feature branch do not spend Actions credits. It builds on Windows and uploads a self-contained development build with a pinned FFmpeg executable, its GPLv3 license, FFmpeg source archive, and provenance notice for one day. The bundled encoder supports MP4/H.264 and WebM/VP9 export. This remains a development artifact until the external codec source and build inputs are reviewed for release. macOS and Linux CI builds are paused to conserve GitHub Actions usage. Interactive drawing and platform behavior still need manual testing.
 
 If Windows cannot find an installed SDK, check your user installation:
     & "$env:USERPROFILE\.dotnet\dotnet.exe" --list-sdks
