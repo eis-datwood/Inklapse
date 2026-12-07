@@ -67,7 +67,7 @@ public sealed class MainWindow : Window
             }
         });
         var canvas = new DrawingCanvas();
-        var toolGrid = new UniformGrid { Columns = 2, Rows = 2, Margin = new Thickness(4) };
+        var toolGrid = new UniformGrid { Columns = 2, Rows = 2, Margin = new Thickness(2) };
         var toolButtons = new Dictionary<DrawingTool, Button>();
         void SelectTool(DrawingTool selected)
         {
@@ -79,8 +79,8 @@ public sealed class MainWindow : Window
         {
             var button = new Button
             {
-                Content = new ToolGlyph { Tool = tool, Width = 32, Height = 32 },
-                Height = 50, Margin = new Thickness(3), Padding = new Thickness(6)
+                Content = new ToolGlyph { Tool = tool, Width = 26, Height = 26 },
+                Height = 39, Margin = new Thickness(2), Padding = new Thickness(3)
             };
             ToolTip.SetTip(button, tool.ToString());
             button.Click += (_, _) => SelectTool(tool);
@@ -89,12 +89,13 @@ public sealed class MainWindow : Window
         }
         SelectTool(DrawingTool.Pencil);
         var brushSize = new NumericUpDown { Minimum = 0.5m, Maximum = 100, Increment = 0.5m, Value = 3, FormatString = "0.#" };
+        var opacity = new NumericUpDown { Minimum = 1, Maximum = 100, Increment = 5, Value = 100, FormatString = "0" };
         var palette = new[] { "#161923", "#E6526B", "#F4A340", "#F6D85D", "#48B89C", "#538AED", "#A67AF5", "#FFFFFF" };
         var colorSwatches = new UniformGrid { Columns = 4, Rows = 2, Margin = new Thickness(4) };
         var customColor = new TextBox { Text = palette[0], PlaceholderText = "#RRGGBB" };
         var applyColor = new Button { Content = "Apply color" };
         var selectedColor = palette[0];
-        void UpdateBrush() => canvas.CurrentStyle = new InkStyle(selectedColor, (double)(brushSize.Value ?? 3));
+        void UpdateBrush() => canvas.CurrentStyle = new InkStyle(selectedColor, (double)(brushSize.Value ?? 3), (double)(opacity.Value ?? 100) / 100);
         foreach (var color in palette)
         {
             var swatch = new Button
@@ -119,6 +120,7 @@ public sealed class MainWindow : Window
             UpdateBrush();
         };
         brushSize.ValueChanged += (_, _) => UpdateBrush();
+        opacity.ValueChanged += (_, _) => UpdateBrush();
         var undo = new Button { Content = "Undo", IsEnabled = false };
         var redo = new Button { Content = "Redo", IsEnabled = false };
         var clear = new Button { Content = "Clear", IsEnabled = false };
@@ -414,18 +416,10 @@ public sealed class MainWindow : Window
         var layout = new Grid { RowDefinitions = new RowDefinitions("Auto,*,Auto,Auto") };
         layout.Children.Add(toolbar);
         canvas.Margin = new Thickness(30);
-        var workspace = new Grid { ColumnDefinitions = new ColumnDefinitions("180,*,220") };
-        var toolsPanel = new StackPanel { Margin = new Thickness(12, 0), Spacing = 12, Background = Brush.Parse("#1D2028") };
-        toolsPanel.Children.Add(new TextBlock { Text = "TOOLS", FontSize = 12, FontWeight = FontWeight.SemiBold, Margin = new Thickness(8) });
-        toolsPanel.Children.Add(new TextBlock { Text = "Draw tool" });
+        var workspace = new Grid { ColumnDefinitions = new ColumnDefinitions("92,250,*,220") };
+        var toolsPanel = new StackPanel { Margin = new Thickness(4, 0), Spacing = 8, Background = Brush.Parse("#24272F") };
+        toolsPanel.Children.Add(new TextBlock { Text = "TOOLS", FontSize = 10, FontWeight = FontWeight.SemiBold, Margin = new Thickness(8), Foreground = Brush.Parse("#9FA8BC") });
         toolsPanel.Children.Add(toolGrid);
-        toolsPanel.Children.Add(new TextBlock { Text = "Stroke width" });
-        toolsPanel.Children.Add(brushSize);
-        toolsPanel.Children.Add(new TextBlock { Text = "Color" });
-        toolsPanel.Children.Add(colorSwatches);
-        toolsPanel.Children.Add(customColor);
-        toolsPanel.Children.Add(applyColor);
-        toolsPanel.Children.Add(new Separator { Margin = new Thickness(0, 8) });
         var backgroundMode = new CheckBox { Content = "Edit background", Margin = new Thickness(6) };
         ToolTip.SetTip(backgroundMode, "Draw artwork visible on every frame");
         backgroundMode.IsCheckedChanged += (_, _) =>
@@ -437,6 +431,64 @@ public sealed class MainWindow : Window
         };
         toolsPanel.Children.Add(backgroundMode);
         workspace.Children.Add(toolsPanel);
+        var brushPanel = new StackPanel { Margin = new Thickness(2, 0, 8, 0), Spacing = 9, Background = Brush.Parse("#1D2028") };
+        brushPanel.Children.Add(new TextBlock { Text = "BRUSHES  /  SETTINGS", FontSize = 11, FontWeight = FontWeight.SemiBold, Margin = new Thickness(10, 10, 10, 4), Foreground = Brush.Parse("#9FA8BC") });
+        var presets = new[] { ("Fine liner", 3m, 100m), ("Hard round", 8m, 100m), ("Marker", 18m, 45m), ("Broad stroke", 32m, 100m) };
+        var presetButtons = new List<Button>();
+        for (var i = 0; i < presets.Length; i++)
+        {
+            var preset = presets[i];
+            var button = new Button
+            {
+                Padding = new Thickness(8, 5), Margin = new Thickness(8, 0),
+                Background = Brush.Parse(i == 0 ? "#3D396B" : "#292D37"),
+                Content = new StackPanel
+                {
+                    Spacing = 2,
+                    Children =
+                    {
+                        new BrushPreview { Height = 25, StrokeWidth = (double)Math.Min(preset.Item2, 14), InkOpacity = (double)preset.Item3 / 100 },
+                        new TextBlock { Text = preset.Item1, FontSize = 11 }
+                    }
+                }
+            };
+            button.Click += (_, _) =>
+            {
+                brushSize.Value = preset.Item2;
+                opacity.Value = preset.Item3;
+                canvas.Tool = DrawingTool.Pencil;
+                SelectTool(DrawingTool.Pencil);
+                foreach (var item in presetButtons) item.Background = Brush.Parse(item == button ? "#3D396B" : "#292D37");
+            };
+            presetButtons.Add(button);
+            brushPanel.Children.Add(button);
+        }
+        void ClearPresetSelection()
+        {
+            foreach (var item in presetButtons) item.Background = Brush.Parse("#292D37");
+        }
+        brushSize.ValueChanged += (_, _) => ClearPresetSelection();
+        opacity.ValueChanged += (_, _) => ClearPresetSelection();
+        brushPanel.Children.Add(new TextBlock { Text = "SIZE  (px)", Margin = new Thickness(10, 8, 10, 0), FontSize = 10, Foreground = Brush.Parse("#9FA8BC") });
+        brushSize.Margin = new Thickness(10, 0);
+        brushPanel.Children.Add(brushSize);
+        brushPanel.Children.Add(new TextBlock { Text = "OPACITY  (%)", Margin = new Thickness(10, 4, 10, 0), FontSize = 10, Foreground = Brush.Parse("#9FA8BC") });
+        opacity.Margin = new Thickness(10, 0);
+        brushPanel.Children.Add(opacity);
+        brushPanel.Children.Add(new TextBlock { Text = "COLOR", Margin = new Thickness(10, 6, 10, 0), FontSize = 10, Foreground = Brush.Parse("#9FA8BC") });
+        brushPanel.Children.Add(colorSwatches);
+        customColor.Margin = new Thickness(10, 0);
+        applyColor.Margin = new Thickness(10, 0);
+        brushPanel.Children.Add(customColor);
+        brushPanel.Children.Add(applyColor);
+        Grid.SetColumn(brushPanel, 1);
+        var brushScroll = new ScrollViewer
+        {
+            Content = brushPanel, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
+            VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto
+        };
+        Grid.SetColumn(brushScroll, 1);
+        workspace.Children.Add(brushScroll);
         var stagePanel = new Grid { RowDefinitions = new RowDefinitions("Auto,*"), Background = Brush.Parse("#101216") };
         stagePanel.Children.Add(new TextBlock
         {
@@ -445,9 +497,9 @@ public sealed class MainWindow : Window
         });
         Grid.SetRow(canvas, 1);
         stagePanel.Children.Add(canvas);
-        Grid.SetColumn(stagePanel, 1);
+        Grid.SetColumn(stagePanel, 2);
         workspace.Children.Add(stagePanel);
-        Grid.SetColumn(historyPanel, 2);
+        Grid.SetColumn(historyPanel, 3);
         workspace.Children.Add(historyPanel);
         Grid.SetRow(workspace, 1);
         layout.Children.Add(workspace);
@@ -531,7 +583,7 @@ public sealed class MainWindow : Window
         var historyItem = Item("_History panel", () =>
         {
             historyPanel.IsVisible = !historyPanel.IsVisible;
-            workspace.ColumnDefinitions[2].Width = new GridLength(historyPanel.IsVisible ? 220 : 0);
+            workspace.ColumnDefinitions[3].Width = new GridLength(historyPanel.IsVisible ? 220 : 0);
         });
         var viewMenu = new MenuItem { Header = "_View", Items = { onionItem, historyItem } };
         var menu = new Menu

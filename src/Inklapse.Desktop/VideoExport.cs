@@ -56,7 +56,7 @@ public static class VideoExport
                 }
                 void DrawStroke(InkPoint[] stroke, InkStyle style)
                 {
-                    paint.Color = SKColor.Parse(style.Color);
+                    paint.Color = SKColor.Parse(style.Color).WithAlpha((byte)Math.Round(255 * style.Opacity));
                     paint.StrokeWidth = (float)style.Width;
                     if (stroke.Length == 1) surface.DrawCircle((float)stroke[0].X, (float)stroke[0].Y, (float)style.Width / 2, paint);
                     for (var i = 1; i < stroke.Length; i++)

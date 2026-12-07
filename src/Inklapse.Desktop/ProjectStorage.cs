@@ -3,7 +3,7 @@
 namespace Inklapse.Desktop;
 
 public sealed record InkPoint(double X, double Y);
-public sealed record InkStyle(string Color, double Width);
+public sealed record InkStyle(string Color, double Width, double Opacity = 1);
 public sealed record ProjectFile(int Version, int Width, int Height, double Fps, InkPoint[][][] Frames, int[]? FrameDurations = null, InkStyle[][]? StrokeStyles = null, InkPoint[][]? Background = null, InkStyle[]? BackgroundStyles = null);
 
 public static class ProjectStorage
@@ -24,12 +24,12 @@ public static class ProjectStorage
             (project.StrokeStyles.Length != project.Frames.Length ||
              project.StrokeStyles.Where((styles, i) => styles == null || styles.Length != project.Frames[i].Length)
                  .Any() || project.StrokeStyles.SelectMany(styles => styles).Any(style =>
-                     style == null || style.Width is < 0.5 or > 100 || !System.Text.RegularExpressions.Regex.IsMatch(style.Color, "^#[0-9A-Fa-f]{6}$"))))
+                     style == null || style.Width is < 0.5 or > 100 || style.Opacity is < 0.01 or > 1 || !double.IsFinite(style.Opacity) || !System.Text.RegularExpressions.Regex.IsMatch(style.Color, "^#[0-9A-Fa-f]{6}$"))))
             throw new InvalidDataException("Invalid brush styles.");
         if (project.Background != null && (project.BackgroundStyles == null || project.Background.Length != project.BackgroundStyles.Length))
             throw new InvalidDataException("Invalid background layer.");
         if (project.BackgroundStyles != null && (project.Background == null || project.BackgroundStyles.Any(style =>
-                style == null || style.Width is < 0.5 or > 100 ||
+                style == null || style.Width is < 0.5 or > 100 || style.Opacity is < 0.01 or > 1 || !double.IsFinite(style.Opacity) ||
                 !System.Text.RegularExpressions.Regex.IsMatch(style.Color, "^#[0-9A-Fa-f]{6}$"))))
             throw new InvalidDataException("Invalid background styles.");
         long points = 0;

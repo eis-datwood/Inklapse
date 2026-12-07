@@ -87,7 +87,8 @@ public sealed class DrawingCanvas : Control
             {
                 var stroke = content[strokeIndex];
                 var style = strokeStyles[strokeIndex];
-                var brush = overrideBrush ?? new SolidColorBrush(Color.Parse(style.Color));
+                var color = Color.Parse(style.Color);
+                var brush = overrideBrush ?? new SolidColorBrush(Color.FromArgb((byte)Math.Round(255 * style.Opacity), color.R, color.G, color.B));
                 var pen = new Pen(brush, style.Width * Scale, lineCap: PenLineCap.Round);
                 Point View(Point p) => new(page.X + p.X * Scale, page.Y + p.Y * Scale);
                 if (stroke.Count == 1)
