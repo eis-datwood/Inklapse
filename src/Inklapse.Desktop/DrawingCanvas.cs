@@ -28,6 +28,7 @@ public sealed class DrawingCanvas : Control
     public int SelectedExposure { get; private set; }
     public int FrameCount => frames.Count;
     public int ExposureCount => FrameCount + extraExposures.Count;
+    public bool CanDeleteSelectedExposure => extraExposures.Any(clip => clip.Frame == SelectedFrame);
     public int SelectedFrameDuration => GetExposure(SelectedExposure).Duration;
     public int SelectedExposureStart => GetExposure(SelectedExposure).Start;
     public int[] FrameDurations => durations.ToArray();
@@ -323,11 +324,18 @@ public sealed class DrawingCanvas : Control
 
     public void DeleteSelectedExposure()
     {
-        if (SelectedExposure < FrameCount) return;
+        if (!CanDeleteSelectedExposure) return;
         FinishStroke();
-        extraExposures.RemoveAt(SelectedExposure - FrameCount);
+        if (SelectedExposure < FrameCount)
+        {
+            var replacement = extraExposures.FindIndex(clip => clip.Frame == SelectedFrame);
+            starts[SelectedFrame] = extraExposures[replacement].Start;
+            durations[SelectedFrame] = extraExposures[replacement].Duration;
+            extraExposures.RemoveAt(replacement);
+        }
+        else extraExposures.RemoveAt(SelectedExposure - FrameCount);
         SelectedExposure = SelectedFrame;
-        history.Record($"Remove repeated frame {SelectedFrame + 1}", Capture());
+        history.Record($"Remove block from frame {SelectedFrame + 1}", Capture());
         Changed();
     }
 

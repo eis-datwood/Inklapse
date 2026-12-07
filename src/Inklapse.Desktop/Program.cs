@@ -137,7 +137,7 @@ public sealed class MainWindow : Window
         var addFrame = new Button { Content = "+ Frame" };
         var duplicateFrame = new Button { Content = "Duplicate" };
         var deleteFrame = new Button { Content = "Delete frame" };
-        var deleteClip = new Button { Content = "Delete repeat", IsEnabled = false };
+        var deleteClip = new Button { Content = "Delete block", IsEnabled = false };
         var play = new Button { Content = "Play", Background = Brush.Parse("#6258DC"), MinWidth = 72 };
         var fps = new NumericUpDown { Minimum = 1, Maximum = 60, Value = 12, Increment = 1, Width = 120, FormatString = "0.##" };
         var hold = new NumericUpDown { Minimum = 1, Maximum = 1000, Value = 1, Increment = 1, Width = 92, FormatString = "0" };
@@ -342,6 +342,13 @@ public sealed class MainWindow : Window
         AddHandler(KeyDownEvent, async (_, e) =>
         {
             if (fileBusy) return;
+            if (e.Key == Key.Delete && e.KeyModifiers == KeyModifiers.None && timelineView.IsKeyboardFocusWithin && canvas.CanDeleteSelectedExposure)
+            {
+                StopPlayback();
+                canvas.DeleteSelectedExposure();
+                e.Handled = true;
+                return;
+            }
             if (e.KeyModifiers == primary && e.Key == Key.N)
             {
                 e.Handled = true;
@@ -385,7 +392,7 @@ public sealed class MainWindow : Window
             updatingHold = false;
             updatingHistory = false;
             deleteFrame.IsEnabled = canvas.FrameCount > 1 && !canvas.IsPlaying;
-            deleteClip.IsEnabled = canvas.SelectedExposure >= canvas.FrameCount && !canvas.IsPlaying;
+            deleteClip.IsEnabled = canvas.CanDeleteSelectedExposure && !canvas.IsPlaying;
             addFrame.IsEnabled = duplicateFrame.IsEnabled = historyList.IsEnabled = !canvas.IsPlaying;
             undo.IsEnabled = canvas.CanUndo && !canvas.IsPlaying;
             redo.IsEnabled = canvas.CanRedo && !canvas.IsPlaying;

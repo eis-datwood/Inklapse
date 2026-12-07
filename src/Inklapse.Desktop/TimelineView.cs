@@ -41,6 +41,7 @@ public sealed class TimelineView : Grid
     public TimelineView()
     {
         MinHeight = 100;
+        Focusable = true;
         Background = Brush.Parse("#101216");
         RowDefinitions = new RowDefinitions("*,16");
         ColumnDefinitions = new ColumnDefinitions("*,16");
@@ -345,6 +346,7 @@ public sealed class TimelineView : Grid
         clip.PointerPressed += (_, e) =>
         {
             if (!e.GetCurrentPoint(clip).Properties.IsLeftButtonPressed) return;
+            Focus();
             pressedAt = e.GetPosition(this);
             newStart = start;
             newDuration = duration;
