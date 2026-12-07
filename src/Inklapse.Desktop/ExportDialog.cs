@@ -36,14 +36,15 @@ public static class ExportDialog
                 status.Text = "Encoding video…";
                 var width = resolution.SelectedIndex == 0 ? 1280 : 1920;
                 var crf = new[] { 18, 23, 28 }[quality.SelectedIndex];
-                var executable = VideoExport.ResolveEncoder();
                 try
                 {
+                    var executable = VideoExport.ResolveEncoder();
                     await Task.Run(() => VideoExport.Export(project, path, webm, width, crf, executable));
                     status.Text = "Export complete: " + path;
                 }
                 catch (Exception ex) { status.Text = "Export failed. " + ex.Message; }
                 finally { busy = false; export.IsEnabled = true; }
+
             }
         };
         window.Content = new StackPanel

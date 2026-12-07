@@ -35,3 +35,5 @@ Video export: File > Export video offers MP4/H.264 or WebM/VP9, 720p/1080p, and 
 Frame timing: select a frame and set Hold (ticks). At 12 FPS, 24 ticks holds that drawing for two seconds. Holds are saved and included in playback and video export; older projects default to one tick per frame.
 
 Release packaging: scripts/package.ps1 publishes a self-contained app and copies an FFmpeg executable, its exact corresponding source archive, and license into the release folder. Provide all three paths. Choose an FFmpeg build with libx264 and libvpx-vp9; review its GPL obligations before distributing. The ordinary development build contains no FFmpeg binary.
+
+Development export uses tools/ffmpeg beside the app when packaged, then an FFmpeg executable on PATH. If neither exists, the export dialog reports the missing encoder without crashing. FFmpeg 9.1 was used to verify a short MP4 export locally.

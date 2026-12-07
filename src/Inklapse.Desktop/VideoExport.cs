@@ -7,7 +7,20 @@ namespace Inklapse.Desktop;
 public static class VideoExport
 {
     public static string BundledEncoderPath => Path.Combine(AppContext.BaseDirectory, "tools", OperatingSystem.IsWindows() ? "ffmpeg.exe" : "ffmpeg");
-    public static string ResolveEncoder() => File.Exists(BundledEncoderPath) ? BundledEncoderPath : throw new FileNotFoundException("This build does not include FFmpeg. Use a packaged Inklapse release.", BundledEncoderPath);
+    public static string ResolveEncoder()
+    {
+        if (File.Exists(BundledEncoderPath)) return BundledEncoderPath;
+        if (System.Environment.GetEnvironmentVariable("PATH") is { } path)
+        {
+            var executable = OperatingSystem.IsWindows() ? "ffmpeg.exe" : "ffmpeg";
+            foreach (var directory in path.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
+            {
+                var candidate = Path.Combine(directory, executable);
+                if (File.Exists(candidate)) return candidate;
+            }
+        }
+        throw new FileNotFoundException("FFmpeg is unavailable in this build. Install it for development, or use a packaged Inklapse release.", BundledEncoderPath);
+    }
     public static async Task Export(ProjectFile project, string path, bool webm, int width, int crf, string encoder)
     {
         ProjectStorage.Validate(project);
