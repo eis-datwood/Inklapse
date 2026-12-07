@@ -85,6 +85,8 @@ public sealed class TimelineView : Grid
 
     public void Update(int[] frameStarts, int[] frameDurations, int selectedFrame, double fps, DrawingCanvas source)
     {
+        // ExportProject completes an active stroke; refresh thumbnails only after pointer release.
+        if (source.HasActiveStroke) return;
         if (selectedFrame == selected && frameRate == fps && durations.SequenceEqual(frameDurations) && starts.SequenceEqual(frameStarts) && contentRevision == source.TimelineRevision) return;
         var selectionChanged = selectedFrame != selected;
         selected = selectedFrame;
