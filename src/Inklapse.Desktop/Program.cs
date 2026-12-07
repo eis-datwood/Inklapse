@@ -400,10 +400,16 @@ public sealed class MainWindow : Window
                 undo, redo, clear
             }
         };
-        var layout = new Grid { RowDefinitions = new RowDefinitions("Auto,*,Auto,Auto") };
+        var layout = new Grid { RowDefinitions = new RowDefinitions("Auto,*,6,360,Auto") };
+        layout.RowDefinitions[1].MinHeight = 180;
+        layout.RowDefinitions[3].MinHeight = 150;
         layout.Children.Add(toolbar);
         canvas.Margin = new Thickness(30);
-        var workspace = new Grid { ColumnDefinitions = new ColumnDefinitions("92,250,*,220") };
+        var workspace = new Grid { ColumnDefinitions = new ColumnDefinitions("92,6,250,6,*,6,220") };
+        workspace.ColumnDefinitions[0].MinWidth = 80;
+        workspace.ColumnDefinitions[2].MinWidth = 170;
+        workspace.ColumnDefinitions[4].MinWidth = 300;
+        workspace.ColumnDefinitions[6].MinWidth = 130;
         var toolsPanel = new StackPanel { Margin = new Thickness(4, 0), Spacing = 8, Background = Brush.Parse("#24272F") };
         toolsPanel.Children.Add(new TextBlock { Text = "TOOLS", FontSize = 10, FontWeight = FontWeight.SemiBold, Margin = new Thickness(8), Foreground = Brush.Parse("#9FA8BC") });
         toolsPanel.Children.Add(toolGrid);
@@ -504,13 +510,13 @@ public sealed class MainWindow : Window
             Children = { activeColor, pickColor }
         };
         brushPanel.Children.Add(colorActions);
-        Grid.SetColumn(brushPanel, 1);
+        Grid.SetColumn(brushPanel, 2);
         var brushScroll = new ScrollViewer
         {
             Content = brushPanel, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
             VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto
         };
-        Grid.SetColumn(brushScroll, 1);
+        Grid.SetColumn(brushScroll, 2);
         workspace.Children.Add(brushScroll);
         var stagePanel = new Grid { RowDefinitions = new RowDefinitions("Auto,*"), Background = Brush.Parse("#101216") };
         stagePanel.Children.Add(new TextBlock
@@ -520,15 +526,34 @@ public sealed class MainWindow : Window
         });
         Grid.SetRow(canvas, 1);
         stagePanel.Children.Add(canvas);
-        Grid.SetColumn(stagePanel, 2);
+        Grid.SetColumn(stagePanel, 4);
         workspace.Children.Add(stagePanel);
-        Grid.SetColumn(historyPanel, 3);
+        Grid.SetColumn(historyPanel, 6);
         workspace.Children.Add(historyPanel);
+        foreach (var column in new[] { 1, 3, 5 })
+        {
+            var splitter = new GridSplitter
+            {
+                Width = 6, Background = Brush.Parse("#343B4B"), ResizeDirection = GridResizeDirection.Columns,
+                Cursor = new Cursor(StandardCursorType.SizeWestEast)
+            };
+            ToolTip.SetTip(splitter, "Drag to resize panels");
+            Grid.SetColumn(splitter, column);
+            workspace.Children.Add(splitter);
+        }
         Grid.SetRow(workspace, 1);
         layout.Children.Add(workspace);
-        var timeline = new StackPanel { Margin = new Thickness(20, 16), Spacing = 12 };
+        var timelineSplitter = new GridSplitter
+        {
+            Height = 6, Background = Brush.Parse("#343B4B"), ResizeDirection = GridResizeDirection.Rows,
+            Cursor = new Cursor(StandardCursorType.SizeNorthSouth)
+        };
+        ToolTip.SetTip(timelineSplitter, "Drag to resize the stage and timeline");
+        Grid.SetRow(timelineSplitter, 2);
+        layout.Children.Add(timelineSplitter);
+        var timeline = new Grid { Margin = new Thickness(20, 10), RowDefinitions = new RowDefinitions("Auto,Auto,Auto,*"), RowSpacing = 8 };
         timeline.Children.Add(new TextBlock { Text = "TIMELINE", FontSize = 11, FontWeight = FontWeight.SemiBold, Foreground = Brush.Parse("#A8AFBF") });
-        timeline.Children.Add(new StackPanel
+        var timelineControls = new StackPanel
         {
             Orientation = Orientation.Horizontal, Spacing = 10,
             Children =
@@ -537,12 +562,17 @@ public sealed class MainWindow : Window
                 new TextBlock { Text = "FPS", VerticalAlignment = VerticalAlignment.Center }, fps,
                 new TextBlock { Text = "Hold (ticks)", VerticalAlignment = VerticalAlignment.Center }, hold, onion
             }
-        });
-        timeline.Children.Add(new TextBlock { Text = "Click a clip to select. Drag its body across ticks or between rows; drag either edge to trim. Gold line marks the snap point.", Foreground = Brush.Parse("#9098AB") });
+        };
+        Grid.SetRow(timelineControls, 1);
+        timeline.Children.Add(timelineControls);
+        var timelineHint = new TextBlock { Text = "Drag clips to move; drag edges to trim. Ctrl+wheel zooms. Gold line marks the snapped tick. Drag the bar above to resize this panel.", Foreground = Brush.Parse("#9098AB") };
+        Grid.SetRow(timelineHint, 2);
+        timeline.Children.Add(timelineHint);
+        Grid.SetRow(timelineView, 3);
         timeline.Children.Add(timelineView);
-        Grid.SetRow(timeline, 2);
+        Grid.SetRow(timeline, 3);
         layout.Children.Add(timeline);
-        Grid.SetRow(status, 3);
+        Grid.SetRow(status, 4);
         layout.Children.Add(status);
         MenuItem Item(string header, Action action, KeyGesture? gesture = null, Button? source = null)
         {
@@ -605,7 +635,9 @@ public sealed class MainWindow : Window
         var historyItem = Item("_History panel", () =>
         {
             historyPanel.IsVisible = !historyPanel.IsVisible;
-            workspace.ColumnDefinitions[3].Width = new GridLength(historyPanel.IsVisible ? 220 : 0);
+            workspace.ColumnDefinitions[6].MinWidth = historyPanel.IsVisible ? 130 : 0;
+            workspace.ColumnDefinitions[6].Width = new GridLength(historyPanel.IsVisible ? 220 : 0);
+            workspace.ColumnDefinitions[5].Width = new GridLength(historyPanel.IsVisible ? 6 : 0);
         });
         var viewMenu = new MenuItem { Header = "_View", Items = { onionItem, historyItem } };
         var menu = new Menu

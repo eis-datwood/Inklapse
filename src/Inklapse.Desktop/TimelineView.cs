@@ -2,16 +2,21 @@
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Threading;
 
 namespace Inklapse.Desktop;
 
-public sealed class TimelineView : ScrollViewer
+public sealed class TimelineView : Grid
 {
-    private const double TickWidth = 24;
     private const double LabelWidth = 96;
     private readonly StackPanel rows = new() { Spacing = 3 };
+    private readonly ScrollViewer viewport = new();
+    private readonly ScrollBar horizontal = new() { Orientation = Orientation.Horizontal, Height = 16, Background = Brush.Parse("#343B4B"), AllowAutoHide = false };
+    private readonly ScrollBar vertical = new() { Orientation = Orientation.Vertical, Width = 16, Background = Brush.Parse("#343B4B"), AllowAutoHide = false };
+    private double tickWidth = 56;
     private int[] starts = Array.Empty<int>();
     private int[] durations = Array.Empty<int>();
     private int selected = -1;
@@ -25,28 +30,92 @@ public sealed class TimelineView : ScrollViewer
 
     public TimelineView()
     {
-        Height = 210;
+        MinHeight = 100;
         Background = Brush.Parse("#101216");
-        HorizontalScrollBarVisibility = ScrollBarVisibility.Visible;
-        VerticalScrollBarVisibility = ScrollBarVisibility.Visible;
-        AllowAutoHide = false;
-        Content = rows;
+        RowDefinitions = new RowDefinitions("*,16");
+        ColumnDefinitions = new ColumnDefinitions("*,16");
+        viewport.Content = rows;
+        viewport.HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden;
+        viewport.VerticalScrollBarVisibility = ScrollBarVisibility.Hidden;
+        Children.Add(viewport);
+        Grid.SetRow(horizontal, 1);
+        Children.Add(horizontal);
+        Grid.SetColumn(vertical, 1);
+        Children.Add(vertical);
+        var corner = new Border { Background = Brush.Parse("#343B4B") };
+        Grid.SetRow(corner, 1);
+        Grid.SetColumn(corner, 1);
+        Children.Add(corner);
+        viewport.ScrollChanged += (_, _) => SyncBars();
+        viewport.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == ScrollViewer.ExtentProperty || e.Property == ScrollViewer.ViewportProperty)
+                SyncBars();
+        };
+        horizontal.ValueChanged += (_, _) => { if (Math.Abs(viewport.Offset.X - horizontal.Value) > 0.1) viewport.Offset = new Vector(horizontal.Value, viewport.Offset.Y); };
+        vertical.ValueChanged += (_, _) => { if (Math.Abs(viewport.Offset.Y - vertical.Value) > 0.1) viewport.Offset = new Vector(viewport.Offset.X, vertical.Value); };
+        AddHandler(PointerWheelChangedEvent, ZoomWheel, RoutingStrategies.Tunnel, handledEventsToo: true);
+    }
+
+    private void SyncBars()
+    {
+        horizontal.Maximum = Math.Max(0, viewport.Extent.Width - viewport.Viewport.Width);
+        horizontal.ViewportSize = Math.Max(0, viewport.Viewport.Width);
+        horizontal.Value = Math.Clamp(viewport.Offset.X, 0, horizontal.Maximum);
+        vertical.Maximum = Math.Max(0, viewport.Extent.Height - viewport.Viewport.Height);
+        vertical.ViewportSize = Math.Max(0, viewport.Viewport.Height);
+        vertical.Value = Math.Clamp(viewport.Offset.Y, 0, vertical.Maximum);
+    }
+
+    private void ZoomWheel(object? sender, PointerWheelEventArgs e)
+    {
+        if (!e.KeyModifiers.HasFlag(KeyModifiers.Control) || e.Delta.Y == 0)
+            return;
+        e.Handled = true;
+        var mouseX = e.GetPosition(viewport).X;
+        var anchor = (viewport.Offset.X + mouseX - LabelWidth) / tickWidth;
+        var next = Math.Clamp(tickWidth * Math.Pow(1.15, e.Delta.Y), 16, 160);
+        if (Math.Abs(next - tickWidth) < 0.01) return;
+        tickWidth = next;
+        BuildRows();
+        Dispatcher.UIThread.Post(() => viewport.Offset = new Vector(Math.Max(0, LabelWidth + anchor * tickWidth - mouseX), viewport.Offset.Y));
     }
 
     public void Update(int[] frameStarts, int[] frameDurations, int selectedFrame, double fps)
     {
         if (selectedFrame == selected && frameRate == fps && durations.SequenceEqual(frameDurations) && starts.SequenceEqual(frameStarts)) return;
+        var selectionChanged = selectedFrame != selected;
         selected = selectedFrame;
         frameRate = fps;
         durations = frameDurations;
         starts = frameStarts;
+        BuildRows();
+        if (selectionChanged)
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (selectedFrame < 0 || selectedFrame >= starts.Length || viewport.Viewport.Height < 1) return;
+                var top = 66 + selectedFrame * 37;
+                var y = viewport.Offset.Y;
+                if (top < y) y = top;
+                else if (top + 34 > y + viewport.Viewport.Height) y = top + 34 - viewport.Viewport.Height;
+                var left = LabelWidth + starts[selectedFrame] * tickWidth;
+                var x = viewport.Offset.X;
+                if (left < x) x = left;
+                else if (left + tickWidth > x + viewport.Viewport.Width) x = left + tickWidth - viewport.Viewport.Width;
+                viewport.Offset = new Vector(Math.Max(0, x), Math.Max(0, y));
+            });
+    }
+
+    private void BuildRows()
+    {
         rows.Children.Clear();
         var totalTicks = PlaybackTiming.TotalTicks(starts, durations);
-        var trackWidth = (totalTicks + 20) * TickWidth;
+        var trackWidth = (totalTicks + 40) * tickWidth;
         rows.Children.Add(MakeRuler(trackWidth, totalTicks));
-        rows.Children.Add(MakeRow("BACKGROUND", trackWidth, 0, totalTicks * TickWidth, false, -1));
+        rows.Children.Add(MakeRow("BACKGROUND", trackWidth, 0, totalTicks * tickWidth, false, -1));
         for (var i = 0; i < durations.Length; i++)
-            rows.Children.Add(MakeRow($"FRAME {i + 1:000}", trackWidth, starts[i] * TickWidth, durations[i] * TickWidth, i == selected, i));
+            rows.Children.Add(MakeRow($"FRAME {i + 1:000}", trackWidth, starts[i] * tickWidth, durations[i] * tickWidth, i == selected, i));
+        Dispatcher.UIThread.Post(SyncBars);
     }
 
     private Control MakeRuler(double trackWidth, int totalTicks)
@@ -56,14 +125,15 @@ public sealed class TimelineView : ScrollViewer
         var ruler = new Canvas { Width = trackWidth, Height = 26, Background = Brush.Parse("#252A35") };
         Grid.SetColumn(ruler, 1);
         row.Children.Add(ruler);
-        for (var tick = 0; tick <= Math.Min(totalTicks + 20, 10000); tick += 5)
+        var labelStep = tickWidth < 28 ? 10 : 5;
+        for (var tick = 0; tick <= Math.Min(totalTicks + 40, 10000); tick += labelStep)
         {
             var marker = new Border { Width = 1, Height = 8, Background = Brush.Parse("#8B93A5") };
-            Canvas.SetLeft(marker, tick * TickWidth);
+            Canvas.SetLeft(marker, tick * tickWidth);
             Canvas.SetTop(marker, 18);
             ruler.Children.Add(marker);
             var label = new TextBlock { Text = tick.ToString(), FontSize = 10, Foreground = Brush.Parse("#B9C0CE") };
-            Canvas.SetLeft(label, tick * TickWidth + 3);
+            Canvas.SetLeft(label, tick * tickWidth + 3);
             Canvas.SetTop(label, 2);
             ruler.Children.Add(label);
         }
@@ -74,7 +144,7 @@ public sealed class TimelineView : ScrollViewer
     {
         var row = new Grid { ColumnDefinitions = new ColumnDefinitions($"{LabelWidth},Auto"), Height = 34 };
         var track = new Canvas { Width = trackWidth, Height = 32, Background = Brush.Parse("#1B1E25") };
-        track.Children.Add(new TickGrid { Width = trackWidth, Height = 32, IsHitTestVisible = false });
+        track.Children.Add(new TickGrid { Width = trackWidth, Height = 32, TickWidth = tickWidth, IsHitTestVisible = false });
         Grid.SetColumn(track, 1);
         row.Children.Add(track);
         if (index < 0)
@@ -93,13 +163,21 @@ public sealed class TimelineView : ScrollViewer
         row.Children.Add(rowHandle);
         row.Children.Add(new TextBlock { Text = label, Margin = new Thickness(8, 9, 0, 0), FontSize = 10, IsHitTestVisible = false, Foreground = Brush.Parse(selectedRow ? "#D1CAFF" : "#9FA8BC") });
 
-        var block = new Thumb { Width = width, Height = 28, Background = Brush.Parse(selectedRow ? "#6258DC" : "#36435C") };
-        ToolTip.SetTip(block, $"Starts at {left / TickWidth / frameRate:0.##}s · holds {durations[index] / frameRate:0.##}s. Drag vertically to reorder.");
+        var clipFill = new Border
+        {
+            Width = width, Height = 28, CornerRadius = new CornerRadius(3),
+            Background = Brush.Parse(selectedRow ? "#6554D9" : "#3E607F"), IsHitTestVisible = false
+        };
+        var block = new Thumb { Width = width, Height = 28, Background = Brushes.Transparent };
+        ToolTip.SetTip(block, $"Starts at {left / tickWidth / frameRate:0.##}s · holds {durations[index] / frameRate:0.##}s. Drag vertically to reorder.");
         var caption = new TextBlock { Text = $"{durations[index]} ticks", FontSize = 11, Foreground = Brushes.White, IsHitTestVisible = false };
+        Canvas.SetLeft(clipFill, left);
+        Canvas.SetTop(clipFill, 2);
         Canvas.SetLeft(block, left);
         Canvas.SetTop(block, 2);
         Canvas.SetLeft(caption, left + 11);
         Canvas.SetTop(caption, 8);
+        track.Children.Add(clipFill);
         track.Children.Add(block);
         track.Children.Add(caption);
         var snapGuide = new Border { Width = 2, Height = 32, Background = Brush.Parse("#F4D46A"), Opacity = 0, IsHitTestVisible = false };
@@ -126,9 +204,10 @@ public sealed class TimelineView : ScrollViewer
             row.ZIndex = 10;
             if (blockDrag && Math.Abs(horizontalPixels) >= Math.Abs(verticalPixels))
             {
-                var tick = Math.Clamp(starts[index] + (int)Math.Round(horizontalPixels / TickWidth), 0, 1000000);
-                var snapped = tick * TickWidth;
+                var tick = Math.Clamp(starts[index] + (int)Math.Round(horizontalPixels / tickWidth), 0, 1000000);
+                var snapped = tick * tickWidth;
                 Canvas.SetLeft(block, snapped);
+                Canvas.SetLeft(clipFill, snapped);
                 Canvas.SetLeft(caption, snapped + 11);
                 Canvas.SetLeft(selection, snapped);
                 if (leftEdge != null) Canvas.SetLeft(leftEdge, snapped);
@@ -147,7 +226,7 @@ public sealed class TimelineView : ScrollViewer
             row.ZIndex = 0;
             snapGuide.Opacity = 0;
             snapLabel.Opacity = 0;
-            var targetTick = Math.Clamp(starts[index] + (int)Math.Round(horizontalPixels / TickWidth), 0, 1000000);
+            var targetTick = Math.Clamp(starts[index] + (int)Math.Round(horizontalPixels / tickWidth), 0, 1000000);
             var targetRow = Math.Clamp(index + (int)Math.Round(verticalPixels / 37), 0, durations.Length - 1);
             if (blockDrag && Math.Abs(horizontalPixels) >= Math.Abs(verticalPixels) && targetTick != starts[index]) MoveStart?.Invoke(index, targetTick);
             else if (targetRow != index) ReorderFrame?.Invoke(index, targetRow);
@@ -168,8 +247,9 @@ public sealed class TimelineView : ScrollViewer
         rightEdge.DragDelta += (_, e) =>
         {
             rightPixels += e.Vector.X;
-            rightTicks = Math.Clamp(durations[index] + (int)Math.Round(rightPixels / TickWidth), 1, 1000);
-            block.Width = rightTicks * TickWidth;
+            rightTicks = Math.Clamp(durations[index] + (int)Math.Round(rightPixels / tickWidth), 1, 1000);
+            block.Width = rightTicks * tickWidth;
+            clipFill.Width = block.Width;
             selection.Width = block.Width;
             caption.Text = $"{rightTicks} ticks";
             Canvas.SetLeft(rightEdge, left + block.Width - 9);
@@ -190,10 +270,12 @@ public sealed class TimelineView : ScrollViewer
                 leftPixels += e.Vector.X;
                 var min = Math.Max(-starts[index], durations[index] - 1000);
                 var max = Math.Min(1000000 - starts[index], durations[index] - 1);
-                shift = Math.Clamp((int)Math.Round(leftPixels / TickWidth), min, max);
-                var previewLeft = left + shift * TickWidth;
+                shift = Math.Clamp((int)Math.Round(leftPixels / tickWidth), min, max);
+                var previewLeft = left + shift * tickWidth;
                 Canvas.SetLeft(block, previewLeft);
-                block.Width = (durations[index] - shift) * TickWidth;
+                Canvas.SetLeft(clipFill, previewLeft);
+                block.Width = (durations[index] - shift) * tickWidth;
+                clipFill.Width = block.Width;
                 selection.Width = block.Width;
                 Canvas.SetLeft(selection, previewLeft);
                 caption.Text = $"{durations[index] - shift} ticks";
@@ -222,6 +304,7 @@ public sealed class TimelineView : ScrollViewer
 
     private sealed class TickGrid : Control
     {
+        public double TickWidth { get; set; }
         public override void Render(DrawingContext context)
         {
             base.Render(context);
