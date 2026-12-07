@@ -39,9 +39,8 @@ public static class VideoExport
             using var bitmap = new SKBitmap(width, height);
             using var surface = new SKCanvas(bitmap);
             using var paint = new SKPaint { IsAntialias = true, StrokeCap = SKStrokeCap.Round };
-            var durations = project.FrameDurations ?? Enumerable.Repeat(1, project.Frames.Length).ToArray();
-            var starts = project.FrameStarts ?? PlaybackTiming.SequentialStarts(durations);
-            for (var tick = 0; tick < PlaybackTiming.TotalTicks(starts, durations); tick++)
+            var clips = PlaybackTiming.Exposures(project);
+            for (var tick = 0; tick < PlaybackTiming.TotalTicks(clips); tick++)
             {
                 surface.Clear(SKColors.White);
                 surface.Save();
@@ -49,7 +48,7 @@ public static class VideoExport
                 if (project.Background != null)
                     for (var backgroundIndex = 0; backgroundIndex < project.Background.Length; backgroundIndex++)
                         DrawStroke(project.Background[backgroundIndex], project.BackgroundStyles![backgroundIndex]);
-                foreach (var frameIndex in PlaybackTiming.ActiveFramesAt(tick, starts, durations))
+                foreach (var frameIndex in PlaybackTiming.ActiveFramesAt(tick, clips))
                 {
                     for (var strokeIndex = 0; strokeIndex < project.Frames[frameIndex].Length; strokeIndex++)
                     {

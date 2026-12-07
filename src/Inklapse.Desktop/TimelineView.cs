@@ -19,17 +19,23 @@ public sealed class TimelineView : Grid
     private readonly List<Border> playheadMarkers = new();
     private int? playheadTick;
     private double tickWidth = 56;
-    private int[] starts = Array.Empty<int>();
-    private int[] durations = Array.Empty<int>();
+    private const double RowHeight = 42;
+    private const double RowPitch = 45;
+    private readonly record struct ClipItem(int Id, FrameExposure Exposure);
+    private ClipItem[] clips = Array.Empty<ClipItem>();
+    private int frameCount;
     private ProjectFile? project;
     private int contentRevision = -1;
     private int selected = -1;
+    private int selectedExposure;
     private double frameRate = 12;
     public Action<int>? SelectFrame { get; set; }
     public Action<int, int>? ChangeDuration { get; set; }
     public Action<int, int>? ShiftBoundary { get; set; }
     public Action<int, int>? ReorderFrame { get; set; }
     public Action<int, int>? MoveStart { get; set; }
+    public Action<int>? SelectExposure { get; set; }
+    public Action<int, int>? CopyExposure { get; set; }
     public Action? SelectBackground { get; set; }
 
     public TimelineView()
@@ -109,28 +115,30 @@ public sealed class TimelineView : Grid
         Dispatcher.UIThread.Post(() => viewport.Offset = new Vector(Math.Max(0, LabelWidth + anchor * tickWidth - mouseX), viewport.Offset.Y));
     }
 
-    public void Update(int[] frameStarts, int[] frameDurations, int selectedFrame, double fps, DrawingCanvas source)
+    public void Update(DrawingCanvas source, double fps)
     {
         // ExportProject completes an active stroke; refresh thumbnails only after pointer release.
         if (source.HasActiveStroke) return;
-        if (selectedFrame == selected && frameRate == fps && durations.SequenceEqual(frameDurations) && starts.SequenceEqual(frameStarts) && contentRevision == source.TimelineRevision) return;
-        var selectionChanged = selectedFrame != selected;
-        selected = selectedFrame;
+        if (frameRate == fps && contentRevision == source.TimelineRevision) return;
+        var selectionChanged = source.SelectedExposure != selectedExposure || source.SelectedFrame != selected;
+        selected = source.SelectedFrame;
+        selectedExposure = source.SelectedExposure;
         frameRate = fps;
-        durations = frameDurations;
-        starts = frameStarts;
+        frameCount = source.FrameCount;
+        clips = Enumerable.Range(0, source.ExposureCount).Select(id => new ClipItem(id, source.ExposureAt(id))).OrderBy(item => item.Exposure.Frame).ToArray();
         contentRevision = source.TimelineRevision;
         project = source.ExportProject(fps);
         BuildRows();
         if (selectionChanged)
             Dispatcher.UIThread.Post(() =>
             {
-                if (selectedFrame < 0 || selectedFrame >= starts.Length || viewport.Viewport.Height < 1) return;
-                var top = 66 + selectedFrame * 37;
+                if (selected < 0 || selected >= frameCount || viewport.Viewport.Height < 1) return;
+                var top = 74 + selected * RowPitch;
                 var y = viewport.Offset.Y;
                 if (top < y) y = top;
-                else if (top + 34 > y + viewport.Viewport.Height) y = top + 34 - viewport.Viewport.Height;
-                var left = LabelWidth + starts[selectedFrame] * tickWidth;
+                else if (top + RowHeight > y + viewport.Viewport.Height) y = top + RowHeight - viewport.Viewport.Height;
+                var selectedClip = clips.FirstOrDefault(item => item.Id == selectedExposure).Exposure;
+                var left = LabelWidth + selectedClip.Start * tickWidth;
                 var x = viewport.Offset.X;
                 if (left < x) x = left;
                 else if (left + tickWidth > x + viewport.Viewport.Width) x = left + tickWidth - viewport.Viewport.Width;
@@ -142,12 +150,12 @@ public sealed class TimelineView : Grid
     {
         rows.Children.Clear();
         playheadMarkers.Clear();
-        var totalTicks = PlaybackTiming.TotalTicks(starts, durations);
+        var totalTicks = PlaybackTiming.TotalTicks(clips.Select(item => item.Exposure).ToArray());
         var trackWidth = (totalTicks + 40) * tickWidth;
         rows.Children.Add(MakeRuler(trackWidth, totalTicks));
-        rows.Children.Add(MakeRow("BACKGROUND", trackWidth, 0, totalTicks * tickWidth, false, -1));
-        for (var i = 0; i < durations.Length; i++)
-            rows.Children.Add(MakeRow($"FRAME {i + 1:000}", trackWidth, starts[i] * tickWidth, durations[i] * tickWidth, i == selected, i));
+        rows.Children.Add(MakeBackgroundRow(trackWidth, totalTicks));
+        for (var i = 0; i < frameCount; i++)
+            rows.Children.Add(MakeFrameRow(i, trackWidth));
         Dispatcher.UIThread.Post(SyncBars);
     }
 
@@ -174,67 +182,137 @@ public sealed class TimelineView : Grid
         return row;
     }
 
-    private enum DragMode { None, Move, TrimStart, TrimEnd, Reorder }
+    private enum DragMode { None, Move, TrimStart, TrimEnd }
 
-    private Control MakeRow(string label, double trackWidth, double left, double width, bool selectedRow, int index)
+    private Control MakeBackgroundRow(double trackWidth, int totalTicks)
     {
-        var row = new Grid { ColumnDefinitions = new ColumnDefinitions($"{LabelWidth},Auto"), Height = 34 };
-        var track = new Canvas { Width = trackWidth, Height = 32, Background = Brush.Parse("#1B1E25") };
-        track.Children.Add(new TickGrid { Width = trackWidth, Height = 32, TickWidth = tickWidth, IsHitTestVisible = false });
+        var row = new Grid { ColumnDefinitions = new ColumnDefinitions($"{LabelWidth},Auto"), Height = RowHeight };
+        row.Children.Add(new TextBlock { Text = "BACKGROUND", Margin = new Thickness(8, 13, 0, 0), FontSize = 10, Foreground = Brush.Parse("#9FA8BC") });
+        var track = new Canvas { Width = trackWidth, Height = 40, Background = Brush.Parse("#1B1E25") };
+        track.Children.Add(new TickGrid { Width = trackWidth, Height = 40, TickWidth = tickWidth, IsHitTestVisible = false });
         Grid.SetColumn(track, 1);
         row.Children.Add(track);
+        var bar = new Border { Width = totalTicks * tickWidth, Height = 36, Background = Brush.Parse("#36655F"), CornerRadius = new CornerRadius(3) };
+        bar.PointerPressed += (_, e) => { if (e.GetCurrentPoint(bar).Properties.IsLeftButtonPressed) SelectBackground?.Invoke(); };
+        Canvas.SetTop(bar, 2);
+        track.Children.Add(bar);
+        var title = new TextBlock { Text = "Visible on every frame", FontSize = 11, Foreground = Brushes.White, IsHitTestVisible = false };
+        Canvas.SetLeft(title, 12);
+        Canvas.SetTop(title, 12);
+        track.Children.Add(title);
+        AddPlayhead(track, 40);
+        return row;
+    }
 
-        if (index < 0)
-        {
-            row.Children.Add(new TextBlock { Text = "BACKGROUND", Margin = new Thickness(8, 9, 0, 0), FontSize = 10, Foreground = Brush.Parse("#9FA8BC") });
-            var bar = new Border { Width = width, Height = 28, Background = Brush.Parse("#36655F"), CornerRadius = new CornerRadius(3) };
-            bar.PointerPressed += (_, e) => { if (e.GetCurrentPoint(bar).Properties.IsLeftButtonPressed) SelectBackground?.Invoke(); };
-            Canvas.SetLeft(bar, 0);
-            Canvas.SetTop(bar, 2);
-            track.Children.Add(bar);
-            var title = new TextBlock { Text = "Visible on every frame", FontSize = 11, Foreground = Brushes.White, IsHitTestVisible = false };
-            Canvas.SetLeft(title, 12);
-            Canvas.SetTop(title, 8);
-            track.Children.Add(title);
-            AddPlayhead(track, 32);
-            return row;
-        }
-
-        var rowHandle = new Border { Background = Brush.Parse(selectedRow ? "#36315F" : "#252C39"), Cursor = new Cursor(StandardCursorType.SizeNorthSouth) };
-        ToolTip.SetTip(rowHandle, "Drag to reorder this frame");
+    private Control MakeFrameRow(int frameIndex, double trackWidth)
+    {
+        var row = new Grid { ColumnDefinitions = new ColumnDefinitions($"{LabelWidth},Auto"), Height = RowHeight };
+        var track = new Canvas { Width = trackWidth, Height = 40, Background = Brush.Parse("#1B1E25") };
+        track.Children.Add(new TickGrid { Width = trackWidth, Height = 40, TickWidth = tickWidth, IsHitTestVisible = false });
+        Grid.SetColumn(track, 1);
+        row.Children.Add(track);
+        var rowHandle = new Border { Background = Brush.Parse(frameIndex == selected ? "#36315F" : "#252C39"), Cursor = new Cursor(StandardCursorType.SizeNorthSouth) };
+        ToolTip.SetTip(track, "Select a clip, then Ctrl+click empty space on this row to repeat it here");
+        ToolTip.SetTip(rowHandle, "Drag to reorder this frame row");
         row.Children.Add(rowHandle);
-        row.Children.Add(new TextBlock { Text = label, Margin = new Thickness(8, 9, 0, 0), FontSize = 10, IsHitTestVisible = false, Foreground = Brush.Parse(selectedRow ? "#D1CAFF" : "#9FA8BC") });
+        row.Children.Add(new TextBlock { Text = $"FRAME {frameIndex + 1:000}", Margin = new Thickness(8, 13, 0, 0), FontSize = 10, IsHitTestVisible = false, Foreground = Brush.Parse(frameIndex == selected ? "#D1CAFF" : "#9FA8BC") });
 
-        var clip = new Canvas { Width = width, Height = 28, Background = Brush.Parse(selectedRow ? "#6554D9" : "#3E607F"), ClipToBounds = true };
-        ToolTip.SetTip(clip, $"Frame {index + 1} · starts at tick {starts[index]} · holds {durations[index]} tick(s). Drag the middle to move; drag either bright edge to trim.");
-        var thumbnail = new FrameThumbnail(project!, index) { Width = 34, Height = 22, IsHitTestVisible = false };
+        track.PointerPressed += (_, e) =>
+        {
+            if (!e.KeyModifiers.HasFlag(KeyModifiers.Control) || !e.GetCurrentPoint(track).Properties.IsLeftButtonPressed) return;
+            var source = clips.FirstOrDefault(item => item.Id == selectedExposure);
+            if (source.Exposure == null || source.Exposure.Frame != frameIndex) return;
+            var tick = Math.Clamp((int)Math.Round(e.GetPosition(track).X / tickWidth), 0, 1000000);
+            CopyExposure?.Invoke(selectedExposure, tick);
+            e.Handled = true;
+        };
+
+        Point rowPress = default;
+        var rowDragging = false;
+        var targetRow = frameIndex;
+        rowHandle.PointerPressed += (_, e) =>
+        {
+            if (!e.GetCurrentPoint(rowHandle).Properties.IsLeftButtonPressed) return;
+            rowPress = e.GetPosition(this);
+            targetRow = frameIndex;
+            rowDragging = true;
+            e.Pointer.Capture(rowHandle);
+            e.Handled = true;
+        };
+        rowHandle.PointerMoved += (_, e) =>
+        {
+            if (!rowDragging) return;
+            var delta = e.GetPosition(this).Y - rowPress.Y;
+            targetRow = Math.Clamp(frameIndex + (int)Math.Round(delta / RowPitch), 0, frameCount - 1);
+            row.RenderTransform = new TranslateTransform(0, delta);
+            row.ZIndex = 10;
+            row.Opacity = 0.8;
+            e.Handled = true;
+        };
+        rowHandle.PointerReleased += (_, e) =>
+        {
+            if (!rowDragging) return;
+            rowDragging = false;
+            e.Pointer.Capture(null);
+            row.RenderTransform = null;
+            row.ZIndex = 0;
+            row.Opacity = 1;
+            if (targetRow == frameIndex) SelectFrame?.Invoke(frameIndex);
+            else ReorderFrame?.Invoke(frameIndex, targetRow);
+            e.Handled = true;
+        };
+        rowHandle.PointerCaptureLost += (_, _) =>
+        {
+            rowDragging = false;
+            row.RenderTransform = null;
+            row.ZIndex = 0;
+            row.Opacity = 1;
+        };
+
+        foreach (var item in clips.Where(item => item.Exposure.Frame == frameIndex))
+            AddClip(row, track, item);
+        AddPlayhead(track, 40);
+        return row;
+    }
+
+    private void AddClip(Grid row, Canvas track, ClipItem item)
+    {
+        var id = item.Id;
+        var frameIndex = item.Exposure.Frame;
+        var start = item.Exposure.Start;
+        var duration = item.Exposure.Duration;
+        var left = start * tickWidth;
+        var width = duration * tickWidth;
+        var isSelected = id == selectedExposure;
+        var clip = new Canvas { Width = width, Height = 36, Background = Brush.Parse(isSelected ? "#6554D9" : "#3E607F"), ClipToBounds = true };
+        ToolTip.SetTip(clip, $"Frame {frameIndex + 1} · tick {start} · {duration} tick(s). Drag the middle to move; drag either bright edge to trim.");
+        var thumbnail = new FrameThumbnail(project!, frameIndex) { Width = 34, Height = 30, IsHitTestVisible = false };
         Canvas.SetLeft(thumbnail, 12);
         Canvas.SetTop(thumbnail, 3);
         clip.Children.Add(thumbnail);
-        var durationLabel = new TextBlock { Text = $"{durations[index]} ticks", FontSize = 11, Foreground = Brushes.White, IsHitTestVisible = false };
+        var durationLabel = new TextBlock { Text = duration == 1 ? "1 tick" : $"{duration} ticks", FontSize = 11, Foreground = Brushes.White, IsHitTestVisible = false };
         Canvas.SetLeft(durationLabel, 52);
-        Canvas.SetTop(durationLabel, 7);
+        Canvas.SetTop(durationLabel, 11);
         clip.Children.Add(durationLabel);
-        var outline = new Border { Width = width, Height = 28, BorderThickness = new Thickness(2), BorderBrush = Brush.Parse("#F4D46A"), IsHitTestVisible = false, Opacity = selectedRow ? 1 : 0 };
+        var outline = new Border { Width = width, Height = 36, BorderThickness = new Thickness(2), BorderBrush = Brush.Parse("#F4D46A"), IsHitTestVisible = false, Opacity = isSelected ? 1 : 0 };
         clip.Children.Add(outline);
-        var leftGrip = new Border { Width = 10, Height = 28, Background = Brush.Parse("#D9E3F5"), IsHitTestVisible = false };
-        clip.Children.Add(leftGrip);
-        var rightGrip = new Border { Width = 10, Height = 28, Background = Brush.Parse("#D9E3F5"), IsHitTestVisible = false };
+        clip.Children.Add(new Border { Width = 10, Height = 36, Background = Brush.Parse("#D9E3F5"), IsHitTestVisible = false });
+        var rightGrip = new Border { Width = 10, Height = 36, Background = Brush.Parse("#D9E3F5"), IsHitTestVisible = false };
         Canvas.SetLeft(rightGrip, width - 10);
         clip.Children.Add(rightGrip);
         Canvas.SetLeft(clip, left);
         Canvas.SetTop(clip, 2);
         track.Children.Add(clip);
 
-        var guide = new Border { Width = 2, Height = 32, Background = Brush.Parse("#F4D46A"), Opacity = 0, IsHitTestVisible = false };
+        var guide = new Border { Width = 2, Height = 40, Background = Brush.Parse("#F4D46A"), Opacity = 0, IsHitTestVisible = false };
         track.Children.Add(guide);
         var guideLabel = new TextBlock { FontSize = 10, Foreground = Brush.Parse("#F4D46A"), IsHitTestVisible = false, Opacity = 0 };
         track.Children.Add(guideLabel);
         DragMode mode = DragMode.None;
         Point pressedAt = default;
-        int newStart = starts[index];
-        int newDuration = durations[index];
-        int newRow = index;
+        var newStart = start;
+        var newDuration = duration;
+        var newRow = frameIndex;
 
         void ShowGuide(int tick)
         {
@@ -258,36 +336,31 @@ public sealed class TimelineView : Grid
             row.RenderTransform = null;
             row.ZIndex = 0;
             row.Opacity = 1;
+            clip.ZIndex = 0;
             guide.Opacity = 0;
             guideLabel.Opacity = 0;
             Preview(left, width);
-            outline.Opacity = selectedRow ? 1 : 0;
+            outline.Opacity = isSelected ? 1 : 0;
         }
-        void Press(object? sender, PointerPressedEventArgs e)
+        clip.PointerPressed += (_, e) =>
         {
-            if (!e.GetCurrentPoint((Control)sender!).Properties.IsLeftButtonPressed) return;
+            if (!e.GetCurrentPoint(clip).Properties.IsLeftButtonPressed) return;
             pressedAt = e.GetPosition(this);
-            newStart = starts[index];
-            newDuration = durations[index];
-            newRow = index;
-            if (ReferenceEquals(sender, rowHandle)) mode = DragMode.Reorder;
-            else
-            {
-                var localX = e.GetPosition(clip).X;
-                mode = localX <= 12 ? DragMode.TrimStart : localX >= clip.Width - 12 ? DragMode.TrimEnd : DragMode.Move;
-            }
-            e.Pointer.Capture((Control)sender!);
+            newStart = start;
+            newDuration = duration;
+            newRow = frameIndex;
+            var localX = e.GetPosition(clip).X;
+            mode = localX <= 12 ? DragMode.TrimStart : localX >= clip.Width - 12 ? DragMode.TrimEnd : DragMode.Move;
+            clip.ZIndex = 20;
+            e.Pointer.Capture(clip);
             e.Handled = true;
-        }
-        void Move(object? sender, PointerEventArgs e)
+        };
+        clip.PointerMoved += (_, e) =>
         {
             if (mode == DragMode.None)
             {
-                if (ReferenceEquals(sender, clip))
-                {
-                    var x = e.GetPosition(clip).X;
-                    clip.Cursor = new Cursor(x <= 12 || x >= clip.Width - 12 ? StandardCursorType.SizeWestEast : StandardCursorType.Hand);
-                }
+                var x = e.GetPosition(clip).X;
+                clip.Cursor = new Cursor(x <= 12 || x >= clip.Width - 12 ? StandardCursorType.SizeWestEast : StandardCursorType.Hand);
                 return;
             }
             var delta = e.GetPosition(this) - pressedAt;
@@ -295,22 +368,22 @@ public sealed class TimelineView : Grid
             switch (mode)
             {
                 case DragMode.TrimStart:
-                    var min = Math.Max(-starts[index], durations[index] - 1000);
-                    var max = Math.Min(1000000 - starts[index], durations[index] - 1);
+                    var min = Math.Max(-start, duration - 1000);
+                    var max = Math.Min(1000000 - start, duration - 1);
                     var shift = Math.Clamp(tickDelta, min, max);
-                    newStart = starts[index] + shift;
-                    newDuration = durations[index] - shift;
+                    newStart = start + shift;
+                    newDuration = duration - shift;
                     Preview(newStart * tickWidth, newDuration * tickWidth);
                     ShowGuide(newStart);
                     break;
                 case DragMode.TrimEnd:
-                    newDuration = Math.Clamp(durations[index] + tickDelta, 1, 1000);
+                    newDuration = Math.Clamp(duration + tickDelta, 1, 1000);
                     Preview(left, newDuration * tickWidth);
-                    ShowGuide(starts[index] + newDuration);
+                    ShowGuide(start + newDuration);
                     break;
                 case DragMode.Move:
-                    newStart = Math.Clamp(starts[index] + tickDelta, 0, 1000000);
-                    newRow = Math.Clamp(index + (int)Math.Round(delta.Y / 37), 0, durations.Length - 1);
+                    newStart = Math.Clamp(start + tickDelta, 0, 1000000);
+                    newRow = Math.Clamp(frameIndex + (int)Math.Round(delta.Y / RowPitch), 0, frameCount - 1);
                     if (Math.Abs(delta.X) >= Math.Abs(delta.Y))
                     {
                         Preview(newStart * tickWidth, width);
@@ -327,44 +400,29 @@ public sealed class TimelineView : Grid
                     row.ZIndex = 10;
                     row.Opacity = 0.8;
                     break;
-                case DragMode.Reorder:
-                    newRow = Math.Clamp(index + (int)Math.Round(delta.Y / 37), 0, durations.Length - 1);
-                    row.RenderTransform = new TranslateTransform(0, delta.Y);
-                    row.ZIndex = 10;
-                    row.Opacity = 0.8;
-                    break;
             }
             e.Handled = true;
-        }
-        void Release(object? sender, PointerReleasedEventArgs e)
+        };
+        clip.PointerReleased += (_, e) =>
         {
             if (mode == DragMode.None) return;
             var completed = mode;
             mode = DragMode.None;
             e.Pointer.Capture(null);
             ResetPreview();
-            if (completed == DragMode.TrimStart && newStart != starts[index]) ShiftBoundary?.Invoke(index, newStart - starts[index]);
-            else if (completed == DragMode.TrimEnd && newDuration != durations[index]) ChangeDuration?.Invoke(index, newDuration);
-            else if (completed == DragMode.Move && newStart != starts[index] && Math.Abs(e.GetPosition(this).X - pressedAt.X) >= Math.Abs(e.GetPosition(this).Y - pressedAt.Y)) MoveStart?.Invoke(index, newStart);
-            else if (newRow != index) ReorderFrame?.Invoke(index, newRow);
-            else SelectFrame?.Invoke(index);
+            if (completed == DragMode.TrimStart && newStart != start) ShiftBoundary?.Invoke(id, newStart - start);
+            else if (completed == DragMode.TrimEnd && newDuration != duration) ChangeDuration?.Invoke(id, newDuration);
+            else if (completed == DragMode.Move && newStart != start && Math.Abs(e.GetPosition(this).X - pressedAt.X) >= Math.Abs(e.GetPosition(this).Y - pressedAt.Y)) MoveStart?.Invoke(id, newStart);
+            else if (newRow != frameIndex) ReorderFrame?.Invoke(frameIndex, newRow);
+            else SelectExposure?.Invoke(id);
             e.Handled = true;
-        }
-        void CaptureLost(object? sender, PointerCaptureLostEventArgs e)
+        };
+        clip.PointerCaptureLost += (_, _) =>
         {
             if (mode == DragMode.None) return;
             mode = DragMode.None;
             ResetPreview();
-        }
-        foreach (Control target in new Control[] { clip, rowHandle })
-        {
-            target.PointerPressed += Press;
-            target.PointerMoved += Move;
-            target.PointerReleased += Release;
-            target.PointerCaptureLost += CaptureLost;
-        }
-        AddPlayhead(track, 32);
-        return row;
+        };
     }
 
     private sealed class FrameThumbnail(ProjectFile project, int frameIndex) : Control

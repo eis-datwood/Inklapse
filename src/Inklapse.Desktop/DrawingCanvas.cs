@@ -13,21 +13,28 @@ public sealed class DrawingCanvas : Control
     private const double DocumentWidth = 1280;
     private const double DocumentHeight = 720;
     private const double PencilWidth = 3;
-    private sealed record Snapshot(List<List<List<Point>>> Frames, List<List<InkStyle>> Styles, List<int> Durations, List<int> Starts, int Selected, List<List<Point>> Background, List<InkStyle> BackgroundStyles);
+    private sealed record Snapshot(List<List<List<Point>>> Frames, List<List<InkStyle>> Styles, List<int> Durations, List<int> Starts, List<FrameExposure> ExtraExposures, int Selected, int SelectedExposure, List<List<Point>> Background, List<InkStyle> BackgroundStyles);
     private List<List<List<Point>>> frames = new() { new() };
     private List<List<InkStyle>> styles = new() { new() };
     private List<int> durations = new() { 1 };
     private List<int> starts = new() { 0 };
+    private List<FrameExposure> extraExposures = new();
     private List<List<Point>> background = new();
     private List<InkStyle> backgroundStyles = new();
     public bool EditBackground { get; set; }
     private List<List<Point>> strokes { get => EditBackground ? background : frames[SelectedFrame]; set { if (EditBackground) background = value; else frames[SelectedFrame] = value; } }
     private List<InkStyle> currentStyles { get => EditBackground ? backgroundStyles : styles[SelectedFrame]; set { if (EditBackground) backgroundStyles = value; else styles[SelectedFrame] = value; } }
     public int SelectedFrame { get; private set; }
+    public int SelectedExposure { get; private set; }
     public int FrameCount => frames.Count;
-    public int SelectedFrameDuration => durations[SelectedFrame];
+    public int ExposureCount => FrameCount + extraExposures.Count;
+    public int SelectedFrameDuration => GetExposure(SelectedExposure).Duration;
+    public int SelectedExposureStart => GetExposure(SelectedExposure).Start;
     public int[] FrameDurations => durations.ToArray();
     public int[] FrameStarts => starts.ToArray();
+    public FrameExposure[] Exposures => Enumerable.Range(0, FrameCount).Select(i => new FrameExposure(i, starts[i], durations[i]))
+        .Concat(extraExposures).OrderBy(clip => clip.Frame).ToArray();
+    public FrameExposure ExposureAt(int id) => GetExposure(id);
     public int TimelineRevision { get; private set; }
     public int PlaybackFrameIndex { get; set; } = 0;
     public int PlaybackTick { get; set; }
@@ -36,8 +43,12 @@ public sealed class DrawingCanvas : Control
     public InkStyle CurrentStyle { get; set; } = new("#161923", 3);
     public DrawingTool Tool { get; set; } = DrawingTool.Pencil;
     private Point shapeStart;
-    private Snapshot Capture() => new(frames.Select(f => new List<List<Point>>(f)).ToList(), styles.Select(s => new List<InkStyle>(s)).ToList(), new List<int>(durations), new List<int>(starts), SelectedFrame, new List<List<Point>>(background), new List<InkStyle>(backgroundStyles));
-    private EditHistory<Snapshot> history = new(new(new() { new() }, new() { new() }, new() { 1 }, new() { 0 }, 0, new(), new()));
+    private Snapshot Capture() => new(frames.Select(f => new List<List<Point>>(f)).ToList(), styles.Select(s => new List<InkStyle>(s)).ToList(), new List<int>(durations), new List<int>(starts), new List<FrameExposure>(extraExposures), SelectedFrame, SelectedExposure, new List<List<Point>>(background), new List<InkStyle>(backgroundStyles));
+    private EditHistory<Snapshot> history = new(new(new() { new() }, new() { new() }, new() { 1 }, new() { 0 }, new(), 0, 0, new(), new()));
+
+    private FrameExposure GetExposure(int id) => id < FrameCount
+        ? new FrameExposure(id, starts[id], durations[id])
+        : extraExposures[id - FrameCount];
 
     private List<Point>? activeStroke;
     private IPointer? activePointer;
@@ -84,7 +95,7 @@ public sealed class DrawingCanvas : Control
             }
             if (IsPlaying)
             {
-                foreach (var frame in PlaybackTiming.ActiveFramesAt(PlaybackTick, starts, durations))
+                foreach (var frame in PlaybackTiming.ActiveFramesAt(PlaybackTick, Exposures))
                     DrawStrokes(context, frames[frame], styles[frame], page);
             }
             else DrawStrokes(context, frames[SelectedFrame], styles[SelectedFrame], page);
@@ -221,7 +232,9 @@ public sealed class DrawingCanvas : Control
         backgroundStyles = new List<InkStyle>(history.Current.BackgroundStyles);
         durations = new List<int>(history.Current.Durations);
         starts = new List<int>(history.Current.Starts);
+        extraExposures = new List<FrameExposure>(history.Current.ExtraExposures);
         SelectedFrame = history.Current.Selected;
+        SelectedExposure = history.Current.SelectedExposure;
         Changed();
     }
 
@@ -240,6 +253,7 @@ public sealed class DrawingCanvas : Control
         if (index < 0 || index >= FrameCount) return;
         FinishStroke();
         SelectedFrame = index;
+        SelectedExposure = index;
         PlaybackFrameIndex = index;
         Changed();
     }
@@ -247,12 +261,16 @@ public sealed class DrawingCanvas : Control
     public void AddFrame(bool duplicate)
     {
         FinishStroke();
+        var selectedClip = GetExposure(SelectedExposure);
         var content = duplicate ? new List<List<Point>>(strokes) : new();
         frames.Insert(SelectedFrame + 1, content);
         styles.Insert(SelectedFrame + 1, duplicate ? new List<InkStyle>(styles[SelectedFrame]) : new());
-        durations.Insert(SelectedFrame + 1, duplicate ? SelectedFrameDuration : 1);
-        starts.Insert(SelectedFrame + 1, starts[SelectedFrame] + durations[SelectedFrame]);
+        durations.Insert(SelectedFrame + 1, duplicate ? selectedClip.Duration : 1);
+        starts.Insert(SelectedFrame + 1, selectedClip.Start + selectedClip.Duration);
+        var added = SelectedFrame + 1;
+        extraExposures = extraExposures.Select(clip => clip.Frame >= added ? clip with { Frame = clip.Frame + 1 } : clip).ToList();
         SelectedFrame++;
+        SelectedExposure = SelectedFrame;
         history.Record(duplicate ? "Duplicate frame" : "Add frame", Capture());
         Changed();
     }
@@ -265,7 +283,10 @@ public sealed class DrawingCanvas : Control
         styles.RemoveAt(SelectedFrame);
         durations.RemoveAt(SelectedFrame);
         starts.RemoveAt(SelectedFrame);
+        extraExposures.RemoveAll(clip => clip.Frame == SelectedFrame);
+        extraExposures = extraExposures.Select(clip => clip.Frame > SelectedFrame ? clip with { Frame = clip.Frame - 1 } : clip).ToList();
         SelectedFrame = Math.Min(SelectedFrame, FrameCount - 1);
+        SelectedExposure = SelectedFrame;
         history.Record("Delete frame", Capture());
         Changed();
     }
@@ -275,25 +296,85 @@ public sealed class DrawingCanvas : Control
 
     public void SetSelectedFrameDuration(int duration)
     {
-        if (duration is < 1 or > 1000 || duration == SelectedFrameDuration) return;
+        SetExposureDuration(SelectedExposure, duration);
+    }
+
+    public void SelectExposure(int id)
+    {
+        if (id < 0 || id >= FrameCount + extraExposures.Count) return;
         FinishStroke();
-        durations[SelectedFrame] = duration;
+        SelectedExposure = id;
+        SelectedFrame = GetExposure(id).Frame;
+        PlaybackFrameIndex = SelectedFrame;
+        Changed();
+    }
+
+    public void CopyExposure(int sourceId, int start)
+    {
+        if (sourceId < 0 || sourceId >= FrameCount + extraExposures.Count || start is < 0 or > 1000000 || extraExposures.Count >= 100000) return;
+        FinishStroke();
+        var source = GetExposure(sourceId);
+        extraExposures.Add(source with { Start = start });
+        SelectedFrame = source.Frame;
+        SelectedExposure = FrameCount + extraExposures.Count - 1;
+        history.Record($"Repeat frame {source.Frame + 1} at tick {start}", Capture());
+        Changed();
+    }
+
+    public void DeleteSelectedExposure()
+    {
+        if (SelectedExposure < FrameCount) return;
+        FinishStroke();
+        extraExposures.RemoveAt(SelectedExposure - FrameCount);
+        SelectedExposure = SelectedFrame;
+        history.Record($"Remove repeated frame {SelectedFrame + 1}", Capture());
+        Changed();
+    }
+
+    public void SetExposureDuration(int id, int duration)
+    {
+        if (id < 0 || id >= FrameCount + extraExposures.Count || duration is < 1 or > 1000 || duration == GetExposure(id).Duration) return;
+        FinishStroke();
+        if (id < FrameCount) durations[id] = duration;
+        else extraExposures[id - FrameCount] = extraExposures[id - FrameCount] with { Duration = duration };
+        SelectedExposure = id;
+        SelectedFrame = GetExposure(id).Frame;
         history.Record($"Hold frame {SelectedFrame + 1} for {duration} ticks", Capture());
+        Changed();
+    }
+
+    public void TrimExposureStart(int id, int ticks)
+    {
+        if (id < 0 || id >= FrameCount + extraExposures.Count || ticks == 0) return;
+        var clip = GetExposure(id);
+        var newStart = clip.Start + ticks;
+        var newDuration = clip.Duration - ticks;
+        if (newStart is < 0 or > 1000000 || newDuration is < 1 or > 1000) return;
+        FinishStroke();
+        if (id < FrameCount) { starts[id] = newStart; durations[id] = newDuration; }
+        else extraExposures[id - FrameCount] = clip with { Start = newStart, Duration = newDuration };
+        SelectedFrame = clip.Frame;
+        SelectedExposure = id;
+        history.Record($"Trim frame {clip.Frame + 1} start", Capture());
+        Changed();
+    }
+
+    public void MoveExposureStart(int id, int start)
+    {
+        if (id < 0 || id >= FrameCount + extraExposures.Count || start is < 0 or > 1000000 || start == GetExposure(id).Start) return;
+        FinishStroke();
+        var clip = GetExposure(id);
+        if (id < FrameCount) starts[id] = start;
+        else extraExposures[id - FrameCount] = clip with { Start = start };
+        SelectedFrame = clip.Frame;
+        SelectedExposure = id;
+        history.Record($"Move frame {clip.Frame + 1} to tick {start}", Capture());
         Changed();
     }
 
     public void ShiftFrameBoundary(int rightFrame, int ticks)
     {
-        if (rightFrame < 0 || rightFrame >= FrameCount || ticks == 0) return;
-        var current = durations[rightFrame] - ticks;
-        var start = starts[rightFrame] + ticks;
-        if (current is < 1 or > 1000 || start is < 0 or > 1000000) return;
-        FinishStroke();
-        durations[rightFrame] = current;
-        starts[rightFrame] = start;
-        SelectedFrame = rightFrame;
-        history.Record($"Move boundary before frame {rightFrame + 1}", Capture());
-        Changed();
+        TrimExposureStart(rightFrame, ticks);
     }
 
     public void MoveFrame(int from, int to)
@@ -312,19 +393,19 @@ public sealed class DrawingCanvas : Control
         styles.Insert(to, frameStyles);
         durations.Insert(to, duration);
         starts.Insert(to, start);
+        extraExposures = extraExposures.Select(clip => clip with
+        {
+            Frame = clip.Frame == from ? to : from < to && clip.Frame > from && clip.Frame <= to ? clip.Frame - 1 : from > to && clip.Frame >= to && clip.Frame < from ? clip.Frame + 1 : clip.Frame
+        }).ToList();
         SelectedFrame = to;
+        SelectedExposure = to;
         history.Record($"Move frame {from + 1} to {to + 1}", Capture());
         Changed();
     }
 
     public void MoveFrameStart(int index, int start)
     {
-        if (index < 0 || index >= FrameCount || start is < 0 or > 1000000 || starts[index] == start) return;
-        FinishStroke();
-        starts[index] = start;
-        SelectedFrame = index;
-        history.Record($"Move frame {index + 1} to tick {start}", Capture());
-        Changed();
+        MoveExposureStart(index, start);
     }
 
     public ProjectFile ExportProject(double fps)
@@ -333,7 +414,7 @@ public sealed class DrawingCanvas : Control
         return new ProjectFile(1, 1280, 720, fps,
             frames.Select(f => f.Select(s => s.Select(p => new InkPoint(p.X, p.Y)).ToArray()).ToArray()).ToArray(), FrameDurations,
             styles.Select(s => s.ToArray()).ToArray(),
-            background.Select(s => s.Select(p => new InkPoint(p.X, p.Y)).ToArray()).ToArray(), backgroundStyles.ToArray(), FrameStarts);
+            background.Select(s => s.Select(p => new InkPoint(p.X, p.Y)).ToArray()).ToArray(), backgroundStyles.ToArray(), FrameStarts, extraExposures.ToArray());
     }
 
     public void LoadProject(ProjectFile project)
@@ -348,7 +429,9 @@ public sealed class DrawingCanvas : Control
         EditBackground = false;
         durations = project.FrameDurations?.ToList() ?? Enumerable.Repeat(1, loaded.Count).ToList();
         starts = project.FrameStarts?.ToList() ?? PlaybackTiming.SequentialStarts(durations).ToList();
+        extraExposures = project.ExtraExposures?.ToList() ?? new();
         SelectedFrame = 0;
+        SelectedExposure = 0;
         PlaybackFrameIndex = 0;
         history = new EditHistory<Snapshot>(Capture());
         Changed();

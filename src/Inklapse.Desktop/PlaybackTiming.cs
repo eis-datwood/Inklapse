@@ -2,6 +2,46 @@
 
 public static class PlaybackTiming
 {
+    public static FrameExposure[] Exposures(ProjectFile project)
+    {
+        var durations = project.FrameDurations ?? Enumerable.Repeat(1, project.Frames.Length).ToArray();
+        var starts = project.FrameStarts ?? SequentialStarts(durations);
+        return Enumerable.Range(0, project.Frames.Length)
+            .Select(i => new FrameExposure(i, starts[i], durations[i]))
+            .Concat(project.ExtraExposures ?? Array.Empty<FrameExposure>())
+            .OrderBy(clip => clip.Frame).ToArray();
+    }
+
+    public static int TotalTicks(IReadOnlyList<FrameExposure> clips)
+    {
+        if (clips.Count == 0) throw new ArgumentException("Invalid timeline.");
+        return clips.Max(clip => checked(clip.Start + clip.Duration));
+    }
+
+    public static IEnumerable<int> ActiveFramesAt(int tick, IReadOnlyList<FrameExposure> clips)
+    {
+        var lastFrame = -1;
+        foreach (var clip in clips)
+        {
+            if (clip.Frame == lastFrame || tick < clip.Start || tick >= clip.Start + clip.Duration) continue;
+            lastFrame = clip.Frame;
+            yield return clip.Frame;
+        }
+    }
+
+    public static int ClipAt(int tick, IReadOnlyList<FrameExposure> clips)
+    {
+        var active = -1;
+        foreach (var frame in ActiveFramesAt(tick, clips)) active = frame;
+        return active;
+    }
+
+    public static int TickAt(double elapsedSeconds, double framesPerSecond, int startTick, IReadOnlyList<FrameExposure> clips)
+    {
+        if (framesPerSecond <= 0 || !double.IsFinite(elapsedSeconds) || elapsedSeconds < 0) throw new ArgumentOutOfRangeException();
+        return (int)((startTick + (long)Math.Floor(elapsedSeconds * framesPerSecond)) % TotalTicks(clips));
+    }
+
     public static int[] SequentialStarts(IReadOnlyList<int> durations)
     {
         var starts = new int[durations.Count];

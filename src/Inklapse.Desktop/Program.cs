@@ -137,6 +137,7 @@ public sealed class MainWindow : Window
         var addFrame = new Button { Content = "+ Frame" };
         var duplicateFrame = new Button { Content = "Duplicate" };
         var deleteFrame = new Button { Content = "Delete frame" };
+        var deleteClip = new Button { Content = "Delete repeat", IsEnabled = false };
         var play = new Button { Content = "Play", Background = Brush.Parse("#6258DC"), MinWidth = 72 };
         var fps = new NumericUpDown { Minimum = 1, Maximum = 60, Value = 12, Increment = 1, Width = 120, FormatString = "0.##" };
         var hold = new NumericUpDown { Minimum = 1, Maximum = 1000, Value = 1, Increment = 1, Width = 92, FormatString = "0" };
@@ -280,7 +281,7 @@ public sealed class MainWindow : Window
         {
             if (canvas.IsPlaying) { StopPlayback(); return; }
             canvas.CompleteStroke();
-            playbackStart = canvas.FrameStarts[canvas.SelectedFrame];
+            playbackStart = canvas.SelectedExposureStart;
             canvas.PlaybackTick = playbackStart;
             canvas.IsPlaying = true;
             timelineView.SetPlayheadTick(playbackStart);
@@ -292,13 +293,12 @@ public sealed class MainWindow : Window
         }
         timer.Tick += (_, _) =>
         {
-            var starts = canvas.FrameStarts;
-            var durations = canvas.FrameDurations;
-            var tick = PlaybackTiming.TickAt(clock.Elapsed.TotalSeconds, (double)(fps.Value ?? 12), playbackStart, starts, durations);
+            var clips = canvas.Exposures;
+            var tick = PlaybackTiming.TickAt(clock.Elapsed.TotalSeconds, (double)(fps.Value ?? 12), playbackStart, clips);
             if (tick != canvas.PlaybackTick)
             {
                 canvas.PlaybackTick = tick;
-                canvas.PlaybackFrameIndex = PlaybackTiming.ClipAt(tick, starts, durations);
+                canvas.PlaybackFrameIndex = PlaybackTiming.ClipAt(tick, clips);
                 canvas.InvalidateVisual();
                 timelineView.SetPlayheadTick(tick);
             }
@@ -308,6 +308,7 @@ public sealed class MainWindow : Window
         addFrame.Click += (_, _) => { StopPlayback(); canvas.AddFrame(false); };
         duplicateFrame.Click += (_, _) => { StopPlayback(); canvas.AddFrame(true); };
         deleteFrame.Click += (_, _) => { StopPlayback(); canvas.DeleteFrame(); };
+        deleteClip.Click += (_, _) => { StopPlayback(); canvas.DeleteSelectedExposure(); };
         onion.IsCheckedChanged += (_, _) => { canvas.OnionSkin = onion.IsChecked == true; canvas.InvalidateVisual(); };
         var historyPanel = new Grid
         {
@@ -378,17 +379,18 @@ public sealed class MainWindow : Window
             updatingHistory = true;
             historyList.ItemsSource = canvas.HistoryLabels;
             historyList.SelectedIndex = canvas.HistoryPosition;
-            timelineView.Update(canvas.FrameStarts, canvas.FrameDurations, canvas.SelectedFrame, (double)(fps.Value ?? 12), canvas);
+            timelineView.Update(canvas, (double)(fps.Value ?? 12));
             updatingHold = true;
             hold.Value = canvas.SelectedFrameDuration;
             updatingHold = false;
             updatingHistory = false;
             deleteFrame.IsEnabled = canvas.FrameCount > 1 && !canvas.IsPlaying;
+            deleteClip.IsEnabled = canvas.SelectedExposure >= canvas.FrameCount && !canvas.IsPlaying;
             addFrame.IsEnabled = duplicateFrame.IsEnabled = historyList.IsEnabled = !canvas.IsPlaying;
             undo.IsEnabled = canvas.CanUndo && !canvas.IsPlaying;
             redo.IsEnabled = canvas.CanRedo && !canvas.IsPlaying;
             clear.IsEnabled = canvas.HasDrawing && !canvas.IsPlaying;
-            status.Text = $"1280 × 720 • Frame {canvas.SelectedFrame + 1}/{canvas.FrameCount} • {canvas.StrokeCount} strokes • {(IsDirty() ? "Modified" : currentPath == null ? "New project" : "Saved")}";
+            status.Text = $"1280 × 720 • Frame {canvas.SelectedFrame + 1}/{canvas.FrameCount} • {canvas.ExposureCount} clips • {canvas.StrokeCount} strokes • {(IsDirty() ? "Modified" : currentPath == null ? "New project" : "Saved")}";
         }
         canvas.DrawingChanged += UpdateStatus;
         undo.Click += (_, _) => canvas.Undo();
@@ -440,14 +442,13 @@ public sealed class MainWindow : Window
         {
             StopPlayback();
             backgroundMode.IsChecked = false;
-            canvas.SelectFrame(index);
-            canvas.SetSelectedFrameDuration(duration);
+            canvas.SetExposureDuration(index, duration);
         };
         timelineView.ShiftBoundary = (index, ticks) =>
         {
             StopPlayback();
             backgroundMode.IsChecked = false;
-            canvas.ShiftFrameBoundary(index, ticks);
+            canvas.TrimExposureStart(index, ticks);
         };
         timelineView.ReorderFrame = (from, to) =>
         {
@@ -459,7 +460,19 @@ public sealed class MainWindow : Window
         {
             StopPlayback();
             backgroundMode.IsChecked = false;
-            canvas.MoveFrameStart(index, start);
+            canvas.MoveExposureStart(index, start);
+        };
+        timelineView.SelectExposure = id =>
+        {
+            StopPlayback();
+            backgroundMode.IsChecked = false;
+            canvas.SelectExposure(id);
+        };
+        timelineView.CopyExposure = (id, start) =>
+        {
+            StopPlayback();
+            backgroundMode.IsChecked = false;
+            canvas.CopyExposure(id, start);
         };
         workspace.Children.Add(toolsPanel);
         var brushPanel = new StackPanel { Margin = new Thickness(2, 0, 8, 0), Spacing = 9, Background = Brush.Parse("#1D2028") };
@@ -564,14 +577,14 @@ public sealed class MainWindow : Window
             Orientation = Orientation.Horizontal, Spacing = 10,
             Children =
             {
-                addFrame, duplicateFrame, deleteFrame, play,
+                addFrame, duplicateFrame, deleteFrame, deleteClip, play,
                 new TextBlock { Text = "FPS", VerticalAlignment = VerticalAlignment.Center }, fps,
                 new TextBlock { Text = "Hold (ticks)", VerticalAlignment = VerticalAlignment.Center }, hold, onion
             }
         };
         Grid.SetRow(timelineControls, 1);
         timeline.Children.Add(timelineControls);
-        var timelineHint = new TextBlock { Text = "Drag clips to move; drag edges to trim. Ctrl+wheel zooms. Gold line marks the snapped tick. Drag the bar above to resize this panel.", Foreground = Brush.Parse("#9098AB") };
+        var timelineHint = new TextBlock { Text = "Select a clip, then Ctrl+click an empty tick in its row to repeat it. Drag clips or edges to edit. Ctrl+wheel zooms.", Foreground = Brush.Parse("#9098AB") };
         Grid.SetRow(timelineHint, 2);
         timeline.Children.Add(timelineHint);
         Grid.SetRow(timelineView, 3);
