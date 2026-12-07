@@ -9,6 +9,7 @@ using Avalonia.Styling;
 using Avalonia.Themes.Fluent;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
+using Avalonia.Platform;
 using Avalonia.Markup.Xaml.Styling;
 using Avalonia.Controls.Primitives;
 
@@ -47,6 +48,8 @@ public sealed class MainWindow : Window
     public MainWindow()
     {
         const int defaultFps = 3;
+        var appIconUri = new Uri("avares://Inklapse.Desktop/Assets/AppIcon.png");
+        Icon = new WindowIcon(AssetLoader.Open(appIconUri));
         Title = "Inklapse";
         Width = 1320;
         Height = 860;
@@ -511,6 +514,7 @@ public sealed class MainWindow : Window
             Margin = new Thickness(20),
             Children =
             {
+                new Image { Source = new Avalonia.Media.Imaging.Bitmap(AssetLoader.Open(appIconUri)), Width = 30, Height = 30 },
                 new TextBlock { Text = "inklapse", FontSize = 24, FontWeight = FontWeight.Bold, Foreground = Brush.Parse("#B7AFFA"), VerticalAlignment = VerticalAlignment.Center },
                 documentName, open, save, saveAs,
                 undo, redo, clear
