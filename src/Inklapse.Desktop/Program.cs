@@ -112,12 +112,20 @@ public sealed class MainWindow : Window
         var colorSwatches = new UniformGrid { Columns = 4, Rows = 2, Margin = new Thickness(4) };
         var activeColor = new Border { Width = 38, Height = 38, CornerRadius = new CornerRadius(5), Background = Brush.Parse(palette[0]) };
         var pickColor = new Button { Content = "Drawing color…", Background = Brush.Parse("#5148B7"), FontWeight = FontWeight.SemiBold };
+        var focusColorSwatch = new Border { Width = 30, Height = 30, CornerRadius = new CornerRadius(5), Background = Brush.Parse(palette[0]) };
+        var focusColorButton = new Button
+        {
+            Height = 64, HorizontalAlignment = HorizontalAlignment.Stretch, Background = Brush.Parse("#5148B7"),
+            Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12, HorizontalAlignment = HorizontalAlignment.Center,
+                Children = { focusColorSwatch, new TextBlock { Text = "Drawing color…", FontSize = 16, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center } } }
+        };
         var selectedColor = palette[0];
         void UpdateBrush() => canvas.CurrentStyle = new InkStyle(selectedColor, (double)(brushSize.Value ?? 3), (double)(opacity.Value ?? 100) / 100);
         void SetColor(string color)
         {
             selectedColor = color;
             activeColor.Background = Brush.Parse(color);
+            focusColorSwatch.Background = Brush.Parse(color);
             UpdateBrush();
         }
         foreach (var color in palette)
@@ -132,12 +140,14 @@ public sealed class MainWindow : Window
             swatch.Click += (_, _) => SetColor(color);
             colorSwatches.Children.Add(swatch);
         }
-        pickColor.Click += async (_, _) =>
+        async Task ChooseDrawingColor()
         {
             var chosen = await ColorPickerDialog.Show(this, Color.Parse(selectedColor));
             if (chosen is { } color)
                 SetColor($"#{color.R:X2}{color.G:X2}{color.B:X2}");
-        };
+        }
+        pickColor.Click += async (_, _) => await ChooseDrawingColor();
+        focusColorButton.Click += async (_, _) => await ChooseDrawingColor();
         var colorActions = new StackPanel
         {
             Orientation = Orientation.Horizontal,
@@ -771,7 +781,7 @@ public sealed class MainWindow : Window
                 Children =
                 {
                     new TextBlock { Text = "FRAMES", FontSize = 11, FontWeight = FontWeight.SemiBold, Foreground = Brush.Parse("#A8AFBF") },
-                    focusPreviousFrame, focusFrameCounter, focusNextFrame, focusNewFrame
+                    focusPreviousFrame, focusFrameCounter, focusNextFrame, focusNewFrame, focusColorButton
                 }
             }
         };
