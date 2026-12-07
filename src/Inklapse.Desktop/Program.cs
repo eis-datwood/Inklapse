@@ -922,7 +922,7 @@ public sealed class MainWindow : Window
         var viewMenu = new MenuItem { Header = "_View", Items = { onionItem, historyItem, Item("_Fit canvas", canvas.ResetZoom), focusMenuItem } };
         var appVersion = typeof(App).Assembly.GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)
             .OfType<System.Reflection.AssemblyInformationalVersionAttribute>().FirstOrDefault()?.InformationalVersion.Split('+')[0] ?? "development";
-        var helpMenu = new MenuItem { Header = "_Help", Items = { Item("_About Inklapse", async () => await EditorDialog.Show(this, "About Inklapse", $"Version {appVersion}", "OK")) } };
+        var helpMenu = new MenuItem { Header = "_Help", Items = { Item("_About Inklapse", async () => await EditorDialog.Show(this, "About Inklapse", $"Version {appVersion}\n\nPackaged Windows builds include FFmpeg under GPLv3. License and source information are in the licenses folder beside the app.", "OK")) } };
         var menu = new Menu
         {
             Background = Brush.Parse("#1D2028"), Padding = new Thickness(12, 2),

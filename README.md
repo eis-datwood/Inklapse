@@ -12,7 +12,7 @@ Build:
 
 The editor defaults to dark mode and provides a white 1280 x 720 drawing page. Drag with the left mouse button to draw pencil strokes. Undo, Redo, and Clear operate on the current session; Clear can be undone. Resizing fits the page without changing artwork coordinates. Use Open, Save, or Save as for .inklapse projects.
 
-Pull requests run a Release build on Windows. The workflow also uploads a self-contained Windows development build for one day. That artifact does not bundle FFmpeg, so video export requires an installed FFmpeg on PATH; it is not a release package. macOS and Linux CI builds are paused to conserve GitHub Actions usage. Interactive drawing and platform behavior still need manual testing.
+Pull requests run a Release build on Windows. The workflow uploads a self-contained Windows development build with a pinned FFmpeg executable, its GPLv3 license, FFmpeg source archive, and provenance notice for one day. The bundled encoder supports MP4/H.264 and WebM/VP9 export. This remains a development artifact until the external codec source and build inputs are reviewed for release. macOS and Linux CI builds are paused to conserve GitHub Actions usage. Interactive drawing and platform behavior still need manual testing.
 
 If Windows cannot find an installed SDK, check your user installation:
     & "$env:USERPROFILE\.dotnet\dotnet.exe" --list-sdks
@@ -34,7 +34,7 @@ Video export: File > Export video offers MP4/H.264 or WebM/VP9, 720p/1080p, and 
 
 Frame timing: select a frame and set Hold (ticks). At the default 3 FPS, 6 ticks holds that drawing for two seconds. Holds are saved and included in playback and video export; older projects default to one tick per frame.
 
-Release packaging: scripts/package.ps1 publishes a self-contained app and copies an FFmpeg executable, its exact corresponding source archive, and license into the release folder. Provide all three paths. Choose an FFmpeg build with libx264 and libvpx-vp9; review its GPL obligations before distributing. The ordinary development build contains no FFmpeg binary.
+Windows packaging: run `./scripts/fetch-ffmpeg-windows.ps1` to download and SHA-256 verify the pinned GPLv3 FFmpeg build, then run `./scripts/package.ps1 -FfmpegBinary artifacts/ffmpeg-input/ffmpeg.exe -FfmpegSourceArchive artifacts/ffmpeg-input/FFmpeg-79619c55e3882426a7e511c5e41186c4ba3b2e12-source.zip -FfmpegLicense artifacts/ffmpeg-input/FFmpeg-LICENSE.txt -FfmpegNotice artifacts/ffmpeg-input/FFmpeg-NOTICE.txt`. The published folder contains `tools/ffmpeg.exe` and `licenses/` with the license, FFmpeg source archive, and provenance notice. The FFmpeg source archive does not include the source for all external libraries linked into this build; collect and review those matching sources and build inputs before making a public release. Ordinary Rider builds can use an FFmpeg executable on PATH or copy the pinned one into `bin/.../tools/`.
 
 Development export uses tools/ffmpeg beside the app when packaged, then an FFmpeg executable on PATH. If neither exists, the export dialog reports the missing encoder without crashing. FFmpeg 9.1 was used to verify a short MP4 export locally.
 
