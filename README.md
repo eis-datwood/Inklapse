@@ -21,3 +21,5 @@ Use that executable in place of dotnet, or add its directory to your PATH.
 
 Use feature/feature-name for working branches and open a pull request targeting main.
 
+
+History: select an entry in the History panel to restore that state. Undo uses Ctrl+Z (Cmd+Z on macOS); redo uses Ctrl+Y or Ctrl+Shift+Z (Cmd equivalents on macOS). Drawing after undo replaces the redo history. History is session-only.

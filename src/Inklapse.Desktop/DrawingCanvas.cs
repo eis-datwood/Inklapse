@@ -12,14 +12,16 @@ public sealed class DrawingCanvas : Control
     private const double DocumentHeight = 720;
     private const double PencilWidth = 3;
     private List<List<Point>> strokes = new();
-    private readonly Stack<List<List<Point>>> undo = new();
-    private readonly Stack<List<List<Point>>> redo = new();
+    private readonly EditHistory<List<List<Point>>> history = new(new());
+
     private List<Point>? activeStroke;
     private IPointer? activePointer;
 
     public event Action? DrawingChanged;
-    public bool CanUndo => undo.Count > 0;
-    public bool CanRedo => redo.Count > 0;
+    public bool CanUndo => activeStroke != null || history.CanUndo;
+    public bool CanRedo => activeStroke == null && history.CanRedo;
+    public string[] HistoryLabels => history.Labels;
+    public int HistoryPosition => history.Position;
     public bool HasDrawing => strokes.Count > 0;
     public int StrokeCount => strokes.Count;
 
@@ -66,7 +68,7 @@ public sealed class DrawingCanvas : Control
         if (activePointer != null || !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed || !Page.Contains(position))
             return;
         Focus();
-        Remember();
+
         activeStroke = new List<Point> { DocumentPoint(position) };
         strokes.Add(activeStroke);
         activePointer = e.Pointer;
@@ -103,43 +105,40 @@ public sealed class DrawingCanvas : Control
     protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
     {
         base.OnPointerCaptureLost(e);
-        activeStroke = null;
-        activePointer = null;
+        FinishStroke();
         Changed();
     }
 
     private void FinishStroke()
     {
         var pointer = activePointer;
+        var hadStroke = activeStroke != null;
         activePointer = null;
         activeStroke = null;
+        if (hadStroke)
+            history.Record("Pencil stroke", new List<List<Point>>(strokes));
         pointer?.Capture(null);
-    }
-
-    // Finished strokes are immutable, so history only copies the list of strokes.
-    private void Remember()
-    {
-        undo.Push(new List<List<Point>>(strokes));
-        redo.Clear();
     }
 
     public void Undo()
     {
         FinishStroke();
-        if (!undo.TryPop(out var previous))
-            return;
-        redo.Push(new List<List<Point>>(strokes));
-        strokes = previous;
-        Changed();
+        if (history.CanUndo)
+            GoToHistory(history.Position - 1);
     }
 
     public void Redo()
     {
         FinishStroke();
-        if (!redo.TryPop(out var next))
-            return;
-        undo.Push(new List<List<Point>>(strokes));
-        strokes = next;
+        if (history.CanRedo)
+            GoToHistory(history.Position + 1);
+    }
+
+    public void GoToHistory(int position)
+    {
+        FinishStroke();
+        history.MoveTo(position);
+        strokes = new List<List<Point>>(history.Current);
         Changed();
     }
 
@@ -148,11 +147,10 @@ public sealed class DrawingCanvas : Control
         FinishStroke();
         if (!HasDrawing)
             return;
-        Remember();
         strokes = new();
+        history.Record("Clear drawing", new List<List<Point>>(strokes));
         Changed();
     }
-
     private void Changed()
     {
         InvalidateVisual();

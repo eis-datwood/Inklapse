@@ -2,6 +2,8 @@
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Layout;
+using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Styling;
 using Avalonia.Themes.Fluent;
 
@@ -45,8 +47,53 @@ public sealed class MainWindow : Window
         var redo = new Button { Content = "Redo", IsEnabled = false };
         var clear = new Button { Content = "Clear", IsEnabled = false };
         var status = new TextBlock { Margin = new Thickness(20, 12) };
+        var historyList = new ListBox();
+        var updatingHistory = false;
+        var historyPanel = new Grid
+        {
+            RowDefinitions = new RowDefinitions("Auto,*,Auto"),
+            Margin = new Thickness(0, 0, 20, 0)
+        };
+        historyPanel.Children.Add(new TextBlock { Text = "History", FontSize = 18, Margin = new Thickness(8) });
+        Grid.SetRow(historyList, 1);
+        historyPanel.Children.Add(historyList);
+        var historyHint = new TextBlock
+        {
+            Text = "Select an edit to restore it. A new edit replaces redo history.",
+            TextWrapping = Avalonia.Media.TextWrapping.Wrap,
+            Margin = new Thickness(8)
+        };
+        Grid.SetRow(historyHint, 2);
+        historyPanel.Children.Add(historyHint);
+        historyList.SelectionChanged += (_, _) =>
+        {
+            if (!updatingHistory && historyList.SelectedIndex >= 0)
+                canvas.GoToHistory(historyList.SelectedIndex);
+        };
+        var primary = OperatingSystem.IsMacOS() ? KeyModifiers.Meta : KeyModifiers.Control;
+        var shortcutName = OperatingSystem.IsMacOS() ? "Cmd" : "Ctrl";
+        ToolTip.SetTip(undo, $"{shortcutName}+Z");
+        ToolTip.SetTip(redo, $"{shortcutName}+Shift+Z / {shortcutName}+Y");
+        AddHandler(KeyDownEvent, (_, e) =>
+        {
+            if (e.KeyModifiers == primary && e.Key == Key.Z)
+            {
+                canvas.Undo();
+                e.Handled = true;
+            }
+            else if ((e.KeyModifiers == (primary | KeyModifiers.Shift) && e.Key == Key.Z) ||
+                     (e.KeyModifiers == primary && e.Key == Key.Y))
+            {
+                canvas.Redo();
+                e.Handled = true;
+            }
+        }, RoutingStrategies.Tunnel);
         void UpdateStatus()
         {
+            updatingHistory = true;
+            historyList.ItemsSource = canvas.HistoryLabels;
+            historyList.SelectedIndex = canvas.HistoryPosition;
+            updatingHistory = false;
             undo.IsEnabled = canvas.CanUndo;
             redo.IsEnabled = canvas.CanRedo;
             clear.IsEnabled = canvas.HasDrawing;
@@ -71,8 +118,12 @@ public sealed class MainWindow : Window
         var layout = new Grid { RowDefinitions = new RowDefinitions("Auto,*,Auto") };
         layout.Children.Add(toolbar);
         canvas.Margin = new Thickness(24, 0);
-        Grid.SetRow(canvas, 1);
-        layout.Children.Add(canvas);
+        var workspace = new Grid { ColumnDefinitions = new ColumnDefinitions("*,220") };
+        workspace.Children.Add(canvas);
+        Grid.SetColumn(historyPanel, 1);
+        workspace.Children.Add(historyPanel);
+        Grid.SetRow(workspace, 1);
+        layout.Children.Add(workspace);
         Grid.SetRow(status, 2);
         layout.Children.Add(status);
         Content = layout;
