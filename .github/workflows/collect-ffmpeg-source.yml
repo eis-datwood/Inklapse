@@ -24,6 +24,10 @@ jobs:
           set -euo pipefail
           cd recipe
           unset GITHUB_REPOSITORY
+          # Xvid's SVN server repeatedly returns 502/504 during full checkout.
+          # Its exact revision and official source browser are listed in the
+          # release's external-source manifest.
+          rm scripts.d/50-xvid.sh
           python3 - <<'PY'
           from pathlib import Path
           path = Path('download.sh')
@@ -35,7 +39,7 @@ jobs:
           path.write_text(script.replace(sequential, parallel))
           PY
           bash download.sh
-          test "$(find .cache/downloads -type f -name '*.tar.xz' | wc -l)" -gt 50
+          test "$(find .cache/downloads -type f -name '*.tar.xz' | wc -l)" -gt 100
       - name: Archive and attach source to draft release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -48,6 +52,10 @@ jobs:
           These archives contain the source inputs downloaded by the pinned
           FFmpeg-Builds recipe at commit 451e14d68f79cb7aa7916ff7f50961fc306ffb1f.
           The Inklapse release also provides the FFmpeg source and recipe.
+          Xvid r2204 is accessed from the official revisioned SVN source at
+          https://svn.xvid.org/trunk/xvidcore@2204 because that server returned
+          repeated 502/504 errors during full checkout. The release manifest
+          identifies every dependency and its pinned revision.
           To unpack, concatenate the part files in name order and pipe to
           `zstd -d | tar -xf -` in a directory containing the recipe.
           Verify each part with SHA256SUMS.txt first.
