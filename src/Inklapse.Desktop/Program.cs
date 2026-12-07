@@ -111,7 +111,7 @@ public sealed class MainWindow : Window
         var palette = new[] { "#161923", "#E6526B", "#F4A340", "#F6D85D", "#48B89C", "#538AED", "#A67AF5", "#FFFFFF" };
         var colorSwatches = new UniformGrid { Columns = 4, Rows = 2, Margin = new Thickness(4) };
         var activeColor = new Border { Width = 38, Height = 38, CornerRadius = new CornerRadius(5), Background = Brush.Parse(palette[0]) };
-        var pickColor = new Button { Content = "Choose color…" };
+        var pickColor = new Button { Content = "Drawing color…", Background = Brush.Parse("#5148B7"), FontWeight = FontWeight.SemiBold };
         var selectedColor = palette[0];
         void UpdateBrush() => canvas.CurrentStyle = new InkStyle(selectedColor, (double)(brushSize.Value ?? 3), (double)(opacity.Value ?? 100) / 100);
         void SetColor(string color)
@@ -534,8 +534,8 @@ public sealed class MainWindow : Window
             {
                 new Image { Source = new Avalonia.Media.Imaging.Bitmap(AssetLoader.Open(appIconUri)), Width = 30, Height = 30 },
                 new TextBlock { Text = "inklapse", FontSize = 24, FontWeight = FontWeight.Bold, Foreground = Brush.Parse("#B7AFFA"), VerticalAlignment = VerticalAlignment.Center },
-                documentName, open, save, saveAs,
-                undo, redo, clear, colorActions
+                colorActions, documentName, open, save, saveAs,
+                undo, redo, clear
             }
         };
         var layout = new Grid { RowDefinitions = new RowDefinitions("Auto,*,6,360,Auto") };
