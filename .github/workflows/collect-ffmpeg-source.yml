@@ -19,11 +19,10 @@ jobs:
           unzip -q recipe.zip -d recipe
           mv recipe/*/* recipe/
       - name: Fetch source for every pinned dependency
-        env:
-          GITHUB_REPOSITORY: FFmpeg-Builds/FFmpeg-Builds
         run: |
           set -euo pipefail
           cd recipe
+          unset GITHUB_REPOSITORY
           bash download.sh
           test "$(find .cache/downloads -type f -name '*.tar.xz' | wc -l)" -gt 50
       - name: Archive and attach source to draft release
