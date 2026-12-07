@@ -127,13 +127,7 @@ public sealed class MainWindow : Window
         var status = new TextBlock { Margin = new Thickness(20, 10), FontSize = 11, Foreground = Brush.Parse("#9098AB") };
         var historyList = new ListBox();
         var updatingHistory = false;
-        var frameList = new ListBox
-        {
-            Height = 86, Background = Brush.Parse("#101216"),
-            ItemsPanel = new Avalonia.Controls.Templates.FuncTemplate<Panel?>(() =>
-                new StackPanel { Orientation = Orientation.Horizontal })
-        };
-        ScrollViewer.SetHorizontalScrollBarVisibility(frameList, Avalonia.Controls.Primitives.ScrollBarVisibility.Auto);
+        var timelineView = new TimelineView();
         var addFrame = new Button { Content = "+ Frame" };
         var duplicateFrame = new Button { Content = "Duplicate" };
         var deleteFrame = new Button { Content = "Delete frame" };
@@ -297,13 +291,6 @@ public sealed class MainWindow : Window
         duplicateFrame.Click += (_, _) => { StopPlayback(); canvas.AddFrame(true); };
         deleteFrame.Click += (_, _) => { StopPlayback(); canvas.DeleteFrame(); };
         onion.IsCheckedChanged += (_, _) => { canvas.OnionSkin = onion.IsChecked == true; canvas.InvalidateVisual(); };
-        frameList.SelectionChanged += (_, _) =>
-        {
-            if (updatingHistory || frameList.SelectedIndex < 0) return;
-            var index = frameList.SelectedIndex;
-            StopPlayback();
-            canvas.SelectFrame(index);
-        };
         var historyPanel = new Grid
         {
             RowDefinitions = new RowDefinitions("Auto,*,Auto"),
@@ -373,19 +360,7 @@ public sealed class MainWindow : Window
             updatingHistory = true;
             historyList.ItemsSource = canvas.HistoryLabels;
             historyList.SelectedIndex = canvas.HistoryPosition;
-            frameList.ItemsSource = canvas.FrameDurations.Select((duration, i) => new Border
-            {
-                Width = Math.Clamp(duration * 24, 76, 420), Height = 54,
-                Background = Brush.Parse(i == canvas.SelectedFrame ? "#6258DC" : "#303544"),
-                CornerRadius = new CornerRadius(6),
-                Child = new TextBlock
-                {
-                    Text = $"{i + 1:000}  ·  {duration} ticks",
-                    HorizontalAlignment = HorizontalAlignment.Center,
-                    VerticalAlignment = VerticalAlignment.Center
-                }
-            }).ToArray();
-            frameList.SelectedIndex = canvas.SelectedFrame;
+            timelineView.Update(canvas.FrameDurations, canvas.SelectedFrame, (double)(fps.Value ?? 12));
             updatingHold = true;
             hold.Value = canvas.SelectedFrameDuration;
             updatingHold = false;
@@ -430,6 +405,20 @@ public sealed class MainWindow : Window
             UpdateStatus();
         };
         toolsPanel.Children.Add(backgroundMode);
+        timelineView.SelectFrame = index =>
+        {
+            StopPlayback();
+            backgroundMode.IsChecked = false;
+            canvas.SelectFrame(index);
+        };
+        timelineView.SelectBackground = () => { StopPlayback(); backgroundMode.IsChecked = true; };
+        timelineView.ChangeDuration = (index, duration) =>
+        {
+            StopPlayback();
+            backgroundMode.IsChecked = false;
+            canvas.SelectFrame(index);
+            canvas.SetSelectedFrameDuration(duration);
+        };
         workspace.Children.Add(toolsPanel);
         var brushPanel = new StackPanel { Margin = new Thickness(2, 0, 8, 0), Spacing = 9, Background = Brush.Parse("#1D2028") };
         brushPanel.Children.Add(new TextBlock { Text = "BRUSHES  /  SETTINGS", FontSize = 11, FontWeight = FontWeight.SemiBold, Margin = new Thickness(10, 10, 10, 4), Foreground = Brush.Parse("#9FA8BC") });
@@ -515,9 +504,8 @@ public sealed class MainWindow : Window
                 new TextBlock { Text = "Hold (ticks)", VerticalAlignment = VerticalAlignment.Center }, hold, onion
             }
         });
-        timeline.Children.Add(new TextBlock { Text = "BACKGROUND  ━━━━━━━━━━━━━━━━━━━  visible for the whole animation", Foreground = Brush.Parse("#9098AB") });
-        timeline.Children.Add(new TextBlock { Text = "EXPOSURES  ·  Each block begins when the previous block ends. Hold controls its length.", Foreground = Brush.Parse("#9098AB") });
-        timeline.Children.Add(frameList);
+        timeline.Children.Add(new TextBlock { Text = "Each row starts where the previous drawing ends. Drag its right handle to change the hold.", Foreground = Brush.Parse("#9098AB") });
+        timeline.Children.Add(timelineView);
         Grid.SetRow(timeline, 2);
         layout.Children.Add(timeline);
         Grid.SetRow(status, 3);
