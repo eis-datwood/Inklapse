@@ -39,18 +39,20 @@ public static class VideoExport
             using var bitmap = new SKBitmap(width, height);
             using var surface = new SKCanvas(bitmap);
             using var paint = new SKPaint { IsAntialias = true, StrokeCap = SKStrokeCap.Round };
-            for (var frameIndex = 0; frameIndex < project.Frames.Length; frameIndex++)
+            var durations = project.FrameDurations ?? Enumerable.Repeat(1, project.Frames.Length).ToArray();
+            var starts = project.FrameStarts ?? PlaybackTiming.SequentialStarts(durations);
+            for (var tick = 0; tick < PlaybackTiming.TotalTicks(starts, durations); tick++)
             {
-                var frame = project.Frames[frameIndex];
+                var frameIndex = PlaybackTiming.ClipAt(tick, starts, durations);
                 surface.Clear(SKColors.White);
                 surface.Save();
                 surface.Scale((float)width / project.Width);
                 if (project.Background != null)
                     for (var backgroundIndex = 0; backgroundIndex < project.Background.Length; backgroundIndex++)
                         DrawStroke(project.Background[backgroundIndex], project.BackgroundStyles![backgroundIndex]);
-                for (var strokeIndex = 0; strokeIndex < frame.Length; strokeIndex++)
+                for (var strokeIndex = 0; frameIndex >= 0 && strokeIndex < project.Frames[frameIndex].Length; strokeIndex++)
                 {
-                    var stroke = frame[strokeIndex];
+                    var stroke = project.Frames[frameIndex][strokeIndex];
                     var style = project.StrokeStyles?[frameIndex][strokeIndex] ?? new InkStyle("#161923", 3);
                     DrawStroke(stroke, style);
                 }
@@ -66,9 +68,7 @@ public static class VideoExport
                 using var image = SKImage.FromBitmap(bitmap);
                 using var data = image.Encode(SKEncodedImageFormat.Png, 100);
                 var png = data.ToArray();
-                var hold = project.FrameDurations?[frameIndex] ?? 1;
-                for (var tick = 0; tick < hold; tick++)
-                    await process.StandardInput.BaseStream.WriteAsync(png);
+                await process.StandardInput.BaseStream.WriteAsync(png);
             }
             process.StandardInput.Close();
             await process.WaitForExitAsync();

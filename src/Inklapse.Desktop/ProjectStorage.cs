@@ -4,7 +4,7 @@ namespace Inklapse.Desktop;
 
 public sealed record InkPoint(double X, double Y);
 public sealed record InkStyle(string Color, double Width, double Opacity = 1);
-public sealed record ProjectFile(int Version, int Width, int Height, double Fps, InkPoint[][][] Frames, int[]? FrameDurations = null, InkStyle[][]? StrokeStyles = null, InkPoint[][]? Background = null, InkStyle[]? BackgroundStyles = null);
+public sealed record ProjectFile(int Version, int Width, int Height, double Fps, InkPoint[][][] Frames, int[]? FrameDurations = null, InkStyle[][]? StrokeStyles = null, InkPoint[][]? Background = null, InkStyle[]? BackgroundStyles = null, int[]? FrameStarts = null);
 
 public static class ProjectStorage
 {
@@ -20,6 +20,9 @@ public static class ProjectStorage
             (project.FrameDurations.Length != project.Frames.Length ||
              project.FrameDurations.Any(duration => duration is < 1 or > 1000)))
             throw new InvalidDataException("Invalid frame holds.");
+        if (project.FrameStarts != null &&
+            (project.FrameStarts.Length != project.Frames.Length || project.FrameStarts.Any(start => start is < 0 or > 1000000)))
+            throw new InvalidDataException("Invalid frame positions.");
         if (project.StrokeStyles != null &&
             (project.StrokeStyles.Length != project.Frames.Length ||
              project.StrokeStyles.Where((styles, i) => styles == null || styles.Length != project.Frames[i].Length)

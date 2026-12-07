@@ -2,6 +2,33 @@
 
 public static class PlaybackTiming
 {
+    public static int[] SequentialStarts(IReadOnlyList<int> durations)
+    {
+        var starts = new int[durations.Count];
+        for (var i = 1; i < starts.Length; i++) starts[i] = checked(starts[i - 1] + durations[i - 1]);
+        return starts;
+    }
+
+    public static int TotalTicks(IReadOnlyList<int> starts, IReadOnlyList<int> durations)
+    {
+        if (starts.Count != durations.Count || starts.Count == 0) throw new ArgumentException("Invalid timeline.");
+        return Enumerable.Range(0, starts.Count).Max(i => checked(starts[i] + durations[i]));
+    }
+
+    public static int ClipAt(int tick, IReadOnlyList<int> starts, IReadOnlyList<int> durations)
+    {
+        for (var i = starts.Count - 1; i >= 0; i--)
+            if (tick >= starts[i] && tick < starts[i] + durations[i]) return i;
+        return -1;
+    }
+
+    public static int ClipAt(double elapsedSeconds, double framesPerSecond, int startTick, IReadOnlyList<int> starts, IReadOnlyList<int> durations)
+    {
+        if (framesPerSecond <= 0 || !double.IsFinite(elapsedSeconds) || elapsedSeconds < 0) throw new ArgumentOutOfRangeException();
+        var tick = (int)((startTick + (long)Math.Floor(elapsedSeconds * framesPerSecond)) % TotalTicks(starts, durations));
+        return ClipAt(tick, starts, durations);
+    }
+
     public static int FrameAt(double elapsedSeconds, double framesPerSecond, int startFrame, IReadOnlyList<int> durations)
     {
         if (durations.Count == 0 || durations.Any(duration => duration < 1) ||

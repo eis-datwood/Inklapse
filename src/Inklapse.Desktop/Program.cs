@@ -262,6 +262,7 @@ public sealed class MainWindow : Window
             timer.Stop();
             clock.Stop();
             canvas.IsPlaying = false;
+            canvas.PlaybackFrameIndex = canvas.SelectedFrame;
             play.Content = "Play";
             canvas.InvalidateVisual();
             UpdateStatus();
@@ -278,7 +279,7 @@ public sealed class MainWindow : Window
         {
             if (canvas.IsPlaying) { StopPlayback(); return; }
             canvas.CompleteStroke();
-            playbackStart = canvas.SelectedFrame;
+            playbackStart = canvas.FrameStarts[canvas.SelectedFrame];
             canvas.IsPlaying = true;
             play.Content = "Stop";
             clock.Restart();
@@ -288,8 +289,13 @@ public sealed class MainWindow : Window
         }
         timer.Tick += (_, _) =>
         {
-            var index = PlaybackTiming.FrameAt(clock.Elapsed.TotalSeconds, (double)(fps.Value ?? 12), playbackStart, canvas.FrameDurations);
-            if (index != canvas.SelectedFrame) canvas.SelectFrame(index);
+            var index = PlaybackTiming.ClipAt(clock.Elapsed.TotalSeconds, (double)(fps.Value ?? 12), playbackStart, canvas.FrameStarts, canvas.FrameDurations);
+            if (index != canvas.PlaybackFrameIndex)
+            {
+                canvas.PlaybackFrameIndex = index;
+                if (index >= 0) canvas.SelectFrame(index);
+                else canvas.InvalidateVisual();
+            }
         };
         Closed += (_, _) => timer.Stop();
         play.Click += (_, _) => TogglePlayback();
@@ -366,7 +372,7 @@ public sealed class MainWindow : Window
             updatingHistory = true;
             historyList.ItemsSource = canvas.HistoryLabels;
             historyList.SelectedIndex = canvas.HistoryPosition;
-            timelineView.Update(canvas.FrameDurations, canvas.SelectedFrame, (double)(fps.Value ?? 12));
+            timelineView.Update(canvas.FrameStarts, canvas.FrameDurations, canvas.SelectedFrame, (double)(fps.Value ?? 12));
             updatingHold = true;
             hold.Value = canvas.SelectedFrameDuration;
             updatingHold = false;
@@ -436,6 +442,12 @@ public sealed class MainWindow : Window
             StopPlayback();
             backgroundMode.IsChecked = false;
             canvas.MoveFrame(from, to);
+        };
+        timelineView.MoveStart = (index, start) =>
+        {
+            StopPlayback();
+            backgroundMode.IsChecked = false;
+            canvas.MoveFrameStart(index, start);
         };
         workspace.Children.Add(toolsPanel);
         var brushPanel = new StackPanel { Margin = new Thickness(2, 0, 8, 0), Spacing = 9, Background = Brush.Parse("#1D2028") };
@@ -526,7 +538,7 @@ public sealed class MainWindow : Window
                 new TextBlock { Text = "Hold (ticks)", VerticalAlignment = VerticalAlignment.Center }, hold, onion
             }
         });
-        timeline.Children.Add(new TextBlock { Text = "Each row starts where the previous drawing ends. Drag its right handle to change the hold.", Foreground = Brush.Parse("#9098AB") });
+        timeline.Children.Add(new TextBlock { Text = "Click a clip to select. Drag its body across ticks or between rows; drag either edge to trim. Gold line marks the snap point.", Foreground = Brush.Parse("#9098AB") });
         timeline.Children.Add(timelineView);
         Grid.SetRow(timeline, 2);
         layout.Children.Add(timeline);
