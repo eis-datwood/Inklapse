@@ -8,6 +8,7 @@ using Avalonia.Styling;
 using Avalonia.Themes.Fluent;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
+using Avalonia.Controls.Primitives;
 
 namespace Inklapse.Desktop;
 
@@ -66,21 +67,46 @@ public sealed class MainWindow : Window
             }
         });
         var canvas = new DrawingCanvas();
-        var toolChoice = new ComboBox { ItemsSource = Enum.GetNames<DrawingTool>(), SelectedIndex = 0 };
-        toolChoice.SelectionChanged += (_, _) => canvas.Tool = (DrawingTool)Math.Max(0, toolChoice.SelectedIndex);
+        var toolGrid = new UniformGrid { Columns = 2, Rows = 2, Margin = new Thickness(4) };
+        var toolButtons = new Dictionary<DrawingTool, Button>();
+        void SelectTool(DrawingTool selected)
+        {
+            canvas.Tool = selected;
+            foreach (var (tool, button) in toolButtons)
+                button.Background = Brush.Parse(tool == selected ? "#6258DC" : "#303544");
+        }
+        foreach (var tool in Enum.GetValues<DrawingTool>())
+        {
+            var button = new Button
+            {
+                Content = new ToolGlyph { Tool = tool, Width = 32, Height = 32 },
+                Height = 50, Margin = new Thickness(3), Padding = new Thickness(6)
+            };
+            ToolTip.SetTip(button, tool.ToString());
+            button.Click += (_, _) => SelectTool(tool);
+            toolButtons.Add(tool, button);
+            toolGrid.Children.Add(button);
+        }
+        SelectTool(DrawingTool.Pencil);
         var brushSize = new NumericUpDown { Minimum = 0.5m, Maximum = 100, Increment = 0.5m, Value = 3, FormatString = "0.#" };
         var palette = new[] { "#161923", "#E6526B", "#F4A340", "#F6D85D", "#48B89C", "#538AED", "#A67AF5", "#FFFFFF" };
-        var colorChoice = new ComboBox { ItemsSource = palette, SelectedIndex = 0 };
+        var colorSwatches = new UniformGrid { Columns = 4, Rows = 2, Margin = new Thickness(4) };
         var customColor = new TextBox { Text = palette[0], PlaceholderText = "#RRGGBB" };
         var applyColor = new Button { Content = "Apply color" };
         var selectedColor = palette[0];
         void UpdateBrush() => canvas.CurrentStyle = new InkStyle(selectedColor, (double)(brushSize.Value ?? 3));
-        colorChoice.SelectionChanged += (_, _) =>
+        foreach (var color in palette)
         {
-            selectedColor = palette[Math.Max(0, colorChoice.SelectedIndex)];
-            customColor.Text = selectedColor;
-            UpdateBrush();
-        };
+            var swatch = new Button
+            {
+                Width = 31, Height = 31, Margin = new Thickness(2), Padding = new Thickness(0),
+                Background = Brush.Parse(color), BorderThickness = new Thickness(1),
+                BorderBrush = Brush.Parse("#A8AFBF")
+            };
+            ToolTip.SetTip(swatch, color);
+            swatch.Click += (_, _) => { selectedColor = color; customColor.Text = color; UpdateBrush(); };
+            colorSwatches.Children.Add(swatch);
+        }
         applyColor.Click += (_, _) =>
         {
             var candidate = customColor.Text ?? "";
@@ -392,13 +418,24 @@ public sealed class MainWindow : Window
         var toolsPanel = new StackPanel { Margin = new Thickness(12, 0), Spacing = 12, Background = Brush.Parse("#1D2028") };
         toolsPanel.Children.Add(new TextBlock { Text = "TOOLS", FontSize = 12, FontWeight = FontWeight.SemiBold, Margin = new Thickness(8) });
         toolsPanel.Children.Add(new TextBlock { Text = "Draw tool" });
-        toolsPanel.Children.Add(toolChoice);
+        toolsPanel.Children.Add(toolGrid);
         toolsPanel.Children.Add(new TextBlock { Text = "Stroke width" });
         toolsPanel.Children.Add(brushSize);
         toolsPanel.Children.Add(new TextBlock { Text = "Color" });
-        toolsPanel.Children.Add(colorChoice);
+        toolsPanel.Children.Add(colorSwatches);
         toolsPanel.Children.Add(customColor);
         toolsPanel.Children.Add(applyColor);
+        toolsPanel.Children.Add(new Separator { Margin = new Thickness(0, 8) });
+        var backgroundMode = new CheckBox { Content = "Edit background", Margin = new Thickness(6) };
+        ToolTip.SetTip(backgroundMode, "Draw artwork visible on every frame");
+        backgroundMode.IsCheckedChanged += (_, _) =>
+        {
+            canvas.CompleteStroke();
+            canvas.EditBackground = backgroundMode.IsChecked == true;
+            canvas.InvalidateVisual();
+            UpdateStatus();
+        };
+        toolsPanel.Children.Add(backgroundMode);
         workspace.Children.Add(toolsPanel);
         var stagePanel = new Grid { RowDefinitions = new RowDefinitions("Auto,*"), Background = Brush.Parse("#101216") };
         stagePanel.Children.Add(new TextBlock
@@ -426,7 +463,8 @@ public sealed class MainWindow : Window
                 new TextBlock { Text = "Hold (ticks)", VerticalAlignment = VerticalAlignment.Center }, hold, onion
             }
         });
-        timeline.Children.Add(new TextBlock { Text = "Onion skin: previous = red · next = blue. One drawing per frame." });
+        timeline.Children.Add(new TextBlock { Text = "BACKGROUND  ━━━━━━━━━━━━━━━━━━━  visible for the whole animation", Foreground = Brush.Parse("#9098AB") });
+        timeline.Children.Add(new TextBlock { Text = "EXPOSURES  ·  Each block begins when the previous block ends. Hold controls its length.", Foreground = Brush.Parse("#9098AB") });
         timeline.Children.Add(frameList);
         Grid.SetRow(timeline, 2);
         layout.Children.Add(timeline);

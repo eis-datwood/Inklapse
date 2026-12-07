@@ -45,10 +45,17 @@ public static class VideoExport
                 surface.Clear(SKColors.White);
                 surface.Save();
                 surface.Scale((float)width / project.Width);
+                if (project.Background != null)
+                    for (var backgroundIndex = 0; backgroundIndex < project.Background.Length; backgroundIndex++)
+                        DrawStroke(project.Background[backgroundIndex], project.BackgroundStyles![backgroundIndex]);
                 for (var strokeIndex = 0; strokeIndex < frame.Length; strokeIndex++)
                 {
                     var stroke = frame[strokeIndex];
                     var style = project.StrokeStyles?[frameIndex][strokeIndex] ?? new InkStyle("#161923", 3);
+                    DrawStroke(stroke, style);
+                }
+                void DrawStroke(InkPoint[] stroke, InkStyle style)
+                {
                     paint.Color = SKColor.Parse(style.Color);
                     paint.StrokeWidth = (float)style.Width;
                     if (stroke.Length == 1) surface.DrawCircle((float)stroke[0].X, (float)stroke[0].Y, (float)style.Width / 2, paint);

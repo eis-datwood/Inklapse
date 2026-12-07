@@ -13,11 +13,15 @@ public sealed class DrawingCanvas : Control
     private const double DocumentWidth = 1280;
     private const double DocumentHeight = 720;
     private const double PencilWidth = 3;
-    private sealed record Snapshot(List<List<List<Point>>> Frames, List<List<InkStyle>> Styles, List<int> Durations, int Selected);
+    private sealed record Snapshot(List<List<List<Point>>> Frames, List<List<InkStyle>> Styles, List<int> Durations, int Selected, List<List<Point>> Background, List<InkStyle> BackgroundStyles);
     private List<List<List<Point>>> frames = new() { new() };
     private List<List<InkStyle>> styles = new() { new() };
     private List<int> durations = new() { 1 };
-    private List<List<Point>> strokes { get => frames[SelectedFrame]; set => frames[SelectedFrame] = value; }
+    private List<List<Point>> background = new();
+    private List<InkStyle> backgroundStyles = new();
+    public bool EditBackground { get; set; }
+    private List<List<Point>> strokes { get => EditBackground ? background : frames[SelectedFrame]; set { if (EditBackground) background = value; else frames[SelectedFrame] = value; } }
+    private List<InkStyle> currentStyles { get => EditBackground ? backgroundStyles : styles[SelectedFrame]; set { if (EditBackground) backgroundStyles = value; else styles[SelectedFrame] = value; } }
     public int SelectedFrame { get; private set; }
     public int FrameCount => frames.Count;
     public int SelectedFrameDuration => durations[SelectedFrame];
@@ -27,8 +31,8 @@ public sealed class DrawingCanvas : Control
     public InkStyle CurrentStyle { get; set; } = new("#161923", 3);
     public DrawingTool Tool { get; set; } = DrawingTool.Pencil;
     private Point shapeStart;
-    private Snapshot Capture() => new(frames.Select(f => new List<List<Point>>(f)).ToList(), styles.Select(s => new List<InkStyle>(s)).ToList(), new List<int>(durations), SelectedFrame);
-    private EditHistory<Snapshot> history = new(new(new() { new() }, new() { new() }, new() { 1 }, 0));
+    private Snapshot Capture() => new(frames.Select(f => new List<List<Point>>(f)).ToList(), styles.Select(s => new List<InkStyle>(s)).ToList(), new List<int>(durations), SelectedFrame, new List<List<Point>>(background), new List<InkStyle>(backgroundStyles));
+    private EditHistory<Snapshot> history = new(new(new() { new() }, new() { new() }, new() { 1 }, 0, new(), new()));
 
     private List<Point>? activeStroke;
     private IPointer? activePointer;
@@ -65,6 +69,7 @@ public sealed class DrawingCanvas : Control
         context.FillRectangle(Brushes.White, page);
         using (context.PushClip(page))
         {
+            DrawStrokes(context, background, backgroundStyles, page);
             if (OnionSkin && !IsPlaying)
             {
                 if (SelectedFrame > 0)
@@ -72,7 +77,7 @@ public sealed class DrawingCanvas : Control
                 if (SelectedFrame + 1 < frames.Count)
                     DrawStrokes(context, frames[SelectedFrame + 1], styles[SelectedFrame + 1], page, new SolidColorBrush(Color.FromArgb(70, 40, 110, 230)));
             }
-            DrawStrokes(context, strokes, styles[SelectedFrame], page);
+            DrawStrokes(context, frames[SelectedFrame], styles[SelectedFrame], page);
         }
     }
 
@@ -103,7 +108,7 @@ public sealed class DrawingCanvas : Control
         shapeStart = DocumentPoint(position);
         activeStroke = new List<Point> { shapeStart };
         strokes.Add(activeStroke);
-        styles[SelectedFrame].Add(CurrentStyle);
+        currentStyles.Add(CurrentStyle);
         activePointer = e.Pointer;
         e.Pointer.Capture(this);
         Changed();
@@ -201,6 +206,8 @@ public sealed class DrawingCanvas : Control
         history.MoveTo(position);
         frames = history.Current.Frames.Select(f => new List<List<Point>>(f)).ToList();
         styles = history.Current.Styles.Select(s => new List<InkStyle>(s)).ToList();
+        background = new List<List<Point>>(history.Current.Background);
+        backgroundStyles = new List<InkStyle>(history.Current.BackgroundStyles);
         durations = new List<int>(history.Current.Durations);
         SelectedFrame = history.Current.Selected;
         Changed();
@@ -212,7 +219,7 @@ public sealed class DrawingCanvas : Control
         if (!HasDrawing)
             return;
         strokes = new();
-        styles[SelectedFrame] = new();
+        currentStyles = new();
         history.Record($"Clear · Frame {SelectedFrame + 1}", Capture());
         Changed();
     }
@@ -265,7 +272,8 @@ public sealed class DrawingCanvas : Control
         FinishStroke();
         return new ProjectFile(1, 1280, 720, fps,
             frames.Select(f => f.Select(s => s.Select(p => new InkPoint(p.X, p.Y)).ToArray()).ToArray()).ToArray(), FrameDurations,
-            styles.Select(s => s.ToArray()).ToArray());
+            styles.Select(s => s.ToArray()).ToArray(),
+            background.Select(s => s.Select(p => new InkPoint(p.X, p.Y)).ToArray()).ToArray(), backgroundStyles.ToArray());
     }
 
     public void LoadProject(ProjectFile project)
@@ -275,6 +283,9 @@ public sealed class DrawingCanvas : Control
         FinishStroke();
         frames = loaded;
         styles = project.StrokeStyles?.Select(s => s.ToList()).ToList() ?? loaded.Select(f => f.Select(_ => new InkStyle("#161923", 3)).ToList()).ToList();
+        background = project.Background?.Select(s => s.Select(p => new Point(p.X, p.Y)).ToList()).ToList() ?? new();
+        backgroundStyles = project.BackgroundStyles?.ToList() ?? new();
+        EditBackground = false;
         durations = project.FrameDurations?.ToList() ?? Enumerable.Repeat(1, loaded.Count).ToList();
         SelectedFrame = 0;
         history = new EditHistory<Snapshot>(Capture());
