@@ -6,6 +6,7 @@ permissions:
 jobs:
   collect:
     runs-on: ubuntu-latest
+    timeout-minutes: 90
     steps:
       - name: Fetch pinned build recipe
         env:
@@ -23,6 +24,16 @@ jobs:
           set -euo pipefail
           cd recipe
           unset GITHUB_REPOSITORY
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path('download.sh')
+          script = path.read_text()
+          sequential = "bash -c 'set -xe && for STAGE in /stages/*.sh; do bash $STAGE; done'"
+          parallel = "bash -c 'set -xe && printf \"%s\\n\" /stages/*.sh | xargs -P 6 -n 1 bash'"
+          if sequential not in script:
+              raise SystemExit('Pinned FFmpeg source recipe changed unexpectedly')
+          path.write_text(script.replace(sequential, parallel))
+          PY
           bash download.sh
           test "$(find .cache/downloads -type f -name '*.tar.xz' | wc -l)" -gt 50
       - name: Archive and attach source to draft release
