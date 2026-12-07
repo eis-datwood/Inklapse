@@ -23,3 +23,5 @@ Use feature/feature-name for working branches and open a pull request targeting 
 
 
 History: select an entry in the History panel to restore that state. Undo uses Ctrl+Z (Cmd+Z on macOS); redo uses Ctrl+Y or Ctrl+Shift+Z (Cmd equivalents on macOS). Drawing after undo replaces the redo history. History is session-only.
+
+Animation: use + Frame for a blank frame, Duplicate to copy the selected drawing, and Delete frame to remove it (at least one remains). Select a timeline frame to edit it. Play loops at 1-60 FPS; selecting a frame stops playback. Onion skin shows the previous frame in red and next in blue without wrapping at the ends, and is hidden during playback. Frame edits share undo history. Each frame lasts one tick; saving and video export are not available yet.

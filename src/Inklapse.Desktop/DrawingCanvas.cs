@@ -11,8 +11,15 @@ public sealed class DrawingCanvas : Control
     private const double DocumentWidth = 1280;
     private const double DocumentHeight = 720;
     private const double PencilWidth = 3;
-    private List<List<Point>> strokes = new();
-    private readonly EditHistory<List<List<Point>>> history = new(new());
+    private sealed record Snapshot(List<List<List<Point>>> Frames, int Selected);
+    private List<List<List<Point>>> frames = new() { new() };
+    private List<List<Point>> strokes { get => frames[SelectedFrame]; set => frames[SelectedFrame] = value; }
+    public int SelectedFrame { get; private set; }
+    public int FrameCount => frames.Count;
+    public bool OnionSkin { get; set; } = true;
+    public bool IsPlaying { get; set; }
+    private Snapshot Capture() => new(frames.Select(f => new List<List<Point>>(f)).ToList(), SelectedFrame);
+    private readonly EditHistory<Snapshot> history = new(new(new() { new() }, 0));
 
     private List<Point>? activeStroke;
     private IPointer? activePointer;
@@ -49,23 +56,35 @@ public sealed class DrawingCanvas : Control
         context.FillRectangle(Brushes.White, page);
         using (context.PushClip(page))
         {
-            var pen = new Pen(Brushes.Black, PencilWidth * Scale, lineCap: PenLineCap.Round);
-            foreach (var stroke in strokes)
+            if (OnionSkin && !IsPlaying)
+            {
+                if (SelectedFrame > 0)
+                    DrawStrokes(context, frames[SelectedFrame - 1], new SolidColorBrush(Color.FromArgb(70, 220, 50, 70)), page);
+                if (SelectedFrame + 1 < frames.Count)
+                    DrawStrokes(context, frames[SelectedFrame + 1], new SolidColorBrush(Color.FromArgb(70, 40, 110, 230)), page);
+            }
+            DrawStrokes(context, strokes, Brushes.Black, page);
+        }
+    }
+
+    private void DrawStrokes(DrawingContext context, List<List<Point>> content, IBrush brush, Rect page)
+    {
+            var pen = new Pen(brush, PencilWidth * Scale, lineCap: PenLineCap.Round);
+            foreach (var stroke in content)
             {
                 Point View(Point p) => new(page.X + p.X * Scale, page.Y + p.Y * Scale);
                 if (stroke.Count == 1)
-                    context.DrawEllipse(Brushes.Black, null, View(stroke[0]), PencilWidth * Scale / 2, PencilWidth * Scale / 2);
+                    context.DrawEllipse(brush, null, View(stroke[0]), PencilWidth * Scale / 2, PencilWidth * Scale / 2);
                 for (var i = 1; i < stroke.Count; i++)
                     context.DrawLine(pen, View(stroke[i - 1]), View(stroke[i]));
             }
-        }
     }
 
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
         base.OnPointerPressed(e);
         var position = e.GetPosition(this);
-        if (activePointer != null || !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed || !Page.Contains(position))
+        if (IsPlaying || activePointer != null || !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed || !Page.Contains(position))
             return;
         Focus();
 
@@ -116,7 +135,7 @@ public sealed class DrawingCanvas : Control
         activePointer = null;
         activeStroke = null;
         if (hadStroke)
-            history.Record("Pencil stroke", new List<List<Point>>(strokes));
+            history.Record($"Pencil stroke · Frame {SelectedFrame + 1}", Capture());
         pointer?.Capture(null);
     }
 
@@ -138,7 +157,8 @@ public sealed class DrawingCanvas : Control
     {
         FinishStroke();
         history.MoveTo(position);
-        strokes = new List<List<Point>>(history.Current);
+        frames = history.Current.Frames.Select(f => new List<List<Point>>(f)).ToList();
+        SelectedFrame = history.Current.Selected;
         Changed();
     }
 
@@ -148,9 +168,39 @@ public sealed class DrawingCanvas : Control
         if (!HasDrawing)
             return;
         strokes = new();
-        history.Record("Clear drawing", new List<List<Point>>(strokes));
+        history.Record($"Clear · Frame {SelectedFrame + 1}", Capture());
         Changed();
     }
+    public void SelectFrame(int index)
+    {
+        if (index < 0 || index >= FrameCount) return;
+        FinishStroke();
+        SelectedFrame = index;
+        Changed();
+    }
+
+    public void AddFrame(bool duplicate)
+    {
+        FinishStroke();
+        var content = duplicate ? new List<List<Point>>(strokes) : new();
+        frames.Insert(SelectedFrame + 1, content);
+        SelectedFrame++;
+        history.Record(duplicate ? "Duplicate frame" : "Add frame", Capture());
+        Changed();
+    }
+
+    public void DeleteFrame()
+    {
+        FinishStroke();
+        if (FrameCount == 1) return;
+        frames.RemoveAt(SelectedFrame);
+        SelectedFrame = Math.Min(SelectedFrame, FrameCount - 1);
+        history.Record("Delete frame", Capture());
+        Changed();
+    }
+
+    public void CompleteStroke() => FinishStroke();
+
     private void Changed()
     {
         InvalidateVisual();
