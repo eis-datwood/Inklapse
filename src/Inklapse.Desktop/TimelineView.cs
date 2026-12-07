@@ -1,0 +1,507 @@
+﻿using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+
+namespace Inklapse.Desktop;
+
+public sealed class TimelineView : Grid
+{
+    private const double LabelWidth = 96;
+    private readonly StackPanel rows = new() { Spacing = 3 };
+    private readonly ScrollViewer viewport = new();
+    private readonly ScrollBar horizontal = new() { Orientation = Orientation.Horizontal, Height = 16, Background = Brush.Parse("#343B4B"), AllowAutoHide = false };
+    private readonly ScrollBar vertical = new() { Orientation = Orientation.Vertical, Width = 16, Background = Brush.Parse("#343B4B"), AllowAutoHide = false };
+    private readonly List<Border> playheadMarkers = new();
+    private int? playheadTick;
+    private double tickWidth = 56;
+    private const double RowHeight = 42;
+    private const double RowPitch = 45;
+    private readonly record struct ClipItem(int Id, FrameExposure Exposure);
+    private ClipItem[] clips = Array.Empty<ClipItem>();
+    private int frameCount;
+    private ProjectFile? project;
+    private int contentRevision = -1;
+    private int selected = -1;
+    private int selectedExposure;
+    private double frameRate = 12;
+    public Action<int>? SelectFrame { get; set; }
+    public Action<int, int>? ChangeDuration { get; set; }
+    public Action<int, int>? ShiftBoundary { get; set; }
+    public Action<int, int>? ReorderFrame { get; set; }
+    public Action<int, int>? MoveStart { get; set; }
+    public Action<int>? SelectExposure { get; set; }
+    public Action<int, int>? CopyExposure { get; set; }
+    public Action? SelectBackground { get; set; }
+
+    public TimelineView()
+    {
+        MinHeight = 100;
+        Focusable = true;
+        Background = Brush.Parse("#101216");
+        RowDefinitions = new RowDefinitions("*,16");
+        ColumnDefinitions = new ColumnDefinitions("*,16");
+        viewport.Content = rows;
+        viewport.HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden;
+        viewport.VerticalScrollBarVisibility = ScrollBarVisibility.Hidden;
+        Children.Add(viewport);
+        Grid.SetRow(horizontal, 1);
+        Children.Add(horizontal);
+        Grid.SetColumn(vertical, 1);
+        Children.Add(vertical);
+        var corner = new Border { Background = Brush.Parse("#343B4B") };
+        Grid.SetRow(corner, 1);
+        Grid.SetColumn(corner, 1);
+        Children.Add(corner);
+        viewport.ScrollChanged += (_, _) => SyncBars();
+        viewport.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == ScrollViewer.ExtentProperty || e.Property == ScrollViewer.ViewportProperty)
+                SyncBars();
+        };
+        horizontal.ValueChanged += (_, _) => { if (Math.Abs(viewport.Offset.X - horizontal.Value) > 0.1) viewport.Offset = new Vector(horizontal.Value, viewport.Offset.Y); };
+        vertical.ValueChanged += (_, _) => { if (Math.Abs(viewport.Offset.Y - vertical.Value) > 0.1) viewport.Offset = new Vector(viewport.Offset.X, vertical.Value); };
+        AddHandler(PointerWheelChangedEvent, ZoomWheel, RoutingStrategies.Tunnel, handledEventsToo: true);
+    }
+
+    private void SyncBars()
+    {
+        horizontal.Maximum = Math.Max(0, viewport.Extent.Width - viewport.Viewport.Width);
+        horizontal.ViewportSize = Math.Max(0, viewport.Viewport.Width);
+        horizontal.Value = Math.Clamp(viewport.Offset.X, 0, horizontal.Maximum);
+        vertical.Maximum = Math.Max(0, viewport.Extent.Height - viewport.Viewport.Height);
+        vertical.ViewportSize = Math.Max(0, viewport.Viewport.Height);
+        vertical.Value = Math.Clamp(viewport.Offset.Y, 0, vertical.Maximum);
+    }
+
+    public void SetPlayheadTick(int? tick)
+    {
+        playheadTick = tick;
+        foreach (var marker in playheadMarkers)
+        {
+            marker.Opacity = tick.HasValue ? 1 : 0;
+            if (tick.HasValue) Canvas.SetLeft(marker, tick.Value * tickWidth);
+        }
+        if (tick.HasValue)
+        {
+            var x = LabelWidth + tick.Value * tickWidth;
+            if (x < viewport.Offset.X || x > viewport.Offset.X + viewport.Viewport.Width - 24)
+                viewport.Offset = new Vector(Math.Max(0, x - viewport.Viewport.Width / 3), viewport.Offset.Y);
+        }
+    }
+
+    private void AddPlayhead(Canvas track, double height)
+    {
+        var marker = new Border { Width = 2, Height = height, Background = Brush.Parse("#FF776C"), IsHitTestVisible = false, Opacity = playheadTick.HasValue ? 1 : 0 };
+        if (playheadTick.HasValue) Canvas.SetLeft(marker, playheadTick.Value * tickWidth);
+        track.Children.Add(marker);
+        playheadMarkers.Add(marker);
+    }
+
+    private void ZoomWheel(object? sender, PointerWheelEventArgs e)
+    {
+        if (!e.KeyModifiers.HasFlag(KeyModifiers.Control) || e.Delta.Y == 0)
+            return;
+        e.Handled = true;
+        var mouseX = e.GetPosition(viewport).X;
+        var anchor = (viewport.Offset.X + mouseX - LabelWidth) / tickWidth;
+        var next = Math.Clamp(tickWidth * Math.Pow(1.15, e.Delta.Y), 16, 160);
+        if (Math.Abs(next - tickWidth) < 0.01) return;
+        tickWidth = next;
+        BuildRows();
+        Dispatcher.UIThread.Post(() => viewport.Offset = new Vector(Math.Max(0, LabelWidth + anchor * tickWidth - mouseX), viewport.Offset.Y));
+    }
+
+    public void Update(DrawingCanvas source, double fps)
+    {
+        // ExportProject completes an active stroke; refresh thumbnails only after pointer release.
+        if (source.HasActiveStroke) return;
+        if (frameRate == fps && contentRevision == source.TimelineRevision) return;
+        var selectionChanged = source.SelectedExposure != selectedExposure || source.SelectedFrame != selected;
+        selected = source.SelectedFrame;
+        selectedExposure = source.SelectedExposure;
+        frameRate = fps;
+        frameCount = source.FrameCount;
+        clips = Enumerable.Range(0, source.ExposureCount).Select(id => new ClipItem(id, source.ExposureAt(id))).OrderBy(item => item.Exposure.Frame).ToArray();
+        contentRevision = source.TimelineRevision;
+        project = source.ExportProject(fps);
+        BuildRows();
+        if (selectionChanged)
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (selected < 0 || selected >= frameCount || viewport.Viewport.Height < 1) return;
+                var top = 74 + selected * RowPitch;
+                var y = viewport.Offset.Y;
+                if (top < y) y = top;
+                else if (top + RowHeight > y + viewport.Viewport.Height) y = top + RowHeight - viewport.Viewport.Height;
+                var selectedClip = clips.FirstOrDefault(item => item.Id == selectedExposure).Exposure;
+                var left = LabelWidth + selectedClip.Start * tickWidth;
+                var x = viewport.Offset.X;
+                if (left < x) x = left;
+                else if (left + tickWidth > x + viewport.Viewport.Width) x = left + tickWidth - viewport.Viewport.Width;
+                viewport.Offset = new Vector(Math.Max(0, x), Math.Max(0, y));
+            });
+    }
+
+    private void BuildRows()
+    {
+        rows.Children.Clear();
+        playheadMarkers.Clear();
+        var totalTicks = PlaybackTiming.TotalTicks(clips.Select(item => item.Exposure).ToArray());
+        var trackWidth = (totalTicks + 40) * tickWidth;
+        rows.Children.Add(MakeRuler(trackWidth, totalTicks));
+        rows.Children.Add(MakeBackgroundRow(trackWidth, totalTicks));
+        for (var i = 0; i < frameCount; i++)
+            rows.Children.Add(MakeFrameRow(i, trackWidth));
+        Dispatcher.UIThread.Post(SyncBars);
+    }
+
+    private Control MakeRuler(double trackWidth, int totalTicks)
+    {
+        var row = new Grid { ColumnDefinitions = new ColumnDefinitions($"{LabelWidth},Auto"), Height = 26 };
+        row.Children.Add(new TextBlock { Text = "TICKS", Margin = new Thickness(8, 7, 0, 0), FontSize = 10, Foreground = Brush.Parse("#9FA8BC") });
+        var ruler = new Canvas { Width = trackWidth, Height = 26, Background = Brush.Parse("#252A35") };
+        Grid.SetColumn(ruler, 1);
+        row.Children.Add(ruler);
+        var labelStep = tickWidth < 28 ? 10 : 5;
+        for (var tick = 0; tick <= Math.Min(totalTicks + 40, 10000); tick += labelStep)
+        {
+            var marker = new Border { Width = 1, Height = 8, Background = Brush.Parse("#8B93A5") };
+            Canvas.SetLeft(marker, tick * tickWidth);
+            Canvas.SetTop(marker, 18);
+            ruler.Children.Add(marker);
+            var label = new TextBlock { Text = tick.ToString(), FontSize = 10, Foreground = Brush.Parse("#B9C0CE") };
+            Canvas.SetLeft(label, tick * tickWidth + 3);
+            Canvas.SetTop(label, 2);
+            ruler.Children.Add(label);
+        }
+        AddPlayhead(ruler, 26);
+        return row;
+    }
+
+    private enum DragMode { None, Move, TrimStart, TrimEnd }
+
+    private Control MakeBackgroundRow(double trackWidth, int totalTicks)
+    {
+        var row = new Grid { ColumnDefinitions = new ColumnDefinitions($"{LabelWidth},Auto"), Height = RowHeight };
+        row.Children.Add(new TextBlock { Text = "BACKGROUND", Margin = new Thickness(8, 13, 0, 0), FontSize = 10, Foreground = Brush.Parse("#9FA8BC") });
+        var track = new Canvas { Width = trackWidth, Height = 40, Background = Brush.Parse("#1B1E25") };
+        track.Children.Add(new TickGrid { Width = trackWidth, Height = 40, TickWidth = tickWidth, IsHitTestVisible = false });
+        Grid.SetColumn(track, 1);
+        row.Children.Add(track);
+        var bar = new Border { Width = totalTicks * tickWidth, Height = 36, Background = Brush.Parse("#36655F"), CornerRadius = new CornerRadius(3) };
+        bar.PointerPressed += (_, e) => { if (e.GetCurrentPoint(bar).Properties.IsLeftButtonPressed) SelectBackground?.Invoke(); };
+        Canvas.SetTop(bar, 2);
+        track.Children.Add(bar);
+        var title = new TextBlock { Text = "Visible on every frame", FontSize = 11, Foreground = Brushes.White, IsHitTestVisible = false };
+        Canvas.SetLeft(title, 12);
+        Canvas.SetTop(title, 12);
+        track.Children.Add(title);
+        AddPlayhead(track, 40);
+        return row;
+    }
+
+    private Control MakeFrameRow(int frameIndex, double trackWidth)
+    {
+        var row = new Grid { ColumnDefinitions = new ColumnDefinitions($"{LabelWidth},Auto"), Height = RowHeight };
+        var track = new Canvas { Width = trackWidth, Height = 40, Background = Brush.Parse("#1B1E25") };
+        track.Children.Add(new TickGrid { Width = trackWidth, Height = 40, TickWidth = tickWidth, IsHitTestVisible = false });
+        Grid.SetColumn(track, 1);
+        row.Children.Add(track);
+        var rowHandle = new Border { Background = Brush.Parse(frameIndex == selected ? "#36315F" : "#252C39"), Cursor = new Cursor(StandardCursorType.SizeNorthSouth) };
+        ToolTip.SetTip(track, "Select a clip, then Ctrl+click empty space on this row to repeat it here");
+        ToolTip.SetTip(rowHandle, "Drag to reorder this frame row");
+        row.Children.Add(rowHandle);
+        row.Children.Add(new TextBlock { Text = $"FRAME {frameIndex + 1:000}", Margin = new Thickness(8, 13, 0, 0), FontSize = 10, IsHitTestVisible = false, Foreground = Brush.Parse(frameIndex == selected ? "#D1CAFF" : "#9FA8BC") });
+
+        track.PointerPressed += (_, e) =>
+        {
+            if (!e.KeyModifiers.HasFlag(KeyModifiers.Control) || !e.GetCurrentPoint(track).Properties.IsLeftButtonPressed) return;
+            var source = clips.FirstOrDefault(item => item.Id == selectedExposure);
+            if (source.Exposure == null || source.Exposure.Frame != frameIndex) return;
+            var tick = Math.Clamp((int)Math.Round(e.GetPosition(track).X / tickWidth), 0, 1000000);
+            CopyExposure?.Invoke(selectedExposure, tick);
+            e.Handled = true;
+        };
+
+        Point rowPress = default;
+        var rowDragging = false;
+        var targetRow = frameIndex;
+        rowHandle.PointerPressed += (_, e) =>
+        {
+            if (!e.GetCurrentPoint(rowHandle).Properties.IsLeftButtonPressed) return;
+            rowPress = e.GetPosition(this);
+            targetRow = frameIndex;
+            rowDragging = true;
+            e.Pointer.Capture(rowHandle);
+            e.Handled = true;
+        };
+        rowHandle.PointerMoved += (_, e) =>
+        {
+            if (!rowDragging) return;
+            var delta = e.GetPosition(this).Y - rowPress.Y;
+            targetRow = Math.Clamp(frameIndex + (int)Math.Round(delta / RowPitch), 0, frameCount - 1);
+            row.RenderTransform = new TranslateTransform(0, delta);
+            row.ZIndex = 10;
+            row.Opacity = 0.8;
+            e.Handled = true;
+        };
+        rowHandle.PointerReleased += (_, e) =>
+        {
+            if (!rowDragging) return;
+            rowDragging = false;
+            e.Pointer.Capture(null);
+            row.RenderTransform = null;
+            row.ZIndex = 0;
+            row.Opacity = 1;
+            if (targetRow == frameIndex) SelectFrame?.Invoke(frameIndex);
+            else ReorderFrame?.Invoke(frameIndex, targetRow);
+            e.Handled = true;
+        };
+        rowHandle.PointerCaptureLost += (_, _) =>
+        {
+            rowDragging = false;
+            row.RenderTransform = null;
+            row.ZIndex = 0;
+            row.Opacity = 1;
+        };
+
+        foreach (var item in clips.Where(item => item.Exposure.Frame == frameIndex))
+            AddClip(row, track, item);
+        AddPlayhead(track, 40);
+        return row;
+    }
+
+    private void AddClip(Grid row, Canvas track, ClipItem item)
+    {
+        var id = item.Id;
+        var frameIndex = item.Exposure.Frame;
+        var start = item.Exposure.Start;
+        var duration = item.Exposure.Duration;
+        var left = start * tickWidth;
+        var width = duration * tickWidth;
+        var isSelected = id == selectedExposure;
+        var clip = new Canvas { Width = width, Height = 36, Background = Brush.Parse(isSelected ? "#6554D9" : "#3E607F"), ClipToBounds = true };
+        ToolTip.SetTip(clip, $"Frame {frameIndex + 1} · tick {start} · {duration} tick(s). Drag the middle to move; drag either bright edge to trim.");
+        var thumbnail = new FrameThumbnail(project!, frameIndex) { Width = 34, Height = 30, IsHitTestVisible = false };
+        Canvas.SetLeft(thumbnail, 12);
+        Canvas.SetTop(thumbnail, 3);
+        clip.Children.Add(thumbnail);
+        var durationLabel = new TextBlock { Text = duration == 1 ? "1 tick" : $"{duration} ticks", FontSize = 11, Foreground = Brushes.White, IsHitTestVisible = false };
+        Canvas.SetLeft(durationLabel, 52);
+        Canvas.SetTop(durationLabel, 11);
+        clip.Children.Add(durationLabel);
+        var outline = new Border { Width = width, Height = 36, BorderThickness = new Thickness(2), BorderBrush = Brush.Parse("#F4D46A"), IsHitTestVisible = false, Opacity = isSelected ? 1 : 0 };
+        clip.Children.Add(outline);
+        clip.Children.Add(new Border { Width = 10, Height = 36, Background = Brush.Parse("#D9E3F5"), IsHitTestVisible = false });
+        var rightGrip = new Border { Width = 10, Height = 36, Background = Brush.Parse("#D9E3F5"), IsHitTestVisible = false };
+        Canvas.SetLeft(rightGrip, width - 10);
+        clip.Children.Add(rightGrip);
+        Canvas.SetLeft(clip, left);
+        Canvas.SetTop(clip, 2);
+        track.Children.Add(clip);
+
+        var guide = new Border { Width = 2, Height = 40, Background = Brush.Parse("#F4D46A"), Opacity = 0, IsHitTestVisible = false };
+        track.Children.Add(guide);
+        var guideLabel = new TextBlock { FontSize = 10, Foreground = Brush.Parse("#F4D46A"), IsHitTestVisible = false, Opacity = 0 };
+        track.Children.Add(guideLabel);
+        DragMode mode = DragMode.None;
+        Point pressedAt = default;
+        var newStart = start;
+        var newDuration = duration;
+        var newRow = frameIndex;
+
+        void ShowGuide(int tick)
+        {
+            Canvas.SetLeft(guide, tick * tickWidth);
+            Canvas.SetLeft(guideLabel, tick * tickWidth + 3);
+            guideLabel.Text = tick.ToString();
+            guide.Opacity = 1;
+            guideLabel.Opacity = 1;
+        }
+        void Preview(double x, double visualWidth)
+        {
+            Canvas.SetLeft(clip, x);
+            clip.Width = visualWidth;
+            outline.Width = visualWidth;
+            Canvas.SetLeft(rightGrip, visualWidth - 10);
+            durationLabel.Text = newDuration == 1 ? "1 tick" : $"{newDuration} ticks";
+            outline.Opacity = 1;
+        }
+        void ResetPreview()
+        {
+            row.RenderTransform = null;
+            row.ZIndex = 0;
+            row.Opacity = 1;
+            clip.ZIndex = 0;
+            guide.Opacity = 0;
+            guideLabel.Opacity = 0;
+            Preview(left, width);
+            outline.Opacity = isSelected ? 1 : 0;
+        }
+        clip.PointerPressed += (_, e) =>
+        {
+            if (!e.GetCurrentPoint(clip).Properties.IsLeftButtonPressed) return;
+            Focus();
+            pressedAt = e.GetPosition(this);
+            newStart = start;
+            newDuration = duration;
+            newRow = frameIndex;
+            var localX = e.GetPosition(clip).X;
+            mode = localX <= 12 ? DragMode.TrimStart : localX >= clip.Width - 12 ? DragMode.TrimEnd : DragMode.Move;
+            clip.ZIndex = 20;
+            e.Pointer.Capture(clip);
+            e.Handled = true;
+        };
+        clip.PointerMoved += (_, e) =>
+        {
+            if (mode == DragMode.None)
+            {
+                var x = e.GetPosition(clip).X;
+                clip.Cursor = new Cursor(x <= 12 || x >= clip.Width - 12 ? StandardCursorType.SizeWestEast : StandardCursorType.Hand);
+                return;
+            }
+            var delta = e.GetPosition(this) - pressedAt;
+            var tickDelta = (int)Math.Round(delta.X / tickWidth);
+            switch (mode)
+            {
+                case DragMode.TrimStart:
+                    var min = Math.Max(-start, duration - 1000);
+                    var max = Math.Min(1000000 - start, duration - 1);
+                    var shift = Math.Clamp(tickDelta, min, max);
+                    newStart = start + shift;
+                    newDuration = duration - shift;
+                    Preview(newStart * tickWidth, newDuration * tickWidth);
+                    ShowGuide(newStart);
+                    break;
+                case DragMode.TrimEnd:
+                    newDuration = Math.Clamp(duration + tickDelta, 1, 1000);
+                    Preview(left, newDuration * tickWidth);
+                    ShowGuide(start + newDuration);
+                    break;
+                case DragMode.Move:
+                    newStart = Math.Clamp(start + tickDelta, 0, 1000000);
+                    newRow = Math.Clamp(frameIndex + (int)Math.Round(delta.Y / RowPitch), 0, frameCount - 1);
+                    if (Math.Abs(delta.X) >= Math.Abs(delta.Y))
+                    {
+                        Preview(newStart * tickWidth, width);
+                        row.RenderTransform = null;
+                        ShowGuide(newStart);
+                    }
+                    else
+                    {
+                        Preview(left, width);
+                        row.RenderTransform = new TranslateTransform(0, delta.Y);
+                        guide.Opacity = 0;
+                        guideLabel.Opacity = 0;
+                    }
+                    row.ZIndex = 10;
+                    row.Opacity = 0.8;
+                    break;
+            }
+            e.Handled = true;
+        };
+        clip.PointerReleased += (_, e) =>
+        {
+            if (mode == DragMode.None) return;
+            var completed = mode;
+            mode = DragMode.None;
+            e.Pointer.Capture(null);
+            ResetPreview();
+            if (completed == DragMode.TrimStart && newStart != start) ShiftBoundary?.Invoke(id, newStart - start);
+            else if (completed == DragMode.TrimEnd && newDuration != duration) ChangeDuration?.Invoke(id, newDuration);
+            else if (completed == DragMode.Move && newStart != start && Math.Abs(e.GetPosition(this).X - pressedAt.X) >= Math.Abs(e.GetPosition(this).Y - pressedAt.Y)) MoveStart?.Invoke(id, newStart);
+            else if (newRow != frameIndex) ReorderFrame?.Invoke(frameIndex, newRow);
+            else SelectExposure?.Invoke(id);
+            e.Handled = true;
+        };
+        clip.PointerCaptureLost += (_, _) =>
+        {
+            if (mode == DragMode.None) return;
+            mode = DragMode.None;
+            ResetPreview();
+        };
+    }
+
+    private sealed class FrameThumbnail(ProjectFile project, int frameIndex) : Control
+    {
+        private readonly Dictionary<Guid, Avalonia.Media.Imaging.Bitmap> images = new();
+
+        protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+        {
+            foreach (var image in images.Values) image.Dispose();
+            images.Clear();
+            base.OnDetachedFromVisualTree(e);
+        }
+
+        public override void Render(DrawingContext context)
+        {
+            base.Render(context);
+            context.FillRectangle(Brushes.White, Bounds);
+            Draw(project.Background ?? Array.Empty<InkPoint[]>(), project.BackgroundStyles ?? Array.Empty<InkStyle>());
+            Draw(project.Frames[frameIndex], project.StrokeStyles![frameIndex]);
+            if (project.FrameObjects != null)
+            {
+                foreach (var item in project.FrameObjects[frameIndex])
+                {
+                    var rect = new Rect(item.X * Bounds.Width / 1280, item.Y * Bounds.Height / 720,
+                        item.Width * Bounds.Width / 1280, item.Height * Bounds.Height / 720);
+                    using var transform = context.PushTransform(Matrix.CreateTranslation(-rect.Center.X, -rect.Center.Y) *
+                        Matrix.CreateRotation(item.Rotation * Math.PI / 180) * Matrix.CreateTranslation(rect.Center.X, rect.Center.Y));
+                    if (item.Kind == "Image" && item.PngBase64 != null)
+                    {
+                        if (!images.TryGetValue(item.Id, out var image))
+                        {
+                            using var stream = new MemoryStream(Convert.FromBase64String(item.PngBase64));
+                            image = new Avalonia.Media.Imaging.Bitmap(stream);
+                            images[item.Id] = image;
+                        }
+                        context.DrawImage(image, rect);
+                    }
+                    else if (item.Kind == "Text")
+                    {
+                        var typeface = new Typeface(new FontFamily(item.FontFamily));
+                        var text = new FormattedText(item.Text ?? "", System.Globalization.CultureInfo.CurrentCulture,
+                            FlowDirection.LeftToRight, typeface, Math.Max(5, item.FontSize * Bounds.Height / 720), Brush.Parse(item.Color));
+                        context.DrawText(text, rect.TopLeft);
+                    }
+                }
+            }
+
+            void Draw(InkPoint[][] strokes, InkStyle[] styles)
+            {
+                for (var strokeIndex = 0; strokeIndex < strokes.Length; strokeIndex++)
+                {
+                    var stroke = strokes[strokeIndex];
+                    var style = styles[strokeIndex];
+                    var color = Color.Parse(style.Color);
+                    var brush = new SolidColorBrush(Color.FromArgb((byte)Math.Round(255 * style.Opacity), color.R, color.G, color.B));
+                    var pen = new Pen(brush, Math.Max(1, style.Width * Bounds.Width / 1280), lineCap: PenLineCap.Round);
+                    Point At(InkPoint p) => new(p.X * Bounds.Width / 1280, p.Y * Bounds.Height / 720);
+                    if (stroke.Length == 1) context.DrawEllipse(brush, null, At(stroke[0]), 1, 1);
+                    for (var i = 1; i < stroke.Length; i++) context.DrawLine(pen, At(stroke[i - 1]), At(stroke[i]));
+                }
+            }
+        }
+    }
+    private sealed class TickGrid : Control
+    {
+        public double TickWidth { get; set; }
+        public override void Render(DrawingContext context)
+        {
+            base.Render(context);
+            var fine = new Pen(Brush.Parse("#2D323F"), 1);
+            var major = new Pen(Brush.Parse("#454C5D"), 1);
+            for (var tick = 0; tick <= Math.Min(Bounds.Width / TickWidth, 10000); tick++)
+            {
+                var x = tick * TickWidth;
+                context.DrawLine(tick % 5 == 0 ? major : fine, new Point(x, 0), new Point(x, Bounds.Height));
+            }
+        }
+    }
+}

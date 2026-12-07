@@ -1,0 +1,26 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="Inklapse" Manufacturer="Inklapse" Version="$(var.AppVersion)"
+           UpgradeCode="D8059C57-6BB4-49B2-B855-144FC3892FAB" Scope="perMachine">
+    <MajorUpgrade DowngradeErrorMessage="A newer version of Inklapse is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+    <Files Directory="INSTALLFOLDER" Include="$(var.PublishDir)\**" />
+
+    <Component Id="AppIntegration" Directory="INSTALLFOLDER" Guid="A5786391-B0B3-4696-B980-907BDCB94F91">
+      <RegistryValue Root="HKLM" Key="Software\Inklapse" Name="Installed" Type="integer" Value="1" KeyPath="yes" />
+      <RegistryValue Root="HKLM" Key="Software\Classes\Inklapse.Project" Type="string" Value="Inklapse project" />
+      <RegistryValue Root="HKLM" Key="Software\Classes\Inklapse.Project\DefaultIcon" Type="string" Value="[INSTALLFOLDER]Inklapse.Desktop.exe,0" />
+      <RegistryValue Root="HKLM" Key="Software\Classes\Inklapse.Project\shell\open\command" Type="string" Value="&quot;[INSTALLFOLDER]Inklapse.Desktop.exe&quot; &quot;%1&quot;" />
+      <RegistryValue Root="HKLM" Key="Software\Classes\.inklapse\OpenWithProgids" Name="Inklapse.Project" Type="string" Value="" />
+      <RegistryValue Root="HKLM" Key="Software\Inklapse\Capabilities" Name="ApplicationName" Type="string" Value="Inklapse" />
+      <RegistryValue Root="HKLM" Key="Software\Inklapse\Capabilities" Name="ApplicationDescription" Type="string" Value="2D animation editor" />
+      <RegistryValue Root="HKLM" Key="Software\Inklapse\Capabilities\FileAssociations" Name=".inklapse" Type="string" Value="Inklapse.Project" />
+      <RegistryValue Root="HKLM" Key="Software\RegisteredApplications" Name="Inklapse" Type="string" Value="Software\Inklapse\Capabilities" />
+    </Component>
+
+    <Component Id="StartMenuShortcut" Directory="INSTALLFOLDER" Guid="7940CD2D-88CD-4B0B-9D70-46544288B5BD">
+      <RegistryValue Root="HKCU" Key="Software\Inklapse" Name="StartMenuShortcut" Type="integer" Value="1" KeyPath="yes" />
+      <Shortcut Id="InklapseStartMenu" Directory="ProgramMenuFolder" Name="Inklapse"
+                Target="[INSTALLFOLDER]Inklapse.Desktop.exe" WorkingDirectory="INSTALLFOLDER" />
+    </Component>
+  </Package>
+</Wix>
