@@ -38,16 +38,20 @@ public static class VideoExport
         {
             using var bitmap = new SKBitmap(width, height);
             using var surface = new SKCanvas(bitmap);
-            using var paint = new SKPaint { Color = SKColors.Black, StrokeWidth = 3, IsAntialias = true, StrokeCap = SKStrokeCap.Round };
+            using var paint = new SKPaint { IsAntialias = true, StrokeCap = SKStrokeCap.Round };
             for (var frameIndex = 0; frameIndex < project.Frames.Length; frameIndex++)
             {
                 var frame = project.Frames[frameIndex];
                 surface.Clear(SKColors.White);
                 surface.Save();
                 surface.Scale((float)width / project.Width);
-                foreach (var stroke in frame)
+                for (var strokeIndex = 0; strokeIndex < frame.Length; strokeIndex++)
                 {
-                    if (stroke.Length == 1) surface.DrawCircle((float)stroke[0].X, (float)stroke[0].Y, 1.5f, paint);
+                    var stroke = frame[strokeIndex];
+                    var style = project.StrokeStyles?[frameIndex][strokeIndex] ?? new InkStyle("#161923", 3);
+                    paint.Color = SKColor.Parse(style.Color);
+                    paint.StrokeWidth = (float)style.Width;
+                    if (stroke.Length == 1) surface.DrawCircle((float)stroke[0].X, (float)stroke[0].Y, (float)style.Width / 2, paint);
                     for (var i = 1; i < stroke.Length; i++)
                         surface.DrawLine((float)stroke[i-1].X, (float)stroke[i-1].Y, (float)stroke[i].X, (float)stroke[i].Y, paint);
                 }

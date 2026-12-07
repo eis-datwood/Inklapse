@@ -5,14 +5,17 @@ using Avalonia.Media;
 
 namespace Inklapse.Desktop;
 
+public enum DrawingTool { Pencil, Line, Rectangle, Ellipse }
+
 /// <summary>A fixed-size drawing surface fitted to the available viewport.</summary>
 public sealed class DrawingCanvas : Control
 {
     private const double DocumentWidth = 1280;
     private const double DocumentHeight = 720;
     private const double PencilWidth = 3;
-    private sealed record Snapshot(List<List<List<Point>>> Frames, List<int> Durations, int Selected);
+    private sealed record Snapshot(List<List<List<Point>>> Frames, List<List<InkStyle>> Styles, List<int> Durations, int Selected);
     private List<List<List<Point>>> frames = new() { new() };
+    private List<List<InkStyle>> styles = new() { new() };
     private List<int> durations = new() { 1 };
     private List<List<Point>> strokes { get => frames[SelectedFrame]; set => frames[SelectedFrame] = value; }
     public int SelectedFrame { get; private set; }
@@ -21,8 +24,11 @@ public sealed class DrawingCanvas : Control
     public int[] FrameDurations => durations.ToArray();
     public bool OnionSkin { get; set; } = true;
     public bool IsPlaying { get; set; }
-    private Snapshot Capture() => new(frames.Select(f => new List<List<Point>>(f)).ToList(), new List<int>(durations), SelectedFrame);
-    private EditHistory<Snapshot> history = new(new(new() { new() }, new() { 1 }, 0));
+    public InkStyle CurrentStyle { get; set; } = new("#161923", 3);
+    public DrawingTool Tool { get; set; } = DrawingTool.Pencil;
+    private Point shapeStart;
+    private Snapshot Capture() => new(frames.Select(f => new List<List<Point>>(f)).ToList(), styles.Select(s => new List<InkStyle>(s)).ToList(), new List<int>(durations), SelectedFrame);
+    private EditHistory<Snapshot> history = new(new(new() { new() }, new() { new() }, new() { 1 }, 0));
 
     private List<Point>? activeStroke;
     private IPointer? activePointer;
@@ -62,22 +68,25 @@ public sealed class DrawingCanvas : Control
             if (OnionSkin && !IsPlaying)
             {
                 if (SelectedFrame > 0)
-                    DrawStrokes(context, frames[SelectedFrame - 1], new SolidColorBrush(Color.FromArgb(70, 220, 50, 70)), page);
+                    DrawStrokes(context, frames[SelectedFrame - 1], styles[SelectedFrame - 1], page, new SolidColorBrush(Color.FromArgb(70, 220, 50, 70)));
                 if (SelectedFrame + 1 < frames.Count)
-                    DrawStrokes(context, frames[SelectedFrame + 1], new SolidColorBrush(Color.FromArgb(70, 40, 110, 230)), page);
+                    DrawStrokes(context, frames[SelectedFrame + 1], styles[SelectedFrame + 1], page, new SolidColorBrush(Color.FromArgb(70, 40, 110, 230)));
             }
-            DrawStrokes(context, strokes, Brushes.Black, page);
+            DrawStrokes(context, strokes, styles[SelectedFrame], page);
         }
     }
 
-    private void DrawStrokes(DrawingContext context, List<List<Point>> content, IBrush brush, Rect page)
+    private void DrawStrokes(DrawingContext context, List<List<Point>> content, List<InkStyle> strokeStyles, Rect page, IBrush? overrideBrush = null)
     {
-            var pen = new Pen(brush, PencilWidth * Scale, lineCap: PenLineCap.Round);
-            foreach (var stroke in content)
+            for (var strokeIndex = 0; strokeIndex < content.Count; strokeIndex++)
             {
+                var stroke = content[strokeIndex];
+                var style = strokeStyles[strokeIndex];
+                var brush = overrideBrush ?? new SolidColorBrush(Color.Parse(style.Color));
+                var pen = new Pen(brush, style.Width * Scale, lineCap: PenLineCap.Round);
                 Point View(Point p) => new(page.X + p.X * Scale, page.Y + p.Y * Scale);
                 if (stroke.Count == 1)
-                    context.DrawEllipse(brush, null, View(stroke[0]), PencilWidth * Scale / 2, PencilWidth * Scale / 2);
+                    context.DrawEllipse(brush, null, View(stroke[0]), style.Width * Scale / 2, style.Width * Scale / 2);
                 for (var i = 1; i < stroke.Count; i++)
                     context.DrawLine(pen, View(stroke[i - 1]), View(stroke[i]));
             }
@@ -91,8 +100,10 @@ public sealed class DrawingCanvas : Control
             return;
         Focus();
 
-        activeStroke = new List<Point> { DocumentPoint(position) };
+        shapeStart = DocumentPoint(position);
+        activeStroke = new List<Point> { shapeStart };
         strokes.Add(activeStroke);
+        styles[SelectedFrame].Add(CurrentStyle);
         activePointer = e.Pointer;
         e.Pointer.Capture(this);
         Changed();
@@ -105,8 +116,11 @@ public sealed class DrawingCanvas : Control
         if (activeStroke == null || e.Pointer != activePointer)
             return;
         var point = DocumentPoint(e.GetPosition(this));
-        if (activeStroke[^1] != point)
-            activeStroke.Add(point);
+        if (Tool == DrawingTool.Pencil)
+        {
+            if (activeStroke[^1] != point) activeStroke.Add(point);
+        }
+        else ReplaceShape(activeStroke, shapeStart, point);
         InvalidateVisual();
         e.Handled = true;
     }
@@ -117,8 +131,11 @@ public sealed class DrawingCanvas : Control
         if (e.Pointer != activePointer || e.InitialPressMouseButton != MouseButton.Left)
             return;
         var point = DocumentPoint(e.GetPosition(this));
-        if (activeStroke != null && activeStroke[^1] != point)
-            activeStroke.Add(point);
+        if (activeStroke != null)
+        {
+            if (Tool == DrawingTool.Pencil && activeStroke[^1] != point) activeStroke.Add(point);
+            else if (Tool != DrawingTool.Pencil) ReplaceShape(activeStroke, shapeStart, point);
+        }
         FinishStroke();
         Changed();
         e.Handled = true;
@@ -142,6 +159,28 @@ public sealed class DrawingCanvas : Control
         pointer?.Capture(null);
     }
 
+    private void ReplaceShape(List<Point> stroke, Point start, Point end)
+    {
+        stroke.Clear();
+        if (Tool == DrawingTool.Line) { stroke.Add(start); stroke.Add(end); return; }
+        if (Tool == DrawingTool.Rectangle)
+        {
+            stroke.Add(start);
+            stroke.Add(new Point(end.X, start.Y));
+            stroke.Add(end);
+            stroke.Add(new Point(start.X, end.Y));
+            stroke.Add(start);
+            return;
+        }
+        var center = new Point((start.X + end.X) / 2, (start.Y + end.Y) / 2);
+        for (var i = 0; i <= 64; i++)
+        {
+            var angle = i * Math.Tau / 64;
+            stroke.Add(new Point(center.X + (end.X - start.X) / 2 * Math.Cos(angle),
+                center.Y + (end.Y - start.Y) / 2 * Math.Sin(angle)));
+        }
+    }
+
     public void Undo()
     {
         FinishStroke();
@@ -161,6 +200,7 @@ public sealed class DrawingCanvas : Control
         FinishStroke();
         history.MoveTo(position);
         frames = history.Current.Frames.Select(f => new List<List<Point>>(f)).ToList();
+        styles = history.Current.Styles.Select(s => new List<InkStyle>(s)).ToList();
         durations = new List<int>(history.Current.Durations);
         SelectedFrame = history.Current.Selected;
         Changed();
@@ -172,6 +212,7 @@ public sealed class DrawingCanvas : Control
         if (!HasDrawing)
             return;
         strokes = new();
+        styles[SelectedFrame] = new();
         history.Record($"Clear · Frame {SelectedFrame + 1}", Capture());
         Changed();
     }
@@ -188,6 +229,7 @@ public sealed class DrawingCanvas : Control
         FinishStroke();
         var content = duplicate ? new List<List<Point>>(strokes) : new();
         frames.Insert(SelectedFrame + 1, content);
+        styles.Insert(SelectedFrame + 1, duplicate ? new List<InkStyle>(styles[SelectedFrame]) : new());
         durations.Insert(SelectedFrame + 1, duplicate ? SelectedFrameDuration : 1);
         SelectedFrame++;
         history.Record(duplicate ? "Duplicate frame" : "Add frame", Capture());
@@ -199,6 +241,7 @@ public sealed class DrawingCanvas : Control
         FinishStroke();
         if (FrameCount == 1) return;
         frames.RemoveAt(SelectedFrame);
+        styles.RemoveAt(SelectedFrame);
         durations.RemoveAt(SelectedFrame);
         SelectedFrame = Math.Min(SelectedFrame, FrameCount - 1);
         history.Record("Delete frame", Capture());
@@ -221,7 +264,8 @@ public sealed class DrawingCanvas : Control
     {
         FinishStroke();
         return new ProjectFile(1, 1280, 720, fps,
-            frames.Select(f => f.Select(s => s.Select(p => new InkPoint(p.X, p.Y)).ToArray()).ToArray()).ToArray(), FrameDurations);
+            frames.Select(f => f.Select(s => s.Select(p => new InkPoint(p.X, p.Y)).ToArray()).ToArray()).ToArray(), FrameDurations,
+            styles.Select(s => s.ToArray()).ToArray());
     }
 
     public void LoadProject(ProjectFile project)
@@ -230,6 +274,7 @@ public sealed class DrawingCanvas : Control
         var loaded = project.Frames.Select(f => f.Select(s => s.Select(p => new Point(p.X, p.Y)).ToList()).ToList()).ToList();
         FinishStroke();
         frames = loaded;
+        styles = project.StrokeStyles?.Select(s => s.ToList()).ToList() ?? loaded.Select(f => f.Select(_ => new InkStyle("#161923", 3)).ToList()).ToList();
         durations = project.FrameDurations?.ToList() ?? Enumerable.Repeat(1, loaded.Count).ToList();
         SelectedFrame = 0;
         history = new EditHistory<Snapshot>(Capture());

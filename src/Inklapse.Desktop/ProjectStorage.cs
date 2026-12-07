@@ -3,7 +3,8 @@
 namespace Inklapse.Desktop;
 
 public sealed record InkPoint(double X, double Y);
-public sealed record ProjectFile(int Version, int Width, int Height, double Fps, InkPoint[][][] Frames, int[]? FrameDurations = null);
+public sealed record InkStyle(string Color, double Width);
+public sealed record ProjectFile(int Version, int Width, int Height, double Fps, InkPoint[][][] Frames, int[]? FrameDurations = null, InkStyle[][]? StrokeStyles = null);
 
 public static class ProjectStorage
 {
@@ -19,6 +20,12 @@ public static class ProjectStorage
             (project.FrameDurations.Length != project.Frames.Length ||
              project.FrameDurations.Any(duration => duration is < 1 or > 1000)))
             throw new InvalidDataException("Invalid frame holds.");
+        if (project.StrokeStyles != null &&
+            (project.StrokeStyles.Length != project.Frames.Length ||
+             project.StrokeStyles.Where((styles, i) => styles == null || styles.Length != project.Frames[i].Length)
+                 .Any() || project.StrokeStyles.SelectMany(styles => styles).Any(style =>
+                     style == null || style.Width is < 0.5 or > 100 || !System.Text.RegularExpressions.Regex.IsMatch(style.Color, "^#[0-9A-Fa-f]{6}$"))))
+            throw new InvalidDataException("Invalid brush styles.");
         long points = 0;
         foreach (var frame in project.Frames)
         {

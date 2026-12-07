@@ -37,3 +37,5 @@ Frame timing: select a frame and set Hold (ticks). At 12 FPS, 24 ticks holds tha
 Release packaging: scripts/package.ps1 publishes a self-contained app and copies an FFmpeg executable, its exact corresponding source archive, and license into the release folder. Provide all three paths. Choose an FFmpeg build with libx264 and libvpx-vp9; review its GPL obligations before distributing. The ordinary development build contains no FFmpeg binary.
 
 Development export uses tools/ffmpeg beside the app when packaged, then an FFmpeg executable on PATH. If neither exists, the export dialog reports the missing encoder without crashing. FFmpeg 9.1 was used to verify a short MP4 export locally.
+
+Drawing tools: choose Pencil, Line, Rectangle, or Ellipse from the Tools panel. Set stroke width and choose a color preset, or enter a #RRGGBB value and click Apply color. New strokes keep their own color and width when saved or exported. The timeline displays held frames as wider blocks; Hold (ticks) remains the precise duration control.

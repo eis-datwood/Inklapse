@@ -66,6 +66,33 @@ public sealed class MainWindow : Window
             }
         });
         var canvas = new DrawingCanvas();
+        var toolChoice = new ComboBox { ItemsSource = Enum.GetNames<DrawingTool>(), SelectedIndex = 0 };
+        toolChoice.SelectionChanged += (_, _) => canvas.Tool = (DrawingTool)Math.Max(0, toolChoice.SelectedIndex);
+        var brushSize = new NumericUpDown { Minimum = 0.5m, Maximum = 100, Increment = 0.5m, Value = 3, FormatString = "0.#" };
+        var palette = new[] { "#161923", "#E6526B", "#F4A340", "#F6D85D", "#48B89C", "#538AED", "#A67AF5", "#FFFFFF" };
+        var colorChoice = new ComboBox { ItemsSource = palette, SelectedIndex = 0 };
+        var customColor = new TextBox { Text = palette[0], PlaceholderText = "#RRGGBB" };
+        var applyColor = new Button { Content = "Apply color" };
+        var selectedColor = palette[0];
+        void UpdateBrush() => canvas.CurrentStyle = new InkStyle(selectedColor, (double)(brushSize.Value ?? 3));
+        colorChoice.SelectionChanged += (_, _) =>
+        {
+            selectedColor = palette[Math.Max(0, colorChoice.SelectedIndex)];
+            customColor.Text = selectedColor;
+            UpdateBrush();
+        };
+        applyColor.Click += (_, _) =>
+        {
+            var candidate = customColor.Text ?? "";
+            if (!System.Text.RegularExpressions.Regex.IsMatch(candidate, "^#[0-9A-Fa-f]{6}$"))
+            {
+                customColor.Text = selectedColor;
+                return;
+            }
+            selectedColor = candidate;
+            UpdateBrush();
+        };
+        brushSize.ValueChanged += (_, _) => UpdateBrush();
         var undo = new Button { Content = "Undo", IsEnabled = false };
         var redo = new Button { Content = "Redo", IsEnabled = false };
         var clear = new Button { Content = "Clear", IsEnabled = false };
@@ -318,7 +345,18 @@ public sealed class MainWindow : Window
             updatingHistory = true;
             historyList.ItemsSource = canvas.HistoryLabels;
             historyList.SelectedIndex = canvas.HistoryPosition;
-            frameList.ItemsSource = canvas.FrameDurations.Select((duration, i) => $"{i + 1:000}  ·  {duration}t").ToArray();
+            frameList.ItemsSource = canvas.FrameDurations.Select((duration, i) => new Border
+            {
+                Width = Math.Clamp(duration * 24, 76, 420), Height = 54,
+                Background = Brush.Parse(i == canvas.SelectedFrame ? "#6258DC" : "#303544"),
+                CornerRadius = new CornerRadius(6),
+                Child = new TextBlock
+                {
+                    Text = $"{i + 1:000}  ·  {duration} ticks",
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center
+                }
+            }).ToArray();
             frameList.SelectedIndex = canvas.SelectedFrame;
             updatingHold = true;
             hold.Value = canvas.SelectedFrameDuration;
@@ -350,7 +388,18 @@ public sealed class MainWindow : Window
         var layout = new Grid { RowDefinitions = new RowDefinitions("Auto,*,Auto,Auto") };
         layout.Children.Add(toolbar);
         canvas.Margin = new Thickness(30);
-        var workspace = new Grid { ColumnDefinitions = new ColumnDefinitions("*,220") };
+        var workspace = new Grid { ColumnDefinitions = new ColumnDefinitions("180,*,220") };
+        var toolsPanel = new StackPanel { Margin = new Thickness(12, 0), Spacing = 12, Background = Brush.Parse("#1D2028") };
+        toolsPanel.Children.Add(new TextBlock { Text = "TOOLS", FontSize = 12, FontWeight = FontWeight.SemiBold, Margin = new Thickness(8) });
+        toolsPanel.Children.Add(new TextBlock { Text = "Draw tool" });
+        toolsPanel.Children.Add(toolChoice);
+        toolsPanel.Children.Add(new TextBlock { Text = "Stroke width" });
+        toolsPanel.Children.Add(brushSize);
+        toolsPanel.Children.Add(new TextBlock { Text = "Color" });
+        toolsPanel.Children.Add(colorChoice);
+        toolsPanel.Children.Add(customColor);
+        toolsPanel.Children.Add(applyColor);
+        workspace.Children.Add(toolsPanel);
         var stagePanel = new Grid { RowDefinitions = new RowDefinitions("Auto,*"), Background = Brush.Parse("#101216") };
         stagePanel.Children.Add(new TextBlock
         {
@@ -359,8 +408,9 @@ public sealed class MainWindow : Window
         });
         Grid.SetRow(canvas, 1);
         stagePanel.Children.Add(canvas);
+        Grid.SetColumn(stagePanel, 1);
         workspace.Children.Add(stagePanel);
-        Grid.SetColumn(historyPanel, 1);
+        Grid.SetColumn(historyPanel, 2);
         workspace.Children.Add(historyPanel);
         Grid.SetRow(workspace, 1);
         layout.Children.Add(workspace);
@@ -443,7 +493,7 @@ public sealed class MainWindow : Window
         var historyItem = Item("_History panel", () =>
         {
             historyPanel.IsVisible = !historyPanel.IsVisible;
-            workspace.ColumnDefinitions[1].Width = new GridLength(historyPanel.IsVisible ? 220 : 0);
+            workspace.ColumnDefinitions[2].Width = new GridLength(historyPanel.IsVisible ? 220 : 0);
         });
         var viewMenu = new MenuItem { Header = "_View", Items = { onionItem, historyItem } };
         var menu = new Menu
