@@ -1,4 +1,4 @@
-﻿# Inklapse
+# Inklapse
 
 A cross-platform 2D animation desktop app, starting with a minimal Avalonia workspace.
 
@@ -38,7 +38,7 @@ Release packaging: scripts/package.ps1 publishes a self-contained app and copies
 
 Development export uses tools/ffmpeg beside the app when packaged, then an FFmpeg executable on PATH. If neither exists, the export dialog reports the missing encoder without crashing. FFmpeg 9.1 was used to verify a short MP4 export locally.
 
-Drawing tools: choose Pencil, Line, Rectangle, or Ellipse from the Tools panel. Set stroke width and choose a color preset, or enter a #RRGGBB value and click Apply color. New strokes keep their own color and width when saved or exported. The timeline displays held frames as wider blocks; Hold (ticks) remains the precise duration control.
+Drawing tools: choose Pencil, Line, Rectangle, or Ellipse from the Tools panel. Set stroke width and choose a color preset, or click Choose color for a visual spectrum, hue slider, RGB/HSV controls, and hex entry. New strokes keep their own color and width when saved or exported. The timeline displays held frames as wider blocks; Hold (ticks) remains the precise duration control.
 
 The Tools panel now has vector icons and direct color swatches. Edit background draws persistent artwork that appears on every frame; turn it off to edit the selected frame. The background is saved in .inklapse files and included in video export. The timeline separates the background from foreground exposures; a frame's Hold (ticks) sets when the following foreground drawing starts.
 

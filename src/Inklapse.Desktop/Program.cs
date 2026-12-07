@@ -8,6 +8,7 @@ using Avalonia.Styling;
 using Avalonia.Themes.Fluent;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
+using Avalonia.Markup.Xaml.Styling;
 using Avalonia.Controls.Primitives;
 
 namespace Inklapse.Desktop;
@@ -26,6 +27,10 @@ public sealed class App : Application
     {
         RequestedThemeVariant = ThemeVariant.Dark;
         Styles.Add(new FluentTheme());
+        Styles.Add(new StyleInclude(new Uri("avares://Avalonia.Controls.ColorPicker/Themes/Fluent/Fluent.xaml"))
+        {
+            Source = new Uri("avares://Avalonia.Controls.ColorPicker/Themes/Fluent/Fluent.xaml")
+        });
     }
 
     public override void OnFrameworkInitializationCompleted()
@@ -92,10 +97,16 @@ public sealed class MainWindow : Window
         var opacity = new NumericUpDown { Minimum = 1, Maximum = 100, Increment = 5, Value = 100, FormatString = "0" };
         var palette = new[] { "#161923", "#E6526B", "#F4A340", "#F6D85D", "#48B89C", "#538AED", "#A67AF5", "#FFFFFF" };
         var colorSwatches = new UniformGrid { Columns = 4, Rows = 2, Margin = new Thickness(4) };
-        var customColor = new TextBox { Text = palette[0], PlaceholderText = "#RRGGBB" };
-        var applyColor = new Button { Content = "Apply color" };
+        var activeColor = new Border { Width = 38, Height = 38, CornerRadius = new CornerRadius(5), Background = Brush.Parse(palette[0]) };
+        var pickColor = new Button { Content = "Choose color…" };
         var selectedColor = palette[0];
         void UpdateBrush() => canvas.CurrentStyle = new InkStyle(selectedColor, (double)(brushSize.Value ?? 3), (double)(opacity.Value ?? 100) / 100);
+        void SetColor(string color)
+        {
+            selectedColor = color;
+            activeColor.Background = Brush.Parse(color);
+            UpdateBrush();
+        }
         foreach (var color in palette)
         {
             var swatch = new Button
@@ -105,19 +116,14 @@ public sealed class MainWindow : Window
                 BorderBrush = Brush.Parse("#A8AFBF")
             };
             ToolTip.SetTip(swatch, color);
-            swatch.Click += (_, _) => { selectedColor = color; customColor.Text = color; UpdateBrush(); };
+            swatch.Click += (_, _) => SetColor(color);
             colorSwatches.Children.Add(swatch);
         }
-        applyColor.Click += (_, _) =>
+        pickColor.Click += async (_, _) =>
         {
-            var candidate = customColor.Text ?? "";
-            if (!System.Text.RegularExpressions.Regex.IsMatch(candidate, "^#[0-9A-Fa-f]{6}$"))
-            {
-                customColor.Text = selectedColor;
-                return;
-            }
-            selectedColor = candidate;
-            UpdateBrush();
+            var chosen = await ColorPickerDialog.Show(this, Color.Parse(selectedColor));
+            if (chosen is { } color)
+                SetColor($"#{color.R:X2}{color.G:X2}{color.B:X2}");
         };
         brushSize.ValueChanged += (_, _) => UpdateBrush();
         opacity.ValueChanged += (_, _) => UpdateBrush();
@@ -466,10 +472,14 @@ public sealed class MainWindow : Window
         brushPanel.Children.Add(opacity);
         brushPanel.Children.Add(new TextBlock { Text = "COLOR", Margin = new Thickness(10, 6, 10, 0), FontSize = 10, Foreground = Brush.Parse("#9FA8BC") });
         brushPanel.Children.Add(colorSwatches);
-        customColor.Margin = new Thickness(10, 0);
-        applyColor.Margin = new Thickness(10, 0);
-        brushPanel.Children.Add(customColor);
-        brushPanel.Children.Add(applyColor);
+        var colorActions = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 8,
+            Margin = new Thickness(10, 0),
+            Children = { activeColor, pickColor }
+        };
+        brushPanel.Children.Add(colorActions);
         Grid.SetColumn(brushPanel, 1);
         var brushScroll = new ScrollViewer
         {
