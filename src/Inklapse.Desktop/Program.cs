@@ -425,6 +425,18 @@ public sealed class MainWindow : Window
             canvas.SelectFrame(index);
             canvas.SetSelectedFrameDuration(duration);
         };
+        timelineView.ShiftBoundary = (index, ticks) =>
+        {
+            StopPlayback();
+            backgroundMode.IsChecked = false;
+            canvas.ShiftFrameBoundary(index, ticks);
+        };
+        timelineView.ReorderFrame = (from, to) =>
+        {
+            StopPlayback();
+            backgroundMode.IsChecked = false;
+            canvas.MoveFrame(from, to);
+        };
         workspace.Children.Add(toolsPanel);
         var brushPanel = new StackPanel { Margin = new Thickness(2, 0, 8, 0), Spacing = 9, Background = Brush.Parse("#1D2028") };
         brushPanel.Children.Add(new TextBlock { Text = "BRUSHES  /  SETTINGS", FontSize = 11, FontWeight = FontWeight.SemiBold, Margin = new Thickness(10, 10, 10, 4), Foreground = Brush.Parse("#9FA8BC") });

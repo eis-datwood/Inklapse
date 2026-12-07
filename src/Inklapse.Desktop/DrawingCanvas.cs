@@ -268,6 +268,38 @@ public sealed class DrawingCanvas : Control
         Changed();
     }
 
+    public void ShiftFrameBoundary(int rightFrame, int ticks)
+    {
+        if (rightFrame <= 0 || rightFrame >= FrameCount || ticks == 0) return;
+        var previous = durations[rightFrame - 1] + ticks;
+        var current = durations[rightFrame] - ticks;
+        if (previous is < 1 or > 1000 || current is < 1 or > 1000) return;
+        FinishStroke();
+        durations[rightFrame - 1] = previous;
+        durations[rightFrame] = current;
+        SelectedFrame = rightFrame;
+        history.Record($"Move boundary before frame {rightFrame + 1}", Capture());
+        Changed();
+    }
+
+    public void MoveFrame(int from, int to)
+    {
+        if (from < 0 || from >= FrameCount || to < 0 || to >= FrameCount || from == to) return;
+        FinishStroke();
+        var frame = frames[from];
+        var frameStyles = styles[from];
+        var duration = durations[from];
+        frames.RemoveAt(from);
+        styles.RemoveAt(from);
+        durations.RemoveAt(from);
+        frames.Insert(to, frame);
+        styles.Insert(to, frameStyles);
+        durations.Insert(to, duration);
+        SelectedFrame = to;
+        history.Record($"Move frame {from + 1} to {to + 1}", Capture());
+        Changed();
+    }
+
     public ProjectFile ExportProject(double fps)
     {
         FinishStroke();
