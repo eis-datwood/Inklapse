@@ -3,6 +3,7 @@
 /// <summary>Linear edit history. Recorded states must not be mutated.</summary>
 public sealed class EditHistory<T>
 {
+    private const int MaximumEntries = 201;
     private readonly List<(string Label, T State)> entries;
     public EditHistory(T initialState) => entries = new() { ("New drawing", initialState) };
     public int Position { get; private set; }
@@ -17,6 +18,11 @@ public sealed class EditHistory<T>
         entries.RemoveRange(Position + 1, entries.Count - Position - 1);
         entries.Add((label, state));
         Position = entries.Count - 1;
+        if (entries.Count > MaximumEntries)
+        {
+            entries.RemoveAt(0);
+            Position--;
+        }
     }
 
     public void MoveTo(int position)

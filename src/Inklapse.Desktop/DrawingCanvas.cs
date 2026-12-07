@@ -69,6 +69,7 @@ public sealed class DrawingCanvas : Control
     private Point panStart;
     private Vector panStartOffset;
     private readonly Dictionary<Guid, Avalonia.Media.Imaging.Bitmap> imageCache = new();
+    private readonly Dictionary<List<Point>, (int Count, StreamGeometry Geometry)> strokeGeometryCache = new(ReferenceEqualityComparer.Instance);
     public event Action<Point>? ImagePlacementRequested;
     public event Action? ZoomChanged;
     public double ZoomFactor => zoomFactor;
@@ -254,8 +255,23 @@ public sealed class DrawingCanvas : Control
                 Point View(Point p) => new(page.X + p.X * Scale, page.Y + p.Y * Scale);
                 if (stroke.Count == 1)
                     context.DrawEllipse(brush, null, View(stroke[0]), style.Width * Scale / 2, style.Width * Scale / 2);
-                for (var i = 1; i < stroke.Count; i++)
-                    context.DrawLine(pen, View(stroke[i - 1]), View(stroke[i]));
+                if (stroke.Count > 1)
+                {
+                    if (ReferenceEquals(stroke, activeStroke) || !strokeGeometryCache.TryGetValue(stroke, out var cached) || cached.Count != stroke.Count)
+                    {
+                        var geometry = new StreamGeometry();
+                        using (var path = geometry.Open())
+                        {
+                            path.BeginFigure(stroke[0], false);
+                            for (var i = 1; i < stroke.Count; i++) path.LineTo(stroke[i]);
+                            path.EndFigure(false);
+                        }
+                        cached = (stroke.Count, geometry);
+                        strokeGeometryCache[stroke] = cached;
+                    }
+                    using (context.PushTransform(Matrix.CreateScale(Scale, Scale) * Matrix.CreateTranslation(page.X, page.Y)))
+                        context.DrawGeometry(null, new Pen(brush, style.Width, lineCap: PenLineCap.Round), cached.Geometry);
+                }
             }
     }
 
@@ -489,6 +505,7 @@ public sealed class DrawingCanvas : Control
     {
         FinishStroke();
         history.MoveTo(position);
+        strokeGeometryCache.Clear();
         frames = history.Current.Frames.Select(f => new List<List<Point>>(f)).ToList();
         styles = history.Current.Styles.Select(s => new List<InkStyle>(s)).ToList();
         objects = history.Current.Objects.Select(items => new List<CanvasObject>(items)).ToList();
@@ -510,6 +527,7 @@ public sealed class DrawingCanvas : Control
             return;
         strokes = new();
         currentStyles = new();
+        strokeGeometryCache.Clear();
         if (!EditBackground) { objects[SelectedFrame] = new(); SelectedObjectId = null; }
         history.Record($"Clear · Frame {SelectedFrame + 1}", Capture());
         Changed();
@@ -590,6 +608,7 @@ public sealed class DrawingCanvas : Control
             FinishStroke();
             content.RemoveAt(i);
             currentStyles.RemoveAt(i);
+            strokeGeometryCache.Remove(stroke);
             history.Record("Erase stroke", Capture());
             Changed();
             return;
@@ -801,6 +820,7 @@ public sealed class DrawingCanvas : Control
         ResetZoom();
         foreach (var image in imageCache.Values) image.Dispose();
         imageCache.Clear();
+        strokeGeometryCache.Clear();
         PlaybackFrameIndex = 0;
         history = new EditHistory<Snapshot>(Capture());
         Changed();
