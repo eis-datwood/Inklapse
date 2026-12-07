@@ -19,6 +19,8 @@ jobs:
           unzip -q recipe.zip -d recipe
           mv recipe/*/* recipe/
       - name: Fetch source for every pinned dependency
+        env:
+          GITHUB_REPOSITORY: FFmpeg-Builds/FFmpeg-Builds
         run: |
           set -euo pipefail
           cd recipe
