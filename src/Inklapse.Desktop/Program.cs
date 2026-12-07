@@ -138,6 +138,13 @@ public sealed class MainWindow : Window
             if (chosen is { } color)
                 SetColor($"#{color.R:X2}{color.G:X2}{color.B:X2}");
         };
+        var colorActions = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 8,
+            Margin = new Thickness(10, 0),
+            Children = { activeColor, pickColor }
+        };
         brushSize.ValueChanged += (_, _) => UpdateBrush();
         opacity.ValueChanged += (_, _) => UpdateBrush();
         var undo = new Button { Content = "Undo", IsEnabled = false };
@@ -528,7 +535,7 @@ public sealed class MainWindow : Window
                 new Image { Source = new Avalonia.Media.Imaging.Bitmap(AssetLoader.Open(appIconUri)), Width = 30, Height = 30 },
                 new TextBlock { Text = "inklapse", FontSize = 24, FontWeight = FontWeight.Bold, Foreground = Brush.Parse("#B7AFFA"), VerticalAlignment = VerticalAlignment.Center },
                 documentName, open, save, saveAs,
-                undo, redo, clear
+                undo, redo, clear, colorActions
             }
         };
         var layout = new Grid { RowDefinitions = new RowDefinitions("Auto,*,6,360,Auto") };
@@ -620,6 +627,8 @@ public sealed class MainWindow : Window
         };
         workspace.Children.Add(new ScrollViewer { Content = toolsPanel, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
         var brushPanel = new StackPanel { Margin = new Thickness(2, 0, 8, 0), Spacing = 9, Background = Brush.Parse("#1D2028") };
+        brushPanel.Children.Add(new TextBlock { Text = "DRAWING COLOR  /  BRUSH & SHAPES", FontSize = 11, FontWeight = FontWeight.SemiBold, Margin = new Thickness(10, 10, 10, 0), Foreground = Brush.Parse("#B7AFFA"), TextWrapping = TextWrapping.Wrap });
+        brushPanel.Children.Add(colorSwatches);
         brushPanel.Children.Add(new TextBlock { Text = "OBJECT  /  ASSETS", FontSize = 11, FontWeight = FontWeight.SemiBold, Margin = new Thickness(10, 10, 10, 4), Foreground = Brush.Parse("#9FA8BC") });
         brushPanel.Children.Add(backgroundMode);
         brushPanel.Children.Add(importImage);
@@ -668,16 +677,6 @@ public sealed class MainWindow : Window
         brushFlyoutPanel.Children.Add(new TextBlock { Text = "OPACITY  (%)", Margin = new Thickness(10, 4, 10, 0), FontSize = 10, Foreground = Brush.Parse("#9FA8BC") });
         opacity.Margin = new Thickness(10, 0);
         brushFlyoutPanel.Children.Add(opacity);
-        brushFlyoutPanel.Children.Add(new TextBlock { Text = "COLOR", Margin = new Thickness(10, 6, 10, 0), FontSize = 10, Foreground = Brush.Parse("#9FA8BC") });
-        brushFlyoutPanel.Children.Add(colorSwatches);
-        var colorActions = new StackPanel
-        {
-            Orientation = Orientation.Horizontal,
-            Spacing = 8,
-            Margin = new Thickness(10, 0),
-            Children = { activeColor, pickColor }
-        };
-        brushFlyoutPanel.Children.Add(colorActions);
         var brushFlyout = new Flyout { Content = brushFlyoutPanel, Placement = PlacementMode.Right };
         FlyoutBase.SetAttachedFlyout(brushButton, brushFlyout);
         brushButton.Click += (_, _) => FlyoutBase.ShowAttachedFlyout(brushButton);
