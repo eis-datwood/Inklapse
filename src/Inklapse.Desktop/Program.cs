@@ -46,6 +46,7 @@ public sealed class MainWindow : Window
 {
     public MainWindow()
     {
+        const int defaultFps = 3;
         Title = "Inklapse";
         Width = 1320;
         Height = 860;
@@ -139,22 +140,24 @@ public sealed class MainWindow : Window
         var updatingHistory = false;
         var timelineView = new TimelineView();
         var addFrame = new Button { Content = "+ Frame" };
+        var focusPreviousFrame = new Button { Content = "←", Width = 25, Height = 38, Padding = new Thickness(0), FontSize = 18 };
+        var focusNextFrame = new Button { Content = "→", Width = 25, Height = 38, Padding = new Thickness(0), FontSize = 18 };
         var duplicateFrame = new Button { Content = "Duplicate" };
         var deleteFrame = new Button { Content = "Delete frame" };
         var deleteClip = new Button { Content = "Delete block", IsEnabled = false };
         var play = new Button { Content = "Play", Background = Brush.Parse("#6258DC"), MinWidth = 72 };
-        var fps = new NumericUpDown { Minimum = 1, Maximum = 60, Value = 12, Increment = 1, Width = 120, FormatString = "0.##" };
+        var fps = new NumericUpDown { Minimum = 1, Maximum = 60, Value = defaultFps, Increment = 1, Width = 120, FormatString = "0.##" };
         var hold = new NumericUpDown { Minimum = 1, Maximum = 1000, Value = 1, Increment = 1, Width = 92, FormatString = "0" };
         var updatingHold = false;
         var clock = new System.Diagnostics.Stopwatch();
         var timer = new Avalonia.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(16) };
         string? currentPath = null;
         object savedState = canvas.DocumentState;
-        double savedFps = 12;
+        double savedFps = defaultFps;
         bool fileBusy = false, closeApproved = false;
         Action commitObjectInputs = () => { };
         bool IsDirty() => canvas.HasActiveStroke || !ReferenceEquals(savedState, canvas.DocumentState) ||
-            (double)(fps.Value ?? 12) != savedFps;
+            (double)(fps.Value ?? defaultFps) != savedFps;
         var documentName = new TextBlock { MaxWidth = 200, TextTrimming = TextTrimming.CharacterEllipsis, FontSize = 13, Foreground = Brush.Parse("#A8AFBF"), VerticalAlignment = VerticalAlignment.Center };
         var open = new Button { Content = "Open" };
         var save = new Button { Content = "Save", Background = Brush.Parse("#6258DC") };
@@ -179,10 +182,10 @@ public sealed class MainWindow : Window
                     using (file) path = file.TryGetLocalPath();
                     if (path == null) throw new InvalidOperationException("Please choose a local file.");
                 }
-                await ProjectStorage.SaveAsync(path, canvas.ExportProject((double)(fps.Value ?? 12)));
+                await ProjectStorage.SaveAsync(path, canvas.ExportProject((double)(fps.Value ?? defaultFps)));
                 currentPath = path;
                 savedState = canvas.DocumentState;
-                savedFps = (double)(fps.Value ?? 12);
+                savedFps = (double)(fps.Value ?? defaultFps);
                 UpdateStatus();
                 return true;
             }
@@ -218,11 +221,11 @@ public sealed class MainWindow : Window
         async Task NewProject()
         {
             if (!await ConfirmDiscard()) return;
-            canvas.LoadProject(new ProjectFile(1, 1280, 720, 12, new[] { Array.Empty<InkPoint[]>() }));
-            fps.Value = 12;
+            canvas.LoadProject(new ProjectFile(1, 1280, 720, defaultFps, new[] { Array.Empty<InkPoint[]>() }));
+            fps.Value = defaultFps;
             currentPath = null;
             savedState = canvas.DocumentState;
-            savedFps = 12;
+            savedFps = defaultFps;
             UpdateStatus();
         }
         async Task OpenProject()
@@ -361,7 +364,7 @@ public sealed class MainWindow : Window
         timer.Tick += (_, _) =>
         {
             var clips = canvas.Exposures;
-            var tick = PlaybackTiming.TickAt(clock.Elapsed.TotalSeconds, (double)(fps.Value ?? 12), playbackStart, clips);
+            var tick = PlaybackTiming.TickAt(clock.Elapsed.TotalSeconds, (double)(fps.Value ?? defaultFps), playbackStart, clips);
             if (tick != canvas.PlaybackTick)
             {
                 canvas.PlaybackTick = tick;
@@ -373,6 +376,8 @@ public sealed class MainWindow : Window
         Closed += (_, _) => timer.Stop();
         play.Click += (_, _) => TogglePlayback();
         addFrame.Click += (_, _) => { StopPlayback(); canvas.AddFrame(false); };
+        focusPreviousFrame.Click += (_, _) => { StopPlayback(); canvas.SelectFrame(canvas.SelectedFrame - 1); canvas.Focus(); };
+        focusNextFrame.Click += (_, _) => { StopPlayback(); canvas.SelectFrame(canvas.SelectedFrame + 1); canvas.Focus(); };
         duplicateFrame.Click += (_, _) => { StopPlayback(); canvas.AddFrame(true); };
         deleteFrame.Click += (_, _) => { StopPlayback(); canvas.DeleteFrame(); };
         deleteClip.Click += (_, _) => { StopPlayback(); canvas.DeleteSelectedExposure(); };
@@ -405,6 +410,7 @@ public sealed class MainWindow : Window
         var primary = OperatingSystem.IsMacOS() ? KeyModifiers.Meta : KeyModifiers.Control;
         var shortcutName = OperatingSystem.IsMacOS() ? "Cmd" : "Ctrl";
         Action toggleFocus = () => { };
+        Action exitFocus = () => { };
         ToolTip.SetTip(undo, $"{shortcutName}+Z");
         ToolTip.SetTip(redo, $"{shortcutName}+Shift+Z / {shortcutName}+Y");
         AddHandler(KeyDownEvent, async (_, e) =>
@@ -414,6 +420,11 @@ public sealed class MainWindow : Window
             {
                 toggleFocus();
                 e.Handled = true;
+                return;
+            }
+            if (e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None)
+            {
+                exitFocus();
                 return;
             }
             if (e.Key == Key.Delete && e.KeyModifiers == KeyModifiers.None && timelineView.IsKeyboardFocusWithin && canvas.CanDeleteSelectedExposure)
@@ -472,7 +483,7 @@ public sealed class MainWindow : Window
             updatingHistory = true;
             historyList.ItemsSource = canvas.HistoryLabels;
             historyList.SelectedIndex = canvas.HistoryPosition;
-            timelineView.Update(canvas, (double)(fps.Value ?? 12));
+            timelineView.Update(canvas, (double)(fps.Value ?? defaultFps));
             updatingHold = true;
             hold.Value = canvas.SelectedFrameDuration;
             updatingHold = false;
@@ -480,6 +491,8 @@ public sealed class MainWindow : Window
             deleteFrame.IsEnabled = canvas.FrameCount > 1 && !canvas.IsPlaying;
             deleteClip.IsEnabled = canvas.CanDeleteSelectedExposure && !canvas.IsPlaying;
             addFrame.IsEnabled = duplicateFrame.IsEnabled = historyList.IsEnabled = !canvas.IsPlaying;
+            focusPreviousFrame.IsEnabled = canvas.SelectedFrame > 0 && !canvas.IsPlaying;
+            focusNextFrame.IsEnabled = canvas.SelectedFrame + 1 < canvas.FrameCount && !canvas.IsPlaying;
             undo.IsEnabled = canvas.CanUndo && !canvas.IsPlaying;
             redo.IsEnabled = canvas.CanRedo && !canvas.IsPlaying;
             clear.IsEnabled = canvas.HasDrawing && !canvas.IsPlaying;
@@ -513,7 +526,6 @@ public sealed class MainWindow : Window
         workspace.ColumnDefinitions[6].MinWidth = 130;
         var toolsPanel = new StackPanel { Margin = new Thickness(4, 0), Spacing = 8, Background = Brush.Parse("#24272F") };
         toolsPanel.Children.Add(new TextBlock { Text = "TOOLS", FontSize = 10, FontWeight = FontWeight.SemiBold, Margin = new Thickness(8), Foreground = Brush.Parse("#9FA8BC") });
-        toolsPanel.Children.Add(toolGrid);
         var brushButton = new Button { Content = new ToolGlyph { Tool = DrawingTool.Pencil, Width = 26, Height = 26 }, Height = 42, Margin = new Thickness(2), Padding = new Thickness(3), Background = Brush.Parse("#373257") };
         ToolTip.SetTip(brushButton, "Brush presets, size, opacity, and color");
         toolsPanel.Children.Add(brushButton);
@@ -522,9 +534,14 @@ public sealed class MainWindow : Window
         focusAddFrame.Bind(IsEnabledProperty, addFrame.GetObservable(IsEnabledProperty));
         focusAddFrame.Click += (_, _) => { StopPlayback(); canvas.AddFrame(false); canvas.Focus(); };
         toolsPanel.Children.Add(focusAddFrame);
+        ToolTip.SetTip(focusPreviousFrame, "Previous frame");
+        ToolTip.SetTip(focusNextFrame, "Next frame");
+        var focusNavigation = new StackPanel { Orientation = Orientation.Horizontal, IsVisible = false, Children = { focusPreviousFrame, focusNextFrame } };
+        toolsPanel.Children.Add(focusNavigation);
         var focusButton = new Button { Content = "⛶", Height = 42, Margin = new Thickness(2), Padding = new Thickness(3), FontSize = 22 };
         ToolTip.SetTip(focusButton, "Toggle focused full-screen editing (F11)");
-        toolsPanel.Children.Add(focusButton);
+        toolsPanel.Children.Insert(1, focusButton);
+        toolsPanel.Children.Add(toolGrid);
         var importImage = new Button { Content = "Import image", FontSize = 10, Padding = new Thickness(4), Margin = new Thickness(2, 8, 2, 0) };
         ToolTip.SetTip(importImage, "Import an editable image object");
         importImage.Click += async (_, _) => await ImportImageAt(canvas.LastDocumentPoint);
@@ -803,7 +820,7 @@ public sealed class MainWindow : Window
                 Item("_Save", async () => await FileAction(async () => { await SaveProject(false); }), new KeyGesture(Key.S, primary)),
                 Item("Save _as…", async () => await FileAction(async () => { await SaveProject(true); }), new KeyGesture(Key.S, primary | KeyModifiers.Shift)),
                 new Separator(),
-                Item("_Export video…", async () => await FileAction(async () => await ExportDialog.Show(this, canvas.ExportProject((double)(fps.Value ?? 12)), currentPath))),
+                Item("_Export video…", async () => await FileAction(async () => await ExportDialog.Show(this, canvas.ExportProject((double)(fps.Value ?? defaultFps)), currentPath))),
                 Item("E_xit", Close)
             }
         };
@@ -895,6 +912,7 @@ public sealed class MainWindow : Window
                 canvas.Margin = new Thickness(10);
                 WindowState = WindowState.FullScreen;
                 focusButton.Content = "▣";
+                focusNavigation.IsVisible = true;
             }
             else
             {
@@ -909,9 +927,11 @@ public sealed class MainWindow : Window
                 stagePanel.Children[0].IsVisible = true;
                 canvas.Margin = savedCanvasMargin;
                 focusButton.Content = "⛶";
+                focusNavigation.IsVisible = false;
             }
             canvas.Focus();
         };
+        exitFocus = () => { if (focused) toggleFocus(); };
         focusButton.Click += (_, _) => toggleFocus();
         UpdateStatus();
     }
