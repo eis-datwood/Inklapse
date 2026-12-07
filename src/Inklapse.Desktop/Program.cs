@@ -542,10 +542,10 @@ public sealed class MainWindow : Window
         ToolTip.SetTip(focusButton, "Toggle focused full-screen editing (F11)");
         toolsPanel.Children.Insert(1, focusButton);
         toolsPanel.Children.Add(toolGrid);
-        var importImage = new Button { Content = "Import image", FontSize = 10, Padding = new Thickness(4), Margin = new Thickness(2, 8, 2, 0) };
+        var importImage = new Button { Content = "Import image…", FontSize = 13, Height = 44, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Center, Padding = new Thickness(10, 7), Margin = new Thickness(10, 8, 10, 0) };
         ToolTip.SetTip(importImage, "Import an editable image object");
         importImage.Click += async (_, _) => await ImportImageAt(canvas.LastDocumentPoint);
-        var pasteImage = new Button { Content = "Paste image", FontSize = 10, Padding = new Thickness(4), Margin = new Thickness(2) };
+        var pasteImage = new Button { Content = "Paste image", FontSize = 13, Height = 44, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Center, Padding = new Thickness(10, 7), Margin = new Thickness(10, 0) };
         ToolTip.SetTip(pasteImage, "Paste an editable image from the clipboard");
         pasteImage.Click += async (_, _) => await PasteImage();
         var backgroundMode = new CheckBox { Content = "Edit background", Margin = new Thickness(6) };
@@ -764,13 +764,29 @@ public sealed class MainWindow : Window
         Grid.SetColumn(focusNavPanel, 2);
         workspace.Children.Add(focusNavPanel);
         var stagePanel = new Grid { RowDefinitions = new RowDefinitions("Auto,*"), Background = Brush.Parse("#101216") };
-        stagePanel.Children.Add(new TextBlock
+        var stageHeader = new TextBlock
         {
-            Text = "STAGE   /   Pencil · 3 px · Black", Margin = new Thickness(20, 14),
+            Text = "STAGE   /   Fit · Ctrl+wheel zoom · Middle-drag pan", Margin = new Thickness(20, 14),
             FontSize = 11, Foreground = Brush.Parse("#9098AB")
-        });
+        };
+        stagePanel.Children.Add(stageHeader);
+        var zoomText = new TextBlock { FontSize = 12, FontWeight = FontWeight.SemiBold, Foreground = Brushes.White };
+        var zoomBadge = new Border
+        {
+            IsVisible = false, IsHitTestVisible = false, Background = Brush.Parse("#B92B2F3A"), CornerRadius = new CornerRadius(5),
+            Padding = new Thickness(9, 5), Margin = new Thickness(16), HorizontalAlignment = HorizontalAlignment.Right,
+            VerticalAlignment = VerticalAlignment.Top, Child = zoomText
+        };
+        canvas.ZoomChanged += () =>
+        {
+            stageHeader.Text = $"STAGE   /   {canvas.ZoomFactor * 100:0}% of fit · Ctrl+wheel zoom · Middle-drag pan";
+            zoomText.Text = $"{canvas.ZoomFactor * 100:0}% of fit";
+            zoomBadge.IsVisible = canvas.ZoomFactor > 1;
+        };
         Grid.SetRow(canvas, 1);
         stagePanel.Children.Add(canvas);
+        Grid.SetRow(zoomBadge, 1);
+        stagePanel.Children.Add(zoomBadge);
         Grid.SetColumn(stagePanel, 4);
         workspace.Children.Add(stagePanel);
         Grid.SetColumn(historyPanel, 6);
@@ -888,7 +904,7 @@ public sealed class MainWindow : Window
             workspace.ColumnDefinitions[5].Width = new GridLength(historyPanel.IsVisible ? 6 : 0);
         });
         var focusMenuItem = Item("_Focused editing", () => toggleFocus(), new KeyGesture(Key.F11));
-        var viewMenu = new MenuItem { Header = "_View", Items = { onionItem, historyItem, focusMenuItem } };
+        var viewMenu = new MenuItem { Header = "_View", Items = { onionItem, historyItem, Item("_Fit canvas", canvas.ResetZoom), focusMenuItem } };
         var appVersion = typeof(App).Assembly.GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)
             .OfType<System.Reflection.AssemblyInformationalVersionAttribute>().FirstOrDefault()?.InformationalVersion.Split('+')[0] ?? "development";
         var helpMenu = new MenuItem { Header = "_Help", Items = { Item("_About Inklapse", async () => await EditorDialog.Show(this, "About Inklapse", $"Version {appVersion}", "OK")) } };

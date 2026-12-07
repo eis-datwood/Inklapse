@@ -63,8 +63,15 @@ public sealed class DrawingCanvas : Control
     private Point objectDragStart;
     private bool resizeObject;
     private bool rotateObject;
+    private double zoomFactor = 1;
+    private Vector panOffset;
+    private IPointer? panPointer;
+    private Point panStart;
+    private Vector panStartOffset;
     private readonly Dictionary<Guid, Avalonia.Media.Imaging.Bitmap> imageCache = new();
     public event Action<Point>? ImagePlacementRequested;
+    public event Action? ZoomChanged;
+    public double ZoomFactor => zoomFactor;
 
     public event Action? DrawingChanged;
     public bool CanUndo => activeStroke != null || history.CanUndo;
@@ -80,11 +87,54 @@ public sealed class DrawingCanvas : Control
         Focusable = true;
     }
 
-    private double Scale => Math.Max(0.0001, Math.Min(Bounds.Width / DocumentWidth, Bounds.Height / DocumentHeight));
+    private double Scale => Math.Max(0.0001, Math.Min(Bounds.Width / DocumentWidth, Bounds.Height / DocumentHeight)) * zoomFactor;
     private Rect Page => new(
-        (Bounds.Width - DocumentWidth * Scale) / 2,
-        (Bounds.Height - DocumentHeight * Scale) / 2,
+        (Bounds.Width - DocumentWidth * Scale) / 2 + Math.Clamp(panOffset.X, -Math.Max(0, (DocumentWidth * Scale - Bounds.Width) / 2), Math.Max(0, (DocumentWidth * Scale - Bounds.Width) / 2)),
+        (Bounds.Height - DocumentHeight * Scale) / 2 + Math.Clamp(panOffset.Y, -Math.Max(0, (DocumentHeight * Scale - Bounds.Height) / 2), Math.Max(0, (DocumentHeight * Scale - Bounds.Height) / 2)),
         DocumentWidth * Scale, DocumentHeight * Scale);
+
+    private void ClampPan()
+    {
+        var maxX = Math.Max(0, (DocumentWidth * Scale - Bounds.Width) / 2);
+        var maxY = Math.Max(0, (DocumentHeight * Scale - Bounds.Height) / 2);
+        panOffset = new Vector(Math.Clamp(panOffset.X, -maxX, maxX), Math.Clamp(panOffset.Y, -maxY, maxY));
+    }
+
+    public void ZoomAt(Point pointer, double wheelSteps)
+    {
+        if (!double.IsFinite(wheelSteps) || wheelSteps == 0 || Bounds.Width <= 0 || Bounds.Height <= 0) return;
+        var before = DocumentPoint(pointer);
+        var next = Math.Clamp(zoomFactor * Math.Pow(1.2, wheelSteps), 1, 12);
+        if (Math.Abs(next - zoomFactor) < 0.0001) return;
+        zoomFactor = next;
+        if (zoomFactor == 1) panOffset = default;
+        else
+        {
+            panOffset = new Vector(
+                pointer.X - (Bounds.Width - DocumentWidth * Scale) / 2 - before.X * Scale,
+                pointer.Y - (Bounds.Height - DocumentHeight * Scale) / 2 - before.Y * Scale);
+            ClampPan();
+        }
+        InvalidateVisual();
+        ZoomChanged?.Invoke();
+    }
+
+    public void ResetZoom()
+    {
+        if (zoomFactor == 1 && panOffset == default) return;
+        zoomFactor = 1;
+        panOffset = default;
+        InvalidateVisual();
+        ZoomChanged?.Invoke();
+    }
+
+    protected override void OnPointerWheelChanged(PointerWheelEventArgs e)
+    {
+        base.OnPointerWheelChanged(e);
+        if (!e.KeyModifiers.HasFlag(KeyModifiers.Control)) return;
+        ZoomAt(e.GetPosition(this), e.Delta.Y);
+        e.Handled = true;
+    }
 
     private Point DocumentPoint(Point position) => new(
         Math.Clamp((position.X - Page.X) / Scale, 0, DocumentWidth),
@@ -213,6 +263,15 @@ public sealed class DrawingCanvas : Control
     {
         base.OnPointerPressed(e);
         var position = e.GetPosition(this);
+        if (zoomFactor > 1 && e.GetCurrentPoint(this).Properties.IsMiddleButtonPressed && panPointer == null)
+        {
+            panPointer = e.Pointer;
+            panStart = position;
+            panStartOffset = panOffset;
+            e.Pointer.Capture(this);
+            e.Handled = true;
+            return;
+        }
         if (IsPlaying || activePointer != null || !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed || !Page.Contains(position))
             return;
         Focus();
@@ -268,6 +327,14 @@ public sealed class DrawingCanvas : Control
     protected override void OnPointerMoved(PointerEventArgs e)
     {
         base.OnPointerMoved(e);
+        if (e.Pointer == panPointer)
+        {
+            panOffset = panStartOffset + (e.GetPosition(this) - panStart);
+            ClampPan();
+            InvalidateVisual();
+            e.Handled = true;
+            return;
+        }
         if (e.Pointer == activeObjectPointer && objectBeforeDrag != null)
         {
             var objectPoint = DocumentPoint(e.GetPosition(this));
@@ -317,6 +384,13 @@ public sealed class DrawingCanvas : Control
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
     {
         base.OnPointerReleased(e);
+        if (e.Pointer == panPointer && e.InitialPressMouseButton == MouseButton.Middle)
+        {
+            panPointer = null;
+            e.Pointer.Capture(null);
+            e.Handled = true;
+            return;
+        }
         if (e.Pointer == activeObjectPointer)
         {
             FinishObjectDrag();
@@ -339,6 +413,7 @@ public sealed class DrawingCanvas : Control
     protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
     {
         base.OnPointerCaptureLost(e);
+        if (e.Pointer == panPointer) { panPointer = null; return; }
         FinishObjectDrag();
         FinishStroke();
         Changed();
@@ -723,6 +798,7 @@ public sealed class DrawingCanvas : Control
         SelectedFrame = 0;
         SelectedExposure = 0;
         SelectedObjectId = null;
+        ResetZoom();
         foreach (var image in imageCache.Values) image.Dispose();
         imageCache.Clear();
         PlaybackFrameIndex = 0;
