@@ -17,10 +17,15 @@ namespace Inklapse.Desktop;
 
 internal static class Program
 {
+    internal static string? StartupProjectPath { get; private set; }
+
     [STAThread]
-    public static void Main(string[] args) =>
+    public static void Main(string[] args)
+    {
+        StartupProjectPath = args.FirstOrDefault();
         AppBuilder.Configure<App>().UsePlatformDetect().LogToTrace()
             .StartWithClassicDesktopLifetime(args);
+    }
 }
 
 public sealed class App : Application
@@ -38,14 +43,14 @@ public sealed class App : Application
     public override void OnFrameworkInitializationCompleted()
     {
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
-            desktop.MainWindow = new MainWindow();
+            desktop.MainWindow = new MainWindow(Program.StartupProjectPath);
         base.OnFrameworkInitializationCompleted();
     }
 }
 
 public sealed class MainWindow : Window
 {
-    public MainWindow()
+    public MainWindow(string? startupProjectPath = null)
     {
         const int defaultFps = 3;
         var appIconUri = new Uri("avares://Inklapse.Desktop/Assets/AppIcon.png");
@@ -232,17 +237,10 @@ public sealed class MainWindow : Window
             savedFps = defaultFps;
             UpdateStatus();
         }
-        async Task OpenProject()
+        async Task OpenProjectPath(string path)
         {
-            var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
-            {
-                Title = "Open Inklapse project", AllowMultiple = false, FileTypeFilter = new[] { fileType }
-            });
-            if (files.Count == 0) return;
             try
             {
-                using var file = files[0];
-                var path = file.TryGetLocalPath() ?? throw new InvalidOperationException("Please choose a local file.");
                 var project = await ProjectStorage.LoadAsync(path);
                 if (!await ConfirmDiscard()) return;
                 project = await ProjectStorage.LoadAsync(path);
@@ -255,6 +253,19 @@ public sealed class MainWindow : Window
             }
             catch (Exception ex) { await EditorDialog.Show(this, "Could not open project", ex.Message, "OK"); }
         }
+        async Task OpenProject()
+        {
+            var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+            {
+                Title = "Open Inklapse project", AllowMultiple = false, FileTypeFilter = new[] { fileType }
+            });
+            if (files.Count == 0) return;
+            using var file = files[0];
+            var path = file.TryGetLocalPath() ?? throw new InvalidOperationException("Please choose a local file.");
+            await OpenProjectPath(path);
+        }
+        if (!string.IsNullOrWhiteSpace(startupProjectPath))
+            Opened += async (_, _) => await FileAction(() => OpenProjectPath(Path.GetFullPath(startupProjectPath)));
         async Task ImportImageAt(Point position)
         {
             try
