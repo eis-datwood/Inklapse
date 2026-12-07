@@ -251,7 +251,7 @@ public sealed class DrawingCanvas : Control
                 var style = strokeStyles[strokeIndex];
                 var color = Color.Parse(style.Color);
                 var brush = overrideBrush ?? new SolidColorBrush(Color.FromArgb((byte)Math.Round(255 * style.Opacity), color.R, color.G, color.B));
-                var pen = new Pen(brush, style.Width * Scale, lineCap: PenLineCap.Round);
+                var pen = new Pen(brush, style.Width * Scale, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round);
                 Point View(Point p) => new(page.X + p.X * Scale, page.Y + p.Y * Scale);
                 if (stroke.Count == 1)
                     context.DrawEllipse(brush, null, View(stroke[0]), style.Width * Scale / 2, style.Width * Scale / 2);
@@ -270,7 +270,7 @@ public sealed class DrawingCanvas : Control
                         strokeGeometryCache[stroke] = cached;
                     }
                     using (context.PushTransform(Matrix.CreateScale(Scale, Scale) * Matrix.CreateTranslation(page.X, page.Y)))
-                        context.DrawGeometry(null, new Pen(brush, style.Width, lineCap: PenLineCap.Round), cached.Geometry);
+                        context.DrawGeometry(null, new Pen(brush, style.Width, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round), cached.Geometry);
                 }
             }
     }
