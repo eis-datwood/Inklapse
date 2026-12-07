@@ -18,3 +18,5 @@ If Windows cannot find an installed SDK, check your user installation:
     & "$env:USERPROFILE\.dotnet\dotnet.exe" --list-sdks
 
 Use that executable in place of dotnet, or add its directory to your PATH.
+
+Use feature/feature-name for working branches and open a pull request targeting main.
