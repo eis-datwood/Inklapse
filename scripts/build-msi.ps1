@@ -21,9 +21,12 @@ $suffixNode = $appProject.SelectSingleNode('//VersionSuffix')
 $suffix = if ($suffixNode) { $suffixNode.InnerText.Trim() } else { '' }
 if ($version -notmatch '^\d+\.\d+\.\d+$') { throw "Invalid MSI product version: $version" }
 $releaseVersion = if ($suffix) { "$version-$suffix" } else { $version }
+$parts = $version.Split('.')
+$msiBuild = if ($suffix -match '^preview\.(\d+)$') { [int]$Matches[1] } elseif (-not $suffix) { 1000 } else { throw "Unsupported MSI version suffix: $suffix" }
+$msiVersion = "$($parts[0]).$($parts[1]).$msiBuild"
 $userDotnet = Join-Path $env:USERPROFILE '.dotnet/dotnet.exe'
 $dotnet = if (Test-Path -LiteralPath $userDotnet) { $userDotnet } else { 'dotnet' }
-& $dotnet build (Join-Path $projectRoot 'installer/Inklapse.Installer.wixproj') -c Release "-p:PublishDir=$publishPath" "-p:AppVersion=$version"
+& $dotnet build (Join-Path $projectRoot 'installer/Inklapse.Installer.wixproj') -c Release "-p:PublishDir=$publishPath" "-p:AppVersion=$msiVersion"
 if ($LASTEXITCODE -ne 0) { throw 'MSI build failed.' }
 $builtMsi = Join-Path $projectRoot 'installer/bin/x64/Release/Inklapse.Installer.msi'
 $outputDirectory = Join-Path $projectRoot 'artifacts/installer'

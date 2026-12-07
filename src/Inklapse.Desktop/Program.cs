@@ -152,7 +152,17 @@ public sealed class MainWindow : Window
                 var swatch = new Button { Width = 31, Height = 31, Margin = new Thickness(2), Padding = new Thickness(0), Background = Brush.Parse(color), BorderThickness = new Thickness(1), BorderBrush = Brush.Parse("#A8AFBF") };
                 ToolTip.SetTip(swatch, color);
                 swatch.Click += (_, _) => SetColor(color);
-                savedColorSwatches.Children.Add(swatch);
+                var remove = new Button { Content = "×", Width = 24, Height = 31, Margin = new Thickness(0, 2, 5, 2), Padding = new Thickness(0) };
+                ToolTip.SetTip(remove, $"Remove {color} from saved colors");
+                remove.Click += (_, _) =>
+                {
+                    savedColors.Remove(color);
+                    try { SavedColors.Save(savedColors); }
+                    catch (IOException) { savedColors.Add(color); saveColor.Content = "Save failed"; return; }
+                    catch (UnauthorizedAccessException) { savedColors.Add(color); saveColor.Content = "Save failed"; return; }
+                    RefreshSavedColors();
+                };
+                savedColorSwatches.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Children = { swatch, remove } });
             }
         }
         RefreshSavedColors();
@@ -666,7 +676,7 @@ public sealed class MainWindow : Window
         var brushPanel = new StackPanel { Margin = new Thickness(2, 0, 8, 0), Spacing = 9, Background = Brush.Parse("#1D2028") };
         brushPanel.Children.Add(new TextBlock { Text = "DRAWING COLOR  /  BRUSH & SHAPES", FontSize = 11, FontWeight = FontWeight.SemiBold, Margin = new Thickness(10, 10, 10, 0), Foreground = Brush.Parse("#B7AFFA"), TextWrapping = TextWrapping.Wrap });
         brushPanel.Children.Add(colorSwatches);
-        brushPanel.Children.Add(new TextBlock { Text = "SAVED COLORS", FontSize = 11, FontWeight = FontWeight.SemiBold, Margin = new Thickness(10, 6, 10, 0), Foreground = Brush.Parse("#9FA8BC") });
+        brushPanel.Children.Add(new TextBlock { Text = "SAVED COLORS  ·  × TO REMOVE", FontSize = 11, FontWeight = FontWeight.SemiBold, Margin = new Thickness(10, 6, 10, 0), Foreground = Brush.Parse("#9FA8BC") });
         brushPanel.Children.Add(savedColorSwatches);
         brushPanel.Children.Add(new TextBlock { Text = "OBJECT  /  ASSETS", FontSize = 11, FontWeight = FontWeight.SemiBold, Margin = new Thickness(10, 10, 10, 4), Foreground = Brush.Parse("#9FA8BC") });
         brushPanel.Children.Add(backgroundMode);
