@@ -111,13 +111,21 @@ public sealed class MainWindow : Window
         var palette = new[] { "#161923", "#E6526B", "#F4A340", "#F6D85D", "#48B89C", "#538AED", "#A67AF5", "#FFFFFF" };
         var colorSwatches = new UniformGrid { Columns = 4, Rows = 2, Margin = new Thickness(4) };
         var activeColor = new Border { Width = 38, Height = 38, CornerRadius = new CornerRadius(5), Background = Brush.Parse(palette[0]) };
-        var pickColor = new Button { Content = "Choose color…" };
+        var pickColor = new Button { Content = "Drawing color…", Background = Brush.Parse("#5148B7"), FontWeight = FontWeight.SemiBold };
+        var focusColorSwatch = new Border { Width = 30, Height = 30, CornerRadius = new CornerRadius(5), Background = Brush.Parse(palette[0]) };
+        var focusColorButton = new Button
+        {
+            Height = 64, HorizontalAlignment = HorizontalAlignment.Stretch, Background = Brush.Parse("#5148B7"),
+            Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12, HorizontalAlignment = HorizontalAlignment.Center,
+                Children = { focusColorSwatch, new TextBlock { Text = "Drawing color…", FontSize = 16, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center } } }
+        };
         var selectedColor = palette[0];
         void UpdateBrush() => canvas.CurrentStyle = new InkStyle(selectedColor, (double)(brushSize.Value ?? 3), (double)(opacity.Value ?? 100) / 100);
         void SetColor(string color)
         {
             selectedColor = color;
             activeColor.Background = Brush.Parse(color);
+            focusColorSwatch.Background = Brush.Parse(color);
             UpdateBrush();
         }
         foreach (var color in palette)
@@ -132,11 +140,20 @@ public sealed class MainWindow : Window
             swatch.Click += (_, _) => SetColor(color);
             colorSwatches.Children.Add(swatch);
         }
-        pickColor.Click += async (_, _) =>
+        async Task ChooseDrawingColor()
         {
             var chosen = await ColorPickerDialog.Show(this, Color.Parse(selectedColor));
             if (chosen is { } color)
                 SetColor($"#{color.R:X2}{color.G:X2}{color.B:X2}");
+        }
+        pickColor.Click += async (_, _) => await ChooseDrawingColor();
+        focusColorButton.Click += async (_, _) => await ChooseDrawingColor();
+        var colorActions = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 8,
+            Margin = new Thickness(10, 0),
+            Children = { activeColor, pickColor }
         };
         brushSize.ValueChanged += (_, _) => UpdateBrush();
         opacity.ValueChanged += (_, _) => UpdateBrush();
@@ -527,7 +544,7 @@ public sealed class MainWindow : Window
             {
                 new Image { Source = new Avalonia.Media.Imaging.Bitmap(AssetLoader.Open(appIconUri)), Width = 30, Height = 30 },
                 new TextBlock { Text = "inklapse", FontSize = 24, FontWeight = FontWeight.Bold, Foreground = Brush.Parse("#B7AFFA"), VerticalAlignment = VerticalAlignment.Center },
-                documentName, open, save, saveAs,
+                colorActions, documentName, open, save, saveAs,
                 undo, redo, clear
             }
         };
@@ -620,6 +637,8 @@ public sealed class MainWindow : Window
         };
         workspace.Children.Add(new ScrollViewer { Content = toolsPanel, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
         var brushPanel = new StackPanel { Margin = new Thickness(2, 0, 8, 0), Spacing = 9, Background = Brush.Parse("#1D2028") };
+        brushPanel.Children.Add(new TextBlock { Text = "DRAWING COLOR  /  BRUSH & SHAPES", FontSize = 11, FontWeight = FontWeight.SemiBold, Margin = new Thickness(10, 10, 10, 0), Foreground = Brush.Parse("#B7AFFA"), TextWrapping = TextWrapping.Wrap });
+        brushPanel.Children.Add(colorSwatches);
         brushPanel.Children.Add(new TextBlock { Text = "OBJECT  /  ASSETS", FontSize = 11, FontWeight = FontWeight.SemiBold, Margin = new Thickness(10, 10, 10, 4), Foreground = Brush.Parse("#9FA8BC") });
         brushPanel.Children.Add(backgroundMode);
         brushPanel.Children.Add(importImage);
@@ -668,16 +687,6 @@ public sealed class MainWindow : Window
         brushFlyoutPanel.Children.Add(new TextBlock { Text = "OPACITY  (%)", Margin = new Thickness(10, 4, 10, 0), FontSize = 10, Foreground = Brush.Parse("#9FA8BC") });
         opacity.Margin = new Thickness(10, 0);
         brushFlyoutPanel.Children.Add(opacity);
-        brushFlyoutPanel.Children.Add(new TextBlock { Text = "COLOR", Margin = new Thickness(10, 6, 10, 0), FontSize = 10, Foreground = Brush.Parse("#9FA8BC") });
-        brushFlyoutPanel.Children.Add(colorSwatches);
-        var colorActions = new StackPanel
-        {
-            Orientation = Orientation.Horizontal,
-            Spacing = 8,
-            Margin = new Thickness(10, 0),
-            Children = { activeColor, pickColor }
-        };
-        brushFlyoutPanel.Children.Add(colorActions);
         var brushFlyout = new Flyout { Content = brushFlyoutPanel, Placement = PlacementMode.Right };
         FlyoutBase.SetAttachedFlyout(brushButton, brushFlyout);
         brushButton.Click += (_, _) => FlyoutBase.ShowAttachedFlyout(brushButton);
@@ -772,7 +781,7 @@ public sealed class MainWindow : Window
                 Children =
                 {
                     new TextBlock { Text = "FRAMES", FontSize = 11, FontWeight = FontWeight.SemiBold, Foreground = Brush.Parse("#A8AFBF") },
-                    focusPreviousFrame, focusFrameCounter, focusNextFrame, focusNewFrame
+                    focusPreviousFrame, focusFrameCounter, focusNextFrame, focusNewFrame, focusColorButton
                 }
             }
         };
