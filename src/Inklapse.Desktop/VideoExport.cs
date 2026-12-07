@@ -1,0 +1,55 @@
+using System.Diagnostics;
+using System.Globalization;
+using SkiaSharp;
+
+namespace Inklapse.Desktop;
+
+public static class VideoExport
+{
+    public static async Task Export(ProjectFile project, string path, bool webm, int width, int crf, string encoder)
+    {
+        ProjectStorage.Validate(project);
+        var height = width * 9 / 16;
+        var temp = path + "." + Guid.NewGuid().ToString("N") + (webm ? ".webm" : ".mp4");
+        var info = new ProcessStartInfo(encoder) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardError = true };
+        foreach (var arg in new[] { "-y", "-loglevel", "error", "-f", "image2pipe", "-vcodec", "png", "-framerate", project.Fps.ToString(CultureInfo.InvariantCulture), "-i", "pipe:0", "-an", "-c:v", webm ? "libvpx-vp9" : "libx264", "-crf", crf.ToString(), "-pix_fmt", "yuv420p" })
+            info.ArgumentList.Add(arg);
+        if (webm) { info.ArgumentList.Add("-b:v"); info.ArgumentList.Add("0"); }
+        else { info.ArgumentList.Add("-movflags"); info.ArgumentList.Add("+faststart"); }
+        info.ArgumentList.Add(temp);
+        using var process = Process.Start(info) ?? throw new IOException("Could not start FFmpeg.");
+        var errors = process.StandardError.ReadToEndAsync();
+        try
+        {
+            using var bitmap = new SKBitmap(width, height);
+            using var surface = new SKCanvas(bitmap);
+            using var paint = new SKPaint { Color = SKColors.Black, StrokeWidth = 3, IsAntialias = true, StrokeCap = SKStrokeCap.Round };
+            foreach (var frame in project.Frames)
+            {
+                surface.Clear(SKColors.White);
+                surface.Save();
+                surface.Scale((float)width / project.Width);
+                foreach (var stroke in frame)
+                {
+                    if (stroke.Length == 1) surface.DrawCircle((float)stroke[0].X, (float)stroke[0].Y, 1.5f, paint);
+                    for (var i = 1; i < stroke.Length; i++)
+                        surface.DrawLine((float)stroke[i-1].X, (float)stroke[i-1].Y, (float)stroke[i].X, (float)stroke[i].Y, paint);
+                }
+                surface.Restore();
+                using var image = SKImage.FromBitmap(bitmap);
+                using var data = image.Encode(SKEncodedImageFormat.Png, 100);
+                await process.StandardInput.BaseStream.WriteAsync(data.ToArray());
+            }
+            process.StandardInput.Close();
+            await process.WaitForExitAsync();
+            var error = await errors;
+            if (process.ExitCode != 0) throw new IOException("FFmpeg failed: " + error);
+            File.Move(temp, path, true);
+        }
+        finally
+        {
+            if (!process.HasExited) { process.Kill(true); await process.WaitForExitAsync(); }
+            if (File.Exists(temp)) File.Delete(temp);
+        }
+    }
+}

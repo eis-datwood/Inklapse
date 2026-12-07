@@ -83,7 +83,7 @@ public sealed class MainWindow : Window
         var duplicateFrame = new Button { Content = "Duplicate" };
         var deleteFrame = new Button { Content = "Delete frame" };
         var play = new Button { Content = "Play", Background = Brush.Parse("#6258DC"), MinWidth = 72 };
-        var fps = new NumericUpDown { Minimum = 1, Maximum = 60, Value = 12, Increment = 1, Width = 90 };
+        var fps = new NumericUpDown { Minimum = 1, Maximum = 60, Value = 12, Increment = 1, Width = 120, FormatString = "0.##" };
         var clock = new System.Diagnostics.Stopwatch();
         var timer = new Avalonia.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(16) };
         string? currentPath = null;
@@ -195,7 +195,7 @@ public sealed class MainWindow : Window
             await FileAction(async () => { canClose = await ConfirmDiscard(); });
             if (canClose) { closeApproved = true; Close(); }
         };
-        fps.ValueChanged += (_, _) => UpdateStatus();
+        fps.ValueChanged += (_, _) => { if (canvas.IsPlaying) StopPlayback(); UpdateStatus(); };
         var onion = new CheckBox { Content = "Onion skin", IsChecked = true };
 
 
@@ -313,7 +313,7 @@ public sealed class MainWindow : Window
             frameList.SelectedIndex = canvas.SelectedFrame;
             updatingHistory = false;
             deleteFrame.IsEnabled = canvas.FrameCount > 1 && !canvas.IsPlaying;
-            addFrame.IsEnabled = duplicateFrame.IsEnabled = historyList.IsEnabled = fps.IsEnabled = !canvas.IsPlaying;
+            addFrame.IsEnabled = duplicateFrame.IsEnabled = historyList.IsEnabled = !canvas.IsPlaying;
             undo.IsEnabled = canvas.CanUndo && !canvas.IsPlaying;
             redo.IsEnabled = canvas.CanRedo && !canvas.IsPlaying;
             clear.IsEnabled = canvas.HasDrawing && !canvas.IsPlaying;
@@ -388,6 +388,7 @@ public sealed class MainWindow : Window
                 Item("_Save", async () => await FileAction(async () => { await SaveProject(false); }), new KeyGesture(Key.S, primary)),
                 Item("Save _as…", async () => await FileAction(async () => { await SaveProject(true); }), new KeyGesture(Key.S, primary | KeyModifiers.Shift)),
                 new Separator(),
+                Item("_Export video…", async () => await FileAction(async () => await ExportDialog.Show(this, canvas.ExportProject((double)(fps.Value ?? 12))))),
                 Item("E_xit", Close)
             }
         };
