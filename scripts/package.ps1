@@ -2,7 +2,9 @@ param(
     [Parameter(Mandatory)][string]$FfmpegBinary,
     [Parameter(Mandatory)][string]$FfmpegSourceArchive,
     [Parameter(Mandatory)][string]$FfmpegLicense,
-    [string]$FfmpegNotice
+    [string]$FfmpegNotice,
+    [string]$FfmpegBuildRecipe,
+    [string]$FfmpegBuildConfiguration
 )
 $ErrorActionPreference = 'Stop'
 $projectRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
@@ -22,4 +24,6 @@ Copy-Item -LiteralPath $binary -Destination (Join-Path $output "tools/$encoderNa
 Copy-Item -LiteralPath $source -Destination (Join-Path $output 'licenses/')
 Copy-Item -LiteralPath $license -Destination (Join-Path $output 'licenses/FFmpeg-LICENSE.txt')
 if ($FfmpegNotice) { Copy-Item -LiteralPath $FfmpegNotice -Destination (Join-Path $output 'licenses/FFmpeg-NOTICE.txt') }
+if ($FfmpegBuildRecipe) { Copy-Item -LiteralPath $FfmpegBuildRecipe -Destination (Join-Path $output 'licenses/') }
+if ($FfmpegBuildConfiguration) { Copy-Item -LiteralPath $FfmpegBuildConfiguration -Destination (Join-Path $output 'licenses/FFmpeg-buildconf.txt') }
 Write-Host "Packaged $output with FFmpeg, supplied source archive, and license."

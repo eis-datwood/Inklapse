@@ -18,7 +18,7 @@ jobs:
         run: ./scripts/fetch-ffmpeg-windows.ps1
       - name: Package Windows app with FFmpeg
         shell: pwsh
-        run: ./scripts/package.ps1 -FfmpegBinary artifacts/ffmpeg-input/ffmpeg.exe -FfmpegSourceArchive artifacts/ffmpeg-input/FFmpeg-79619c55e3882426a7e511c5e41186c4ba3b2e12-source.zip -FfmpegLicense artifacts/ffmpeg-input/FFmpeg-LICENSE.txt -FfmpegNotice artifacts/ffmpeg-input/FFmpeg-NOTICE.txt
+        run: ./scripts/package.ps1 -FfmpegBinary artifacts/ffmpeg-input/ffmpeg.exe -FfmpegSourceArchive artifacts/ffmpeg-input/FFmpeg-79619c55e3882426a7e511c5e41186c4ba3b2e12-source.zip -FfmpegLicense artifacts/ffmpeg-input/FFmpeg-LICENSE.txt -FfmpegNotice artifacts/ffmpeg-input/FFmpeg-NOTICE.txt -FfmpegBuildRecipe artifacts/ffmpeg-input/FFmpeg-Builds-451e14d68f79cb7aa7916ff7f50961fc306ffb1f-recipe.zip -FfmpegBuildConfiguration artifacts/ffmpeg-input/FFmpeg-buildconf.txt
       - name: Build Windows MSI
         shell: pwsh
         run: ./scripts/build-msi.ps1

@@ -3,13 +3,16 @@ param([string]$PublishDirectory = (Join-Path $PSScriptRoot '../artifacts/publish
 $ErrorActionPreference = 'Stop'
 $projectRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $publishPath = (Resolve-Path -LiteralPath $PublishDirectory).Path
-foreach ($relativePath in @('Inklapse.Desktop.exe', 'tools/ffmpeg.exe', 'licenses/FFmpeg-LICENSE.txt', 'licenses/FFmpeg-NOTICE.txt')) {
+foreach ($relativePath in @('Inklapse.Desktop.exe', 'tools/ffmpeg.exe', 'licenses/FFmpeg-LICENSE.txt', 'licenses/FFmpeg-NOTICE.txt', 'licenses/FFmpeg-buildconf.txt')) {
     if (-not (Test-Path -LiteralPath (Join-Path $publishPath $relativePath))) {
         throw "Windows package is missing $relativePath. Run the FFmpeg fetch and package scripts first."
     }
 }
 if (@(Get-ChildItem -LiteralPath (Join-Path $publishPath 'licenses') -Filter 'FFmpeg-*-source.zip').Count -ne 1) {
     throw 'Windows package must include one FFmpeg source archive.'
+}
+if (@(Get-ChildItem -LiteralPath (Join-Path $publishPath 'licenses') -Filter 'FFmpeg-Builds-*-recipe.zip').Count -ne 1) {
+    throw 'Windows package must include one FFmpeg build recipe archive.'
 }
 
 [xml]$appProject = Get-Content -LiteralPath (Join-Path $projectRoot 'src/Inklapse.Desktop/Inklapse.Desktop.csproj')
