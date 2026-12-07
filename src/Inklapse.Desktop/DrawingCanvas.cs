@@ -30,6 +30,7 @@ public sealed class DrawingCanvas : Control
     public int[] FrameStarts => starts.ToArray();
     public int TimelineRevision { get; private set; }
     public int PlaybackFrameIndex { get; set; } = 0;
+    public int PlaybackTick { get; set; }
     public bool OnionSkin { get; set; } = true;
     public bool IsPlaying { get; set; }
     public InkStyle CurrentStyle { get; set; } = new("#161923", 3);
@@ -81,9 +82,12 @@ public sealed class DrawingCanvas : Control
                 if (SelectedFrame + 1 < frames.Count)
                     DrawStrokes(context, frames[SelectedFrame + 1], styles[SelectedFrame + 1], page, new SolidColorBrush(Color.FromArgb(70, 40, 110, 230)));
             }
-            var visibleFrame = IsPlaying ? PlaybackFrameIndex : SelectedFrame;
-            if (visibleFrame >= 0)
-                DrawStrokes(context, frames[visibleFrame], styles[visibleFrame], page);
+            if (IsPlaying)
+            {
+                foreach (var frame in PlaybackTiming.ActiveFramesAt(PlaybackTick, starts, durations))
+                    DrawStrokes(context, frames[frame], styles[frame], page);
+            }
+            else DrawStrokes(context, frames[SelectedFrame], styles[SelectedFrame], page);
         }
     }
 

@@ -43,18 +43,20 @@ public static class VideoExport
             var starts = project.FrameStarts ?? PlaybackTiming.SequentialStarts(durations);
             for (var tick = 0; tick < PlaybackTiming.TotalTicks(starts, durations); tick++)
             {
-                var frameIndex = PlaybackTiming.ClipAt(tick, starts, durations);
                 surface.Clear(SKColors.White);
                 surface.Save();
                 surface.Scale((float)width / project.Width);
                 if (project.Background != null)
                     for (var backgroundIndex = 0; backgroundIndex < project.Background.Length; backgroundIndex++)
                         DrawStroke(project.Background[backgroundIndex], project.BackgroundStyles![backgroundIndex]);
-                for (var strokeIndex = 0; frameIndex >= 0 && strokeIndex < project.Frames[frameIndex].Length; strokeIndex++)
+                foreach (var frameIndex in PlaybackTiming.ActiveFramesAt(tick, starts, durations))
                 {
-                    var stroke = project.Frames[frameIndex][strokeIndex];
-                    var style = project.StrokeStyles?[frameIndex][strokeIndex] ?? new InkStyle("#161923", 3);
-                    DrawStroke(stroke, style);
+                    for (var strokeIndex = 0; strokeIndex < project.Frames[frameIndex].Length; strokeIndex++)
+                    {
+                        var stroke = project.Frames[frameIndex][strokeIndex];
+                        var style = project.StrokeStyles?[frameIndex][strokeIndex] ?? new InkStyle("#161923", 3);
+                        DrawStroke(stroke, style);
+                    }
                 }
                 void DrawStroke(InkPoint[] stroke, InkStyle style)
                 {

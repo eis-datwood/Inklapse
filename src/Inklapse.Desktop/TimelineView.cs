@@ -16,6 +16,8 @@ public sealed class TimelineView : Grid
     private readonly ScrollViewer viewport = new();
     private readonly ScrollBar horizontal = new() { Orientation = Orientation.Horizontal, Height = 16, Background = Brush.Parse("#343B4B"), AllowAutoHide = false };
     private readonly ScrollBar vertical = new() { Orientation = Orientation.Vertical, Width = 16, Background = Brush.Parse("#343B4B"), AllowAutoHide = false };
+    private readonly List<Border> playheadMarkers = new();
+    private int? playheadTick;
     private double tickWidth = 56;
     private int[] starts = Array.Empty<int>();
     private int[] durations = Array.Empty<int>();
@@ -69,6 +71,30 @@ public sealed class TimelineView : Grid
         vertical.Value = Math.Clamp(viewport.Offset.Y, 0, vertical.Maximum);
     }
 
+    public void SetPlayheadTick(int? tick)
+    {
+        playheadTick = tick;
+        foreach (var marker in playheadMarkers)
+        {
+            marker.Opacity = tick.HasValue ? 1 : 0;
+            if (tick.HasValue) Canvas.SetLeft(marker, tick.Value * tickWidth);
+        }
+        if (tick.HasValue)
+        {
+            var x = LabelWidth + tick.Value * tickWidth;
+            if (x < viewport.Offset.X || x > viewport.Offset.X + viewport.Viewport.Width - 24)
+                viewport.Offset = new Vector(Math.Max(0, x - viewport.Viewport.Width / 3), viewport.Offset.Y);
+        }
+    }
+
+    private void AddPlayhead(Canvas track, double height)
+    {
+        var marker = new Border { Width = 2, Height = height, Background = Brush.Parse("#FF776C"), IsHitTestVisible = false, Opacity = playheadTick.HasValue ? 1 : 0 };
+        if (playheadTick.HasValue) Canvas.SetLeft(marker, playheadTick.Value * tickWidth);
+        track.Children.Add(marker);
+        playheadMarkers.Add(marker);
+    }
+
     private void ZoomWheel(object? sender, PointerWheelEventArgs e)
     {
         if (!e.KeyModifiers.HasFlag(KeyModifiers.Control) || e.Delta.Y == 0)
@@ -115,6 +141,7 @@ public sealed class TimelineView : Grid
     private void BuildRows()
     {
         rows.Children.Clear();
+        playheadMarkers.Clear();
         var totalTicks = PlaybackTiming.TotalTicks(starts, durations);
         var trackWidth = (totalTicks + 40) * tickWidth;
         rows.Children.Add(MakeRuler(trackWidth, totalTicks));
@@ -143,6 +170,7 @@ public sealed class TimelineView : Grid
             Canvas.SetTop(label, 2);
             ruler.Children.Add(label);
         }
+        AddPlayhead(ruler, 26);
         return row;
     }
 
@@ -168,6 +196,7 @@ public sealed class TimelineView : Grid
             Canvas.SetLeft(title, 12);
             Canvas.SetTop(title, 8);
             track.Children.Add(title);
+            AddPlayhead(track, 32);
             return row;
         }
 
@@ -334,6 +363,7 @@ public sealed class TimelineView : Grid
             target.PointerReleased += Release;
             target.PointerCaptureLost += CaptureLost;
         }
+        AddPlayhead(track, 32);
         return row;
     }
 

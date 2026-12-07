@@ -263,6 +263,7 @@ public sealed class MainWindow : Window
             clock.Stop();
             canvas.IsPlaying = false;
             canvas.PlaybackFrameIndex = canvas.SelectedFrame;
+            timelineView.SetPlayheadTick(null);
             play.Content = "Play";
             canvas.InvalidateVisual();
             UpdateStatus();
@@ -280,7 +281,9 @@ public sealed class MainWindow : Window
             if (canvas.IsPlaying) { StopPlayback(); return; }
             canvas.CompleteStroke();
             playbackStart = canvas.FrameStarts[canvas.SelectedFrame];
+            canvas.PlaybackTick = playbackStart;
             canvas.IsPlaying = true;
+            timelineView.SetPlayheadTick(playbackStart);
             play.Content = "Stop";
             clock.Restart();
             timer.Start();
@@ -289,12 +292,15 @@ public sealed class MainWindow : Window
         }
         timer.Tick += (_, _) =>
         {
-            var index = PlaybackTiming.ClipAt(clock.Elapsed.TotalSeconds, (double)(fps.Value ?? 12), playbackStart, canvas.FrameStarts, canvas.FrameDurations);
-            if (index != canvas.PlaybackFrameIndex)
+            var starts = canvas.FrameStarts;
+            var durations = canvas.FrameDurations;
+            var tick = PlaybackTiming.TickAt(clock.Elapsed.TotalSeconds, (double)(fps.Value ?? 12), playbackStart, starts, durations);
+            if (tick != canvas.PlaybackTick)
             {
-                canvas.PlaybackFrameIndex = index;
-                if (index >= 0) canvas.SelectFrame(index);
-                else canvas.InvalidateVisual();
+                canvas.PlaybackTick = tick;
+                canvas.PlaybackFrameIndex = PlaybackTiming.ClipAt(tick, starts, durations);
+                canvas.InvalidateVisual();
+                timelineView.SetPlayheadTick(tick);
             }
         };
         Closed += (_, _) => timer.Stop();

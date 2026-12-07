@@ -22,11 +22,22 @@ public static class PlaybackTiming
         return -1;
     }
 
-    public static int ClipAt(double elapsedSeconds, double framesPerSecond, int startTick, IReadOnlyList<int> starts, IReadOnlyList<int> durations)
+    public static IEnumerable<int> ActiveFramesAt(int tick, IReadOnlyList<int> starts, IReadOnlyList<int> durations)
+    {
+        if (starts.Count != durations.Count) throw new ArgumentException("Invalid timeline.");
+        for (var i = 0; i < starts.Count; i++)
+            if (tick >= starts[i] && tick < starts[i] + durations[i]) yield return i;
+    }
+
+    public static int TickAt(double elapsedSeconds, double framesPerSecond, int startTick, IReadOnlyList<int> starts, IReadOnlyList<int> durations)
     {
         if (framesPerSecond <= 0 || !double.IsFinite(elapsedSeconds) || elapsedSeconds < 0) throw new ArgumentOutOfRangeException();
-        var tick = (int)((startTick + (long)Math.Floor(elapsedSeconds * framesPerSecond)) % TotalTicks(starts, durations));
-        return ClipAt(tick, starts, durations);
+        return (int)((startTick + (long)Math.Floor(elapsedSeconds * framesPerSecond)) % TotalTicks(starts, durations));
+    }
+
+    public static int ClipAt(double elapsedSeconds, double framesPerSecond, int startTick, IReadOnlyList<int> starts, IReadOnlyList<int> durations)
+    {
+        return ClipAt(TickAt(elapsedSeconds, framesPerSecond, startTick, starts, durations), starts, durations);
     }
 
     public static int FrameAt(double elapsedSeconds, double framesPerSecond, int startFrame, IReadOnlyList<int> durations)
