@@ -140,8 +140,9 @@ public sealed class MainWindow : Window
         var updatingHistory = false;
         var timelineView = new TimelineView();
         var addFrame = new Button { Content = "+ Frame" };
-        var focusPreviousFrame = new Button { Content = "←", Width = 25, Height = 38, Padding = new Thickness(0), FontSize = 18 };
-        var focusNextFrame = new Button { Content = "→", Width = 25, Height = 38, Padding = new Thickness(0), FontSize = 18 };
+        var focusPreviousFrame = new Button { Content = "←  Previous", Height = 72, HorizontalAlignment = HorizontalAlignment.Stretch, FontSize = 19 };
+        var focusNextFrame = new Button { Content = "Next  →", Height = 72, HorizontalAlignment = HorizontalAlignment.Stretch, FontSize = 19 };
+        var focusFrameCounter = new TextBlock { Text = "FRAME 1 / 1", FontSize = 16, FontWeight = FontWeight.SemiBold, TextAlignment = TextAlignment.Center, Foreground = Brush.Parse("#E4E0FF") };
         var duplicateFrame = new Button { Content = "Duplicate" };
         var deleteFrame = new Button { Content = "Delete frame" };
         var deleteClip = new Button { Content = "Delete block", IsEnabled = false };
@@ -493,6 +494,7 @@ public sealed class MainWindow : Window
             addFrame.IsEnabled = duplicateFrame.IsEnabled = historyList.IsEnabled = !canvas.IsPlaying;
             focusPreviousFrame.IsEnabled = canvas.SelectedFrame > 0 && !canvas.IsPlaying;
             focusNextFrame.IsEnabled = canvas.SelectedFrame + 1 < canvas.FrameCount && !canvas.IsPlaying;
+            focusFrameCounter.Text = $"FRAME {canvas.SelectedFrame + 1} / {canvas.FrameCount}";
             undo.IsEnabled = canvas.CanUndo && !canvas.IsPlaying;
             redo.IsEnabled = canvas.CanRedo && !canvas.IsPlaying;
             clear.IsEnabled = canvas.HasDrawing && !canvas.IsPlaying;
@@ -536,8 +538,6 @@ public sealed class MainWindow : Window
         toolsPanel.Children.Add(focusAddFrame);
         ToolTip.SetTip(focusPreviousFrame, "Previous frame");
         ToolTip.SetTip(focusNextFrame, "Next frame");
-        var focusNavigation = new StackPanel { Orientation = Orientation.Horizontal, IsVisible = false, Children = { focusPreviousFrame, focusNextFrame } };
-        toolsPanel.Children.Add(focusNavigation);
         var focusButton = new Button { Content = "⛶", Height = 42, Margin = new Thickness(2), Padding = new Thickness(3), FontSize = 22 };
         ToolTip.SetTip(focusButton, "Toggle focused full-screen editing (F11)");
         toolsPanel.Children.Insert(1, focusButton);
@@ -745,6 +745,24 @@ public sealed class MainWindow : Window
         };
         Grid.SetColumn(brushScroll, 2);
         workspace.Children.Add(brushScroll);
+        var focusNewFrame = new Button { Content = "+  New frame", Height = 64, HorizontalAlignment = HorizontalAlignment.Stretch, FontSize = 17, Background = Brush.Parse("#6258DC") };
+        focusNewFrame.Bind(IsEnabledProperty, addFrame.GetObservable(IsEnabledProperty));
+        focusNewFrame.Click += (_, _) => { StopPlayback(); canvas.AddFrame(false); canvas.Focus(); };
+        var focusNavPanel = new Border
+        {
+            IsVisible = false, Background = Brush.Parse("#20242D"),
+            Child = new StackPanel
+            {
+                Margin = new Thickness(12, 18), Spacing = 18,
+                Children =
+                {
+                    new TextBlock { Text = "FRAMES", FontSize = 11, FontWeight = FontWeight.SemiBold, Foreground = Brush.Parse("#A8AFBF") },
+                    focusPreviousFrame, focusFrameCounter, focusNextFrame, focusNewFrame
+                }
+            }
+        };
+        Grid.SetColumn(focusNavPanel, 2);
+        workspace.Children.Add(focusNavPanel);
         var stagePanel = new Grid { RowDefinitions = new RowDefinitions("Auto,*"), Background = Brush.Parse("#101216") };
         stagePanel.Children.Add(new TextBlock
         {
@@ -884,6 +902,7 @@ public sealed class MainWindow : Window
         var focused = false;
         var previousWindowState = WindowState;
         var savedColumns = workspace.ColumnDefinitions.Select(column => column.Width).ToArray();
+        var savedColumnMinimums = workspace.ColumnDefinitions.Select(column => column.MinWidth).ToArray();
         var savedTimelineHeight = layout.RowDefinitions[3].Height;
         var savedTimelineMinHeight = layout.RowDefinitions[3].MinHeight;
         var savedTimelineSplitterHeight = layout.RowDefinitions[2].Height;
@@ -897,6 +916,7 @@ public sealed class MainWindow : Window
             {
                 previousWindowState = WindowState;
                 savedColumns = workspace.ColumnDefinitions.Select(column => column.Width).ToArray();
+                savedColumnMinimums = workspace.ColumnDefinitions.Select(column => column.MinWidth).ToArray();
                 savedTimelineHeight = layout.RowDefinitions[3].Height;
                 savedTimelineMinHeight = layout.RowDefinitions[3].MinHeight;
                 savedTimelineSplitterHeight = layout.RowDefinitions[2].Height;
@@ -905,19 +925,29 @@ public sealed class MainWindow : Window
                 toolbar.IsVisible = false;
                 menu.IsVisible = status.IsVisible = timeline.IsVisible = timelineSplitter.IsVisible = brushScroll.IsVisible = historyPanel.IsVisible = false;
                 stagePanel.Children[0].IsVisible = false;
-                for (var i = 1; i < workspace.ColumnDefinitions.Count; i++) workspace.ColumnDefinitions[i].Width = i == 4 ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
+                for (var i = 1; i < workspace.ColumnDefinitions.Count; i++)
+                {
+                    workspace.ColumnDefinitions[i].MinWidth = 0;
+                    workspace.ColumnDefinitions[i].Width = i == 4 ? new GridLength(1, GridUnitType.Star) :
+                        i == 2 ? new GridLength(200) : i == 3 ? new GridLength(6) : new GridLength(0);
+                }
                 layout.RowDefinitions[3].MinHeight = 0;
                 layout.RowDefinitions[2].Height = new GridLength(0);
                 layout.RowDefinitions[3].Height = new GridLength(0);
                 canvas.Margin = new Thickness(10);
                 WindowState = WindowState.FullScreen;
                 focusButton.Content = "▣";
-                focusNavigation.IsVisible = true;
+                focusAddFrame.IsVisible = false;
+                focusNavPanel.IsVisible = true;
             }
             else
             {
                 WindowState = previousWindowState;
-                for (var i = 1; i < workspace.ColumnDefinitions.Count; i++) workspace.ColumnDefinitions[i].Width = savedColumns[i];
+                for (var i = 1; i < workspace.ColumnDefinitions.Count; i++)
+                {
+                    workspace.ColumnDefinitions[i].MinWidth = savedColumnMinimums[i];
+                    workspace.ColumnDefinitions[i].Width = savedColumns[i];
+                }
                 layout.RowDefinitions[3].MinHeight = savedTimelineMinHeight;
                 layout.RowDefinitions[2].Height = savedTimelineSplitterHeight;
                 layout.RowDefinitions[3].Height = savedTimelineHeight;
@@ -927,7 +957,8 @@ public sealed class MainWindow : Window
                 stagePanel.Children[0].IsVisible = true;
                 canvas.Margin = savedCanvasMargin;
                 focusButton.Content = "⛶";
-                focusNavigation.IsVisible = false;
+                focusAddFrame.IsVisible = true;
+                focusNavPanel.IsVisible = false;
             }
             canvas.Focus();
         };
