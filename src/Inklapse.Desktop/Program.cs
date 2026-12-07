@@ -140,8 +140,8 @@ public sealed class MainWindow : Window
         var updatingHistory = false;
         var timelineView = new TimelineView();
         var addFrame = new Button { Content = "+ Frame" };
-        var focusPreviousFrame = new Button { Content = "←  Previous", Height = 72, HorizontalAlignment = HorizontalAlignment.Stretch, FontSize = 19 };
-        var focusNextFrame = new Button { Content = "Next  →", Height = 72, HorizontalAlignment = HorizontalAlignment.Stretch, FontSize = 19 };
+        var focusPreviousFrame = new Button { Content = "←  Previous", Height = 72, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center, FontSize = 19 };
+        var focusNextFrame = new Button { Content = "Next  →", Height = 72, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center, FontSize = 19 };
         var focusFrameCounter = new TextBlock { Text = "FRAME 1 / 1", FontSize = 16, FontWeight = FontWeight.SemiBold, TextAlignment = TextAlignment.Center, Foreground = Brush.Parse("#E4E0FF") };
         var duplicateFrame = new Button { Content = "Duplicate" };
         var deleteFrame = new Button { Content = "Delete frame" };
@@ -745,7 +745,7 @@ public sealed class MainWindow : Window
         };
         Grid.SetColumn(brushScroll, 2);
         workspace.Children.Add(brushScroll);
-        var focusNewFrame = new Button { Content = "+  New frame", Height = 64, HorizontalAlignment = HorizontalAlignment.Stretch, FontSize = 17, Background = Brush.Parse("#6258DC") };
+        var focusNewFrame = new Button { Content = "+  New frame", Height = 64, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center, FontSize = 17, Background = Brush.Parse("#6258DC") };
         focusNewFrame.Bind(IsEnabledProperty, addFrame.GetObservable(IsEnabledProperty));
         focusNewFrame.Click += (_, _) => { StopPlayback(); canvas.AddFrame(false); canvas.Focus(); };
         var focusNavPanel = new Border
@@ -889,10 +889,13 @@ public sealed class MainWindow : Window
         });
         var focusMenuItem = Item("_Focused editing", () => toggleFocus(), new KeyGesture(Key.F11));
         var viewMenu = new MenuItem { Header = "_View", Items = { onionItem, historyItem, focusMenuItem } };
+        var appVersion = typeof(App).Assembly.GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)
+            .OfType<System.Reflection.AssemblyInformationalVersionAttribute>().FirstOrDefault()?.InformationalVersion.Split('+')[0] ?? "development";
+        var helpMenu = new MenuItem { Header = "_Help", Items = { Item("_About Inklapse", async () => await EditorDialog.Show(this, "About Inklapse", $"Version {appVersion}", "OK")) } };
         var menu = new Menu
         {
             Background = Brush.Parse("#1D2028"), Padding = new Thickness(12, 2),
-            Items = { fileMenu, editMenu, animationMenu, viewMenu }
+            Items = { fileMenu, editMenu, animationMenu, viewMenu, helpMenu }
         };
         var root = new DockPanel();
         DockPanel.SetDock(menu, Dock.Top);

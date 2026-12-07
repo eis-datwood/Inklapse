@@ -24,15 +24,15 @@ Use feature/feature-name for working branches and open a pull request targeting 
 
 History: select an entry in the History panel to restore that state. Undo uses Ctrl+Z (Cmd+Z on macOS); redo uses Ctrl+Y or Ctrl+Shift+Z (Cmd equivalents on macOS). Drawing after undo replaces the redo history. History is session-only.
 
-Animation: use + Frame for a blank frame, Duplicate to copy the selected drawing, and Delete frame to remove it (at least one remains). Select a timeline frame to edit it. Play loops at 1-60 FPS; selecting a frame stops playback. Onion skin shows the previous frame in red and next in blue without wrapping at the ends, and is hidden during playback. Frame edits share undo history. Each frame lasts one tick; video export is not available yet.
+Animation: use + Frame for a blank frame, Duplicate to copy the selected drawing, and Delete frame to remove it (at least one remains). Select a timeline frame to edit it. New projects start at 3 FPS; existing projects keep their saved FPS. Play loops at 1-60 FPS; selecting a frame stops playback. Onion skin shows neighboring frame artwork and is hidden during playback. Frame edits share undo history. Export is available from File > Export video.
 
 Project files: Open (Ctrl/Cmd+O), Save (Ctrl/Cmd+S), Save as (Ctrl/Cmd+Shift+S). The versioned .inklapse format stores all frames, strokes, fixed canvas dimensions, and FPS. History and onion-skin preferences are session-only. A dot beside the filename marks changes; opening another file or closing offers Save, Discard, and Cancel. Save writes a temporary sibling file before replacing the destination. Current limits are 64 MB, 10,000 frames, and 2 million points.
 
 The menu bar provides File (New/Open/Save/Save as/Exit), Edit (Undo/Redo/Clear frame), Animation (playback, frame navigation and edits), and View (onion skin/history panel). Ctrl/Cmd+N starts a new animation with an unsaved-change prompt.
 
-Video export: File > Export video offers MP4/H.264 or WebM/VP9, 720p/1080p, and quality presets. Uses the project FPS and exports one loop without audio or onion skin. Install FFmpeg separately and make it available on PATH, or enter its executable path in the dialog. Encoding runs in the background; the dialog remains open until encoding finishes. FPS stays editable during playback; changing it stops playback.
+Video export: File > Export video offers MP4/H.264 or WebM/VP9, 720p/1080p, and quality presets. It preserves the project FPS timing and delivers a 30 or 60 FPS video with held frames repeated for player compatibility. One loop is exported without audio or onion skin. For development, install FFmpeg on PATH; packaged builds look for a bundled executable. Encoding runs in the background; the dialog remains open until encoding finishes. FPS stays editable during playback; changing it stops playback.
 
-Frame timing: select a frame and set Hold (ticks). At 12 FPS, 24 ticks holds that drawing for two seconds. Holds are saved and included in playback and video export; older projects default to one tick per frame.
+Frame timing: select a frame and set Hold (ticks). At the default 3 FPS, 6 ticks holds that drawing for two seconds. Holds are saved and included in playback and video export; older projects default to one tick per frame.
 
 Release packaging: scripts/package.ps1 publishes a self-contained app and copies an FFmpeg executable, its exact corresponding source archive, and license into the release folder. Provide all three paths. Choose an FFmpeg build with libx264 and libvpx-vp9; review its GPL obligations before distributing. The ordinary development build contains no FFmpeg binary.
 
@@ -42,6 +42,12 @@ Drawing tools: choose Pencil, Line, Rectangle, or Ellipse from the Tools panel. 
 
 The Tools panel now has vector icons and direct color swatches. Edit background draws persistent artwork that appears on every frame; turn it off to edit the selected frame. The background is saved in .inklapse files and included in video export. The timeline separates the background from foreground exposures; a frame's Hold (ticks) sets when the following foreground drawing starts.
 
-The drawing workspace now uses a compact icon rail and a separate scrollable Brushes panel with stroke previews. Fine liner, Hard round, Marker, and Broad stroke presets set real stroke size and opacity; manual controls can refine either value. Color swatches and custom hex remain available. The selected preset highlight clears when size or opacity is customized. Opacity is saved per stroke and used in video export.
+The drawing workspace uses a compact icon rail with a Brushes flyout containing stroke previews, size, opacity, and color. Fine liner, Hard round, Marker, and Broad stroke presets set real stroke size and opacity. The selected preset highlight clears when size or opacity is customized. Opacity is saved per stroke and used in video export.
+
+## Versioning and releases
+
+The application version has one source of truth: `VersionPrefix` and `VersionSuffix` in `src/Inklapse.Desktop/Inklapse.Desktop.csproj`. It is shown in Help > About Inklapse and in the published assembly metadata. Use `MAJOR.MINOR.PATCH` for stable releases and `MAJOR.MINOR.PATCH-preview.N` for test releases. The `.inklapse` project file's `Version` field is a separate format version; change it only when the file format requires migration.
+
+When a release is ready, update the project version in a PR, merge to `main`, then create a matching annotated Git tag such as `v0.1.0-preview.1` on the merged commit. Create the GitHub Release from that tag and mark preview versions as prereleases. Do not tag a feature branch or reuse a tag for a different build. Attach tested platform packages built from that commit. The existing `scripts/package.ps1` requires an FFmpeg binary plus its corresponding source archive and license; those dependencies and platform packages must be prepared before publishing a release.
 
 Timeline: each foreground drawing occupies its own row. Rows are staggered according to their start time, and each block's width represents its hold. Drag the light right-edge handle to change the hold; release creates one undoable edit. Hover a block to see start and duration in seconds. Click a row to edit that frame, or click the background row to edit artwork visible throughout. The numeric Hold control remains available for precise values.
