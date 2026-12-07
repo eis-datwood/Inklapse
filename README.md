@@ -10,7 +10,7 @@ Run:
 Build:
     dotnet build Inklapse.sln
 
-The editor defaults to dark mode and provides a white 1280 x 720 drawing page. Drag with the left mouse button to draw pencil strokes. Undo, Redo, and Clear operate on the current session; Clear can be undone. Resizing fits the page without changing artwork coordinates. Drawings are not saved yet. Timeline, playback, and persistence are planned.
+The editor defaults to dark mode and provides a white 1280 x 720 drawing page. Drag with the left mouse button to draw pencil strokes. Undo, Redo, and Clear operate on the current session; Clear can be undone. Resizing fits the page without changing artwork coordinates. Use Open, Save, or Save as for .inklapse projects.
 
 Pull requests run Release builds on Windows, macOS, and Linux. These checks verify compilation; interactive drawing and platform behavior still need manual testing.
 
@@ -24,4 +24,6 @@ Use feature/feature-name for working branches and open a pull request targeting 
 
 History: select an entry in the History panel to restore that state. Undo uses Ctrl+Z (Cmd+Z on macOS); redo uses Ctrl+Y or Ctrl+Shift+Z (Cmd equivalents on macOS). Drawing after undo replaces the redo history. History is session-only.
 
-Animation: use + Frame for a blank frame, Duplicate to copy the selected drawing, and Delete frame to remove it (at least one remains). Select a timeline frame to edit it. Play loops at 1-60 FPS; selecting a frame stops playback. Onion skin shows the previous frame in red and next in blue without wrapping at the ends, and is hidden during playback. Frame edits share undo history. Each frame lasts one tick; saving and video export are not available yet.
+Animation: use + Frame for a blank frame, Duplicate to copy the selected drawing, and Delete frame to remove it (at least one remains). Select a timeline frame to edit it. Play loops at 1-60 FPS; selecting a frame stops playback. Onion skin shows the previous frame in red and next in blue without wrapping at the ends, and is hidden during playback. Frame edits share undo history. Each frame lasts one tick; video export is not available yet.
+
+Project files: Open (Ctrl/Cmd+O), Save (Ctrl/Cmd+S), Save as (Ctrl/Cmd+Shift+S). The versioned .inklapse format stores all frames, strokes, fixed canvas dimensions, and FPS. History and onion-skin preferences are session-only. A dot beside the filename marks changes; opening another file or closing offers Save, Discard, and Cancel. Save writes a temporary sibling file before replacing the destination. Current limits are 64 MB, 10,000 frames, and 2 million points.

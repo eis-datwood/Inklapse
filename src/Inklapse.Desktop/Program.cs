@@ -6,6 +6,8 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Styling;
 using Avalonia.Themes.Fluent;
+using Avalonia.Media;
+using Avalonia.Platform.Storage;
 
 namespace Inklapse.Desktop;
 
@@ -38,20 +40,41 @@ public sealed class MainWindow : Window
     public MainWindow()
     {
         Title = "Inklapse";
-        Width = 1100;
-        Height = 760;
+        Width = 1320;
+        Height = 860;
         MinWidth = 900;
-        MinHeight = 480;
+        MinHeight = 640;
+        Background = Brush.Parse("#15171D");
+        FontFamily = new FontFamily("Inter, Segoe UI, sans-serif");
+        FontSize = 13;
+        Styles.Add(new Style(x => x.OfType<Button>())
+        {
+            Setters =
+            {
+                new Setter(Button.CornerRadiusProperty, new CornerRadius(6)),
+                new Setter(Button.PaddingProperty, new Thickness(14, 8)),
+                new Setter(Button.BackgroundProperty, Brush.Parse("#2B2F3A"))
+            }
+        });
+        Styles.Add(new Style(x => x.OfType<ListBoxItem>())
+        {
+            Setters =
+            {
+                new Setter(ListBoxItem.PaddingProperty, new Thickness(14, 12)),
+                new Setter(ListBoxItem.MarginProperty, new Thickness(3)),
+                new Setter(ListBoxItem.CornerRadiusProperty, new CornerRadius(6))
+            }
+        });
         var canvas = new DrawingCanvas();
         var undo = new Button { Content = "Undo", IsEnabled = false };
         var redo = new Button { Content = "Redo", IsEnabled = false };
         var clear = new Button { Content = "Clear", IsEnabled = false };
-        var status = new TextBlock { Margin = new Thickness(20, 12) };
+        var status = new TextBlock { Margin = new Thickness(20, 10), FontSize = 11, Foreground = Brush.Parse("#9098AB") };
         var historyList = new ListBox();
         var updatingHistory = false;
         var frameList = new ListBox
         {
-            Height = 76,
+            Height = 86, Background = Brush.Parse("#101216"),
             ItemsPanel = new Avalonia.Controls.Templates.FuncTemplate<Panel?>(() =>
                 new StackPanel { Orientation = Orientation.Horizontal })
         };
@@ -59,11 +82,113 @@ public sealed class MainWindow : Window
         var addFrame = new Button { Content = "+ Frame" };
         var duplicateFrame = new Button { Content = "Duplicate" };
         var deleteFrame = new Button { Content = "Delete frame" };
-        var play = new Button { Content = "Play" };
+        var play = new Button { Content = "Play", Background = Brush.Parse("#6258DC"), MinWidth = 72 };
         var fps = new NumericUpDown { Minimum = 1, Maximum = 60, Value = 12, Increment = 1, Width = 90 };
-        var onion = new CheckBox { Content = "Onion skin", IsChecked = true };
         var clock = new System.Diagnostics.Stopwatch();
         var timer = new Avalonia.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(16) };
+        string? currentPath = null;
+        object savedState = canvas.DocumentState;
+        double savedFps = 12;
+        bool fileBusy = false, closeApproved = false;
+        bool IsDirty() => canvas.HasActiveStroke || !ReferenceEquals(savedState, canvas.DocumentState) ||
+            (double)(fps.Value ?? 12) != savedFps;
+        var documentName = new TextBlock { MaxWidth = 200, TextTrimming = TextTrimming.CharacterEllipsis, FontSize = 13, Foreground = Brush.Parse("#A8AFBF"), VerticalAlignment = VerticalAlignment.Center };
+        var open = new Button { Content = "Open" };
+        var save = new Button { Content = "Save", Background = Brush.Parse("#6258DC") };
+        var saveAs = new Button { Content = "Save as" };
+        var fileType = new FilePickerFileType("Inklapse project") { Patterns = new[] { "*.inklapse" } };
+        async Task<bool> SaveProject(bool choosePath)
+        {
+            StopPlayback();
+            canvas.CompleteStroke();
+            try
+            {
+                var path = currentPath;
+                if (choosePath || path == null)
+                {
+                    var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+                    {
+                        Title = "Save Inklapse project", SuggestedFileName = currentPath == null ? "Untitled.inklapse" : System.IO.Path.GetFileName(currentPath),
+                        DefaultExtension = "inklapse", FileTypeChoices = new[] { fileType }, ShowOverwritePrompt = true
+                    });
+                    if (file == null) return false;
+                    using (file) path = file.TryGetLocalPath();
+                    if (path == null) throw new InvalidOperationException("Please choose a local file.");
+                }
+                await ProjectStorage.SaveAsync(path, canvas.ExportProject((double)(fps.Value ?? 12)));
+                currentPath = path;
+                savedState = canvas.DocumentState;
+                savedFps = (double)(fps.Value ?? 12);
+                UpdateStatus();
+                return true;
+            }
+            catch (Exception ex)
+            {
+                await EditorDialog.Show(this, "Could not save project", ex.Message, "OK");
+                return false;
+            }
+        }
+        async Task<bool> ConfirmDiscard()
+        {
+            if (!IsDirty()) return true;
+            var choice = await EditorDialog.Show(this, "Save your changes?", "Save this animation before continuing.", "Cancel", "Discard", "Save");
+            return choice == "Discard" || (choice == "Save" && await SaveProject(false));
+        }
+        async Task FileAction(Func<Task> action)
+        {
+            if (fileBusy) return;
+            fileBusy = true;
+            StopPlayback();
+            canvas.CompleteStroke();
+            if (Content is Control content) content.IsEnabled = false;
+            try { await action(); }
+            catch (Exception ex) { await EditorDialog.Show(this, "File operation failed", ex.Message, "OK"); }
+            finally
+            {
+                fileBusy = false;
+                if (Content is Control current) current.IsEnabled = true;
+                UpdateStatus();
+            }
+        }
+        async Task OpenProject()
+        {
+            var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+            {
+                Title = "Open Inklapse project", AllowMultiple = false, FileTypeFilter = new[] { fileType }
+            });
+            if (files.Count == 0) return;
+            try
+            {
+                using var file = files[0];
+                var path = file.TryGetLocalPath() ?? throw new InvalidOperationException("Please choose a local file.");
+                var project = await ProjectStorage.LoadAsync(path);
+                if (!await ConfirmDiscard()) return;
+                project = await ProjectStorage.LoadAsync(path);
+                canvas.LoadProject(project);
+                fps.Value = (decimal)project.Fps;
+                currentPath = path;
+                savedState = canvas.DocumentState;
+                savedFps = project.Fps;
+                UpdateStatus();
+            }
+            catch (Exception ex) { await EditorDialog.Show(this, "Could not open project", ex.Message, "OK"); }
+        }
+        open.Click += async (_, _) => await FileAction(OpenProject);
+        save.Click += async (_, _) => await FileAction(async () => { await SaveProject(false); });
+        saveAs.Click += async (_, _) => await FileAction(async () => { await SaveProject(true); });
+        Closing += async (_, e) =>
+        {
+            if (closeApproved) return;
+            e.Cancel = true;
+            if (fileBusy) return;
+            var canClose = false;
+            await FileAction(async () => { canClose = await ConfirmDiscard(); });
+            if (canClose) { closeApproved = true; Close(); }
+        };
+        fps.ValueChanged += (_, _) => UpdateStatus();
+        var onion = new CheckBox { Content = "Onion skin", IsChecked = true };
+
+
         var playbackStart = 0;
         void StopPlayback()
         {
@@ -107,9 +232,9 @@ public sealed class MainWindow : Window
         var historyPanel = new Grid
         {
             RowDefinitions = new RowDefinitions("Auto,*,Auto"),
-            Margin = new Thickness(0, 0, 20, 0)
+            Margin = new Thickness(12, 0, 12, 0), Background = Brush.Parse("#1D2028")
         };
-        historyPanel.Children.Add(new TextBlock { Text = "History", FontSize = 18, Margin = new Thickness(8) });
+        historyPanel.Children.Add(new TextBlock { Text = "EDIT HISTORY", FontSize = 12, FontWeight = FontWeight.SemiBold, Margin = new Thickness(8) });
         Grid.SetRow(historyList, 1);
         historyPanel.Children.Add(historyList);
         var historyHint = new TextBlock
@@ -133,8 +258,21 @@ public sealed class MainWindow : Window
         var shortcutName = OperatingSystem.IsMacOS() ? "Cmd" : "Ctrl";
         ToolTip.SetTip(undo, $"{shortcutName}+Z");
         ToolTip.SetTip(redo, $"{shortcutName}+Shift+Z / {shortcutName}+Y");
-        AddHandler(KeyDownEvent, (_, e) =>
+        AddHandler(KeyDownEvent, async (_, e) =>
         {
+            if (fileBusy) return;
+            if ((e.KeyModifiers == primary || e.KeyModifiers == (primary | KeyModifiers.Shift)) && e.Key == Key.S)
+            {
+                e.Handled = true;
+                await FileAction(async () => { await SaveProject(e.KeyModifiers.HasFlag(KeyModifiers.Shift)); });
+                return;
+            }
+            if (e.KeyModifiers == primary && e.Key == Key.O)
+            {
+                e.Handled = true;
+                await FileAction(OpenProject);
+                return;
+            }
             if (e.KeyModifiers == primary && e.Key == Key.Z)
             {
                 StopPlayback(); canvas.Undo();
@@ -149,11 +287,13 @@ public sealed class MainWindow : Window
         }, RoutingStrategies.Tunnel);
         void UpdateStatus()
         {
+            documentName.Text = (currentPath == null ? "Untitled animation" : System.IO.Path.GetFileName(currentPath)) + (IsDirty() ? "  •" : "");
+            Title = documentName.Text + " — Inklapse";
             updatingHistory = true;
             historyList.ItemsSource = canvas.HistoryLabels;
             historyList.SelectedIndex = canvas.HistoryPosition;
             if (frameList.ItemCount != canvas.FrameCount)
-                frameList.ItemsSource = Enumerable.Range(1, canvas.FrameCount).Select(i => $"Frame {i}").ToArray();
+                frameList.ItemsSource = Enumerable.Range(1, canvas.FrameCount).Select(i => $"{i:000}").ToArray();
             frameList.SelectedIndex = canvas.SelectedFrame;
             updatingHistory = false;
             deleteFrame.IsEnabled = canvas.FrameCount > 1 && !canvas.IsPlaying;
@@ -161,7 +301,7 @@ public sealed class MainWindow : Window
             undo.IsEnabled = canvas.CanUndo && !canvas.IsPlaying;
             redo.IsEnabled = canvas.CanRedo && !canvas.IsPlaying;
             clear.IsEnabled = canvas.HasDrawing && !canvas.IsPlaying;
-            status.Text = $"1280 × 720 • Frame {canvas.SelectedFrame + 1}/{canvas.FrameCount} • {canvas.StrokeCount} strokes • Unsaved session";
+            status.Text = $"1280 × 720 • Frame {canvas.SelectedFrame + 1}/{canvas.FrameCount} • {canvas.StrokeCount} strokes • {(IsDirty() ? "Modified" : currentPath == null ? "New project" : "Saved")}";
         }
         canvas.DrawingChanged += UpdateStatus;
         undo.Click += (_, _) => canvas.Undo();
@@ -174,21 +314,30 @@ public sealed class MainWindow : Window
             Margin = new Thickness(20),
             Children =
             {
-                new TextBlock { Text = "Inklapse", FontSize = 24, VerticalAlignment = VerticalAlignment.Center },
-                new TextBlock { Text = "Pencil", VerticalAlignment = VerticalAlignment.Center },
+                new TextBlock { Text = "inklapse", FontSize = 24, FontWeight = FontWeight.Bold, Foreground = Brush.Parse("#B7AFFA"), VerticalAlignment = VerticalAlignment.Center },
+                documentName, open, save, saveAs,
                 undo, redo, clear
             }
         };
         var layout = new Grid { RowDefinitions = new RowDefinitions("Auto,*,Auto,Auto") };
         layout.Children.Add(toolbar);
-        canvas.Margin = new Thickness(24, 0);
+        canvas.Margin = new Thickness(30);
         var workspace = new Grid { ColumnDefinitions = new ColumnDefinitions("*,220") };
-        workspace.Children.Add(canvas);
+        var stagePanel = new Grid { RowDefinitions = new RowDefinitions("Auto,*"), Background = Brush.Parse("#101216") };
+        stagePanel.Children.Add(new TextBlock
+        {
+            Text = "STAGE   /   Pencil · 3 px · Black", Margin = new Thickness(20, 14),
+            FontSize = 11, Foreground = Brush.Parse("#9098AB")
+        });
+        Grid.SetRow(canvas, 1);
+        stagePanel.Children.Add(canvas);
+        workspace.Children.Add(stagePanel);
         Grid.SetColumn(historyPanel, 1);
         workspace.Children.Add(historyPanel);
         Grid.SetRow(workspace, 1);
         layout.Children.Add(workspace);
-        var timeline = new StackPanel { Margin = new Thickness(20, 10), Spacing = 8 };
+        var timeline = new StackPanel { Margin = new Thickness(20, 16), Spacing = 12 };
+        timeline.Children.Add(new TextBlock { Text = "TIMELINE", FontSize = 11, FontWeight = FontWeight.SemiBold, Foreground = Brush.Parse("#A8AFBF") });
         timeline.Children.Add(new StackPanel
         {
             Orientation = Orientation.Horizontal, Spacing = 10,

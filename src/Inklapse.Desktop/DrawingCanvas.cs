@@ -19,7 +19,7 @@ public sealed class DrawingCanvas : Control
     public bool OnionSkin { get; set; } = true;
     public bool IsPlaying { get; set; }
     private Snapshot Capture() => new(frames.Select(f => new List<List<Point>>(f)).ToList(), SelectedFrame);
-    private readonly EditHistory<Snapshot> history = new(new(new() { new() }, 0));
+    private EditHistory<Snapshot> history = new(new(new() { new() }, 0));
 
     private List<Point>? activeStroke;
     private IPointer? activePointer;
@@ -196,6 +196,27 @@ public sealed class DrawingCanvas : Control
         frames.RemoveAt(SelectedFrame);
         SelectedFrame = Math.Min(SelectedFrame, FrameCount - 1);
         history.Record("Delete frame", Capture());
+        Changed();
+    }
+
+    public object DocumentState => history.Current;
+    public bool HasActiveStroke => activeStroke != null;
+
+    public ProjectFile ExportProject(double fps)
+    {
+        FinishStroke();
+        return new ProjectFile(1, 1280, 720, fps,
+            frames.Select(f => f.Select(s => s.Select(p => new InkPoint(p.X, p.Y)).ToArray()).ToArray()).ToArray());
+    }
+
+    public void LoadProject(ProjectFile project)
+    {
+        ProjectStorage.Validate(project);
+        var loaded = project.Frames.Select(f => f.Select(s => s.Select(p => new Point(p.X, p.Y)).ToList()).ToList()).ToList();
+        FinishStroke();
+        frames = loaded;
+        SelectedFrame = 0;
+        history = new EditHistory<Snapshot>(Capture());
         Changed();
     }
 

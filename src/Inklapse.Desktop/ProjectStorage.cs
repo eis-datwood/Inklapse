@@ -1,0 +1,65 @@
+﻿using System.Text.Json;
+
+namespace Inklapse.Desktop;
+
+public sealed record InkPoint(double X, double Y);
+public sealed record ProjectFile(int Version, int Width, int Height, double Fps, InkPoint[][][] Frames);
+
+public static class ProjectStorage
+{
+    public static void Validate(ProjectFile project)
+    {
+        if (project.Version != 1) throw new InvalidDataException("This project version is not supported.");
+        if (project.Width != 1280 || project.Height != 720)
+            throw new InvalidDataException("This version supports 1280 × 720 projects.");
+        if (!double.IsFinite(project.Fps) || project.Fps < 1 || project.Fps > 60 ||
+            project.Frames == null || project.Frames.Length is < 1 or > 10000)
+            throw new InvalidDataException("Invalid frame count or playback speed.");
+        long points = 0;
+        foreach (var frame in project.Frames)
+        {
+            if (frame == null) throw new InvalidDataException("A frame is missing.");
+            foreach (var stroke in frame)
+            {
+                if (stroke == null || stroke.Length == 0) throw new InvalidDataException("Invalid stroke.");
+                points += stroke.Length;
+                if (points > 2000000) throw new InvalidDataException("Project exceeds the supported point limit.");
+                foreach (var point in stroke)
+                    if (point == null || !double.IsFinite(point.X) || !double.IsFinite(point.Y) ||
+                        point.X < 0 || point.X > project.Width || point.Y < 0 || point.Y > project.Height)
+                        throw new InvalidDataException("Invalid drawing coordinates.");
+            }
+        }
+    }
+
+    public static async Task<ProjectFile> LoadAsync(string path)
+    {
+        await using var stream = File.OpenRead(path);
+        if (stream.Length > 64 * 1024 * 1024) throw new InvalidDataException("Project exceeds the 64 MB size limit.");
+        var project = await JsonSerializer.DeserializeAsync<ProjectFile>(stream)
+            ?? throw new InvalidDataException("The project is empty.");
+        Validate(project);
+        return project;
+    }
+
+    public static async Task SaveAsync(string path, ProjectFile project)
+    {
+        Validate(project);
+        var temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            await using (var stream = new FileStream(temp, FileMode.CreateNew, FileAccess.Write))
+            {
+                await JsonSerializer.SerializeAsync(stream, project);
+                await stream.FlushAsync();
+                if (stream.Length > 64 * 1024 * 1024)
+                    throw new InvalidDataException("Project exceeds the 64 MB size limit.");
+            }
+            File.Move(temp, path, true);
+        }
+        finally
+        {
+            if (File.Exists(temp)) File.Delete(temp);
+        }
+    }
+}
