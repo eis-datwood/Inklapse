@@ -150,6 +150,16 @@ public sealed class MainWindow : Window
                 UpdateStatus();
             }
         }
+        async Task NewProject()
+        {
+            if (!await ConfirmDiscard()) return;
+            canvas.LoadProject(new ProjectFile(1, 1280, 720, 12, new[] { Array.Empty<InkPoint[]>() }));
+            fps.Value = 12;
+            currentPath = null;
+            savedState = canvas.DocumentState;
+            savedFps = 12;
+            UpdateStatus();
+        }
         async Task OpenProject()
         {
             var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
@@ -261,6 +271,12 @@ public sealed class MainWindow : Window
         AddHandler(KeyDownEvent, async (_, e) =>
         {
             if (fileBusy) return;
+            if (e.KeyModifiers == primary && e.Key == Key.N)
+            {
+                e.Handled = true;
+                await FileAction(NewProject);
+                return;
+            }
             if ((e.KeyModifiers == primary || e.KeyModifiers == (primary | KeyModifiers.Shift)) && e.Key == Key.S)
             {
                 e.Handled = true;
@@ -353,7 +369,79 @@ public sealed class MainWindow : Window
         layout.Children.Add(timeline);
         Grid.SetRow(status, 3);
         layout.Children.Add(status);
-        Content = layout;
+        MenuItem Item(string header, Action action, KeyGesture? gesture = null, Button? source = null)
+        {
+            var item = new MenuItem { Header = header, InputGesture = gesture };
+            item.Click += (_, _) => action();
+            if (source != null)
+                item.Bind(IsEnabledProperty, source.GetObservable(IsEnabledProperty));
+            return item;
+        }
+        var fileMenu = new MenuItem
+        {
+            Header = "_File",
+            Items =
+            {
+                Item("_New animation", async () => await FileAction(NewProject), new KeyGesture(Key.N, primary)),
+                Item("_Open…", async () => await FileAction(OpenProject), new KeyGesture(Key.O, primary)),
+                new Separator(),
+                Item("_Save", async () => await FileAction(async () => { await SaveProject(false); }), new KeyGesture(Key.S, primary)),
+                Item("Save _as…", async () => await FileAction(async () => { await SaveProject(true); }), new KeyGesture(Key.S, primary | KeyModifiers.Shift)),
+                new Separator(),
+                Item("E_xit", Close)
+            }
+        };
+        var editMenu = new MenuItem
+        {
+            Header = "_Edit",
+            Items =
+            {
+                Item("_Undo", () => canvas.Undo(), new KeyGesture(Key.Z, primary), undo),
+                Item("_Redo", () => canvas.Redo(), new KeyGesture(Key.Z, primary | KeyModifiers.Shift), redo),
+                new Separator(),
+                Item("_Clear frame", () => canvas.ClearDrawing(), source: clear)
+            }
+        };
+        var playItem = Item("_Play / Stop", TogglePlayback);
+        var previousItem = Item("_Previous frame", () => { StopPlayback(); canvas.SelectFrame(canvas.SelectedFrame - 1); });
+        var nextItem = Item("_Next frame", () => { StopPlayback(); canvas.SelectFrame(canvas.SelectedFrame + 1); });
+        void UpdateFrameMenus()
+        {
+            previousItem.IsEnabled = canvas.SelectedFrame > 0;
+            nextItem.IsEnabled = canvas.SelectedFrame + 1 < canvas.FrameCount;
+        }
+        canvas.DrawingChanged += UpdateFrameMenus;
+        UpdateFrameMenus();
+        var animationMenu = new MenuItem
+        {
+            Header = "_Animation",
+            Items =
+            {
+                playItem, previousItem, nextItem, new Separator(),
+                Item("_Add blank frame", () => { StopPlayback(); canvas.AddFrame(false); }, source: addFrame),
+                Item("D_uplicate frame", () => { StopPlayback(); canvas.AddFrame(true); }, source: duplicateFrame),
+                Item("_Delete frame", () => { StopPlayback(); canvas.DeleteFrame(); }, source: deleteFrame)
+            }
+        };
+        var onionItem = Item("_Onion skin", () => onion.IsChecked = onion.IsChecked != true);
+        onionItem.Icon = new CheckBox { IsChecked = onion.IsChecked, IsHitTestVisible = false, Focusable = false };
+        onion.IsCheckedChanged += (_, _) => ((CheckBox)onionItem.Icon!).IsChecked = onion.IsChecked;
+        var historyItem = Item("_History panel", () =>
+        {
+            historyPanel.IsVisible = !historyPanel.IsVisible;
+            workspace.ColumnDefinitions[1].Width = new GridLength(historyPanel.IsVisible ? 220 : 0);
+        });
+        var viewMenu = new MenuItem { Header = "_View", Items = { onionItem, historyItem } };
+        var menu = new Menu
+        {
+            Background = Brush.Parse("#1D2028"), Padding = new Thickness(12, 2),
+            Items = { fileMenu, editMenu, animationMenu, viewMenu }
+        };
+        var root = new DockPanel();
+        DockPanel.SetDock(menu, Dock.Top);
+        root.Children.Add(menu);
+        root.Children.Add(layout);
+        Content = root;
         UpdateStatus();
     }
 }
