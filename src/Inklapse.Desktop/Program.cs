@@ -84,6 +84,8 @@ public sealed class MainWindow : Window
         var deleteFrame = new Button { Content = "Delete frame" };
         var play = new Button { Content = "Play", Background = Brush.Parse("#6258DC"), MinWidth = 72 };
         var fps = new NumericUpDown { Minimum = 1, Maximum = 60, Value = 12, Increment = 1, Width = 120, FormatString = "0.##" };
+        var hold = new NumericUpDown { Minimum = 1, Maximum = 1000, Value = 1, Increment = 1, Width = 92, FormatString = "0" };
+        var updatingHold = false;
         var clock = new System.Diagnostics.Stopwatch();
         var timer = new Avalonia.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(16) };
         string? currentPath = null;
@@ -209,6 +211,14 @@ public sealed class MainWindow : Window
             canvas.InvalidateVisual();
             UpdateStatus();
         }
+        hold.ValueChanged += (_, _) =>
+        {
+            if (!updatingHold && hold.Value is { } value)
+            {
+                if (canvas.IsPlaying) StopPlayback();
+                canvas.SetSelectedFrameDuration((int)value);
+            }
+        };
         void TogglePlayback()
         {
             if (canvas.IsPlaying) { StopPlayback(); return; }
@@ -223,7 +233,7 @@ public sealed class MainWindow : Window
         }
         timer.Tick += (_, _) =>
         {
-            var index = PlaybackTiming.FrameAt(clock.Elapsed.TotalSeconds, (double)(fps.Value ?? 12), playbackStart, canvas.FrameCount);
+            var index = PlaybackTiming.FrameAt(clock.Elapsed.TotalSeconds, (double)(fps.Value ?? 12), playbackStart, canvas.FrameDurations);
             if (index != canvas.SelectedFrame) canvas.SelectFrame(index);
         };
         Closed += (_, _) => timer.Stop();
@@ -308,9 +318,11 @@ public sealed class MainWindow : Window
             updatingHistory = true;
             historyList.ItemsSource = canvas.HistoryLabels;
             historyList.SelectedIndex = canvas.HistoryPosition;
-            if (frameList.ItemCount != canvas.FrameCount)
-                frameList.ItemsSource = Enumerable.Range(1, canvas.FrameCount).Select(i => $"{i:000}").ToArray();
+            frameList.ItemsSource = canvas.FrameDurations.Select((duration, i) => $"{i + 1:000}  ·  {duration}t").ToArray();
             frameList.SelectedIndex = canvas.SelectedFrame;
+            updatingHold = true;
+            hold.Value = canvas.SelectedFrameDuration;
+            updatingHold = false;
             updatingHistory = false;
             deleteFrame.IsEnabled = canvas.FrameCount > 1 && !canvas.IsPlaying;
             addFrame.IsEnabled = duplicateFrame.IsEnabled = historyList.IsEnabled = !canvas.IsPlaying;
@@ -360,7 +372,8 @@ public sealed class MainWindow : Window
             Children =
             {
                 addFrame, duplicateFrame, deleteFrame, play,
-                new TextBlock { Text = "FPS", VerticalAlignment = VerticalAlignment.Center }, fps, onion
+                new TextBlock { Text = "FPS", VerticalAlignment = VerticalAlignment.Center }, fps,
+                new TextBlock { Text = "Hold (ticks)", VerticalAlignment = VerticalAlignment.Center }, hold, onion
             }
         });
         timeline.Children.Add(new TextBlock { Text = "Onion skin: previous = red · next = blue. One drawing per frame." });

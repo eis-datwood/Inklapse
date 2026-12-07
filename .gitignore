@@ -6,3 +6,5 @@ riderModule.iml
 .local/
 .idea/
 /.run/
+
+/artifacts/

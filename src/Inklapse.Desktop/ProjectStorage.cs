@@ -3,7 +3,7 @@
 namespace Inklapse.Desktop;
 
 public sealed record InkPoint(double X, double Y);
-public sealed record ProjectFile(int Version, int Width, int Height, double Fps, InkPoint[][][] Frames);
+public sealed record ProjectFile(int Version, int Width, int Height, double Fps, InkPoint[][][] Frames, int[]? FrameDurations = null);
 
 public static class ProjectStorage
 {
@@ -15,6 +15,10 @@ public static class ProjectStorage
         if (!double.IsFinite(project.Fps) || project.Fps < 1 || project.Fps > 60 ||
             project.Frames == null || project.Frames.Length is < 1 or > 10000)
             throw new InvalidDataException("Invalid frame count or playback speed.");
+        if (project.FrameDurations != null &&
+            (project.FrameDurations.Length != project.Frames.Length ||
+             project.FrameDurations.Any(duration => duration is < 1 or > 1000)))
+            throw new InvalidDataException("Invalid frame holds.");
         long points = 0;
         foreach (var frame in project.Frames)
         {

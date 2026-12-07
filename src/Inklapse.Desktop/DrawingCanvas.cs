@@ -11,15 +11,18 @@ public sealed class DrawingCanvas : Control
     private const double DocumentWidth = 1280;
     private const double DocumentHeight = 720;
     private const double PencilWidth = 3;
-    private sealed record Snapshot(List<List<List<Point>>> Frames, int Selected);
+    private sealed record Snapshot(List<List<List<Point>>> Frames, List<int> Durations, int Selected);
     private List<List<List<Point>>> frames = new() { new() };
+    private List<int> durations = new() { 1 };
     private List<List<Point>> strokes { get => frames[SelectedFrame]; set => frames[SelectedFrame] = value; }
     public int SelectedFrame { get; private set; }
     public int FrameCount => frames.Count;
+    public int SelectedFrameDuration => durations[SelectedFrame];
+    public int[] FrameDurations => durations.ToArray();
     public bool OnionSkin { get; set; } = true;
     public bool IsPlaying { get; set; }
-    private Snapshot Capture() => new(frames.Select(f => new List<List<Point>>(f)).ToList(), SelectedFrame);
-    private EditHistory<Snapshot> history = new(new(new() { new() }, 0));
+    private Snapshot Capture() => new(frames.Select(f => new List<List<Point>>(f)).ToList(), new List<int>(durations), SelectedFrame);
+    private EditHistory<Snapshot> history = new(new(new() { new() }, new() { 1 }, 0));
 
     private List<Point>? activeStroke;
     private IPointer? activePointer;
@@ -158,6 +161,7 @@ public sealed class DrawingCanvas : Control
         FinishStroke();
         history.MoveTo(position);
         frames = history.Current.Frames.Select(f => new List<List<Point>>(f)).ToList();
+        durations = new List<int>(history.Current.Durations);
         SelectedFrame = history.Current.Selected;
         Changed();
     }
@@ -184,6 +188,7 @@ public sealed class DrawingCanvas : Control
         FinishStroke();
         var content = duplicate ? new List<List<Point>>(strokes) : new();
         frames.Insert(SelectedFrame + 1, content);
+        durations.Insert(SelectedFrame + 1, duplicate ? SelectedFrameDuration : 1);
         SelectedFrame++;
         history.Record(duplicate ? "Duplicate frame" : "Add frame", Capture());
         Changed();
@@ -194,6 +199,7 @@ public sealed class DrawingCanvas : Control
         FinishStroke();
         if (FrameCount == 1) return;
         frames.RemoveAt(SelectedFrame);
+        durations.RemoveAt(SelectedFrame);
         SelectedFrame = Math.Min(SelectedFrame, FrameCount - 1);
         history.Record("Delete frame", Capture());
         Changed();
@@ -202,11 +208,20 @@ public sealed class DrawingCanvas : Control
     public object DocumentState => history.Current;
     public bool HasActiveStroke => activeStroke != null;
 
+    public void SetSelectedFrameDuration(int duration)
+    {
+        if (duration is < 1 or > 1000 || duration == SelectedFrameDuration) return;
+        FinishStroke();
+        durations[SelectedFrame] = duration;
+        history.Record($"Hold frame {SelectedFrame + 1} for {duration} ticks", Capture());
+        Changed();
+    }
+
     public ProjectFile ExportProject(double fps)
     {
         FinishStroke();
         return new ProjectFile(1, 1280, 720, fps,
-            frames.Select(f => f.Select(s => s.Select(p => new InkPoint(p.X, p.Y)).ToArray()).ToArray()).ToArray());
+            frames.Select(f => f.Select(s => s.Select(p => new InkPoint(p.X, p.Y)).ToArray()).ToArray()).ToArray(), FrameDurations);
     }
 
     public void LoadProject(ProjectFile project)
@@ -215,6 +230,7 @@ public sealed class DrawingCanvas : Control
         var loaded = project.Frames.Select(f => f.Select(s => s.Select(p => new Point(p.X, p.Y)).ToList()).ToList()).ToList();
         FinishStroke();
         frames = loaded;
+        durations = project.FrameDurations?.ToList() ?? Enumerable.Repeat(1, loaded.Count).ToList();
         SelectedFrame = 0;
         history = new EditHistory<Snapshot>(Capture());
         Changed();

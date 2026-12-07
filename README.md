@@ -31,3 +31,7 @@ Project files: Open (Ctrl/Cmd+O), Save (Ctrl/Cmd+S), Save as (Ctrl/Cmd+Shift+S).
 The menu bar provides File (New/Open/Save/Save as/Exit), Edit (Undo/Redo/Clear frame), Animation (playback, frame navigation and edits), and View (onion skin/history panel). Ctrl/Cmd+N starts a new animation with an unsaved-change prompt.
 
 Video export: File > Export video offers MP4/H.264 or WebM/VP9, 720p/1080p, and quality presets. Uses the project FPS and exports one loop without audio or onion skin. Install FFmpeg separately and make it available on PATH, or enter its executable path in the dialog. Encoding runs in the background; the dialog remains open until encoding finishes. FPS stays editable during playback; changing it stops playback.
+
+Frame timing: select a frame and set Hold (ticks). At 12 FPS, 24 ticks holds that drawing for two seconds. Holds are saved and included in playback and video export; older projects default to one tick per frame.
+
+Release packaging: scripts/package.ps1 publishes a self-contained app and copies an FFmpeg executable, its exact corresponding source archive, and license into the release folder. Provide all three paths. Choose an FFmpeg build with libx264 and libvpx-vp9; review its GPL obligations before distributing. The ordinary development build contains no FFmpeg binary.

@@ -6,6 +6,8 @@ namespace Inklapse.Desktop;
 
 public static class VideoExport
 {
+    public static string BundledEncoderPath => Path.Combine(AppContext.BaseDirectory, "tools", OperatingSystem.IsWindows() ? "ffmpeg.exe" : "ffmpeg");
+    public static string ResolveEncoder() => File.Exists(BundledEncoderPath) ? BundledEncoderPath : throw new FileNotFoundException("This build does not include FFmpeg. Use a packaged Inklapse release.", BundledEncoderPath);
     public static async Task Export(ProjectFile project, string path, bool webm, int width, int crf, string encoder)
     {
         ProjectStorage.Validate(project);
@@ -24,8 +26,9 @@ public static class VideoExport
             using var bitmap = new SKBitmap(width, height);
             using var surface = new SKCanvas(bitmap);
             using var paint = new SKPaint { Color = SKColors.Black, StrokeWidth = 3, IsAntialias = true, StrokeCap = SKStrokeCap.Round };
-            foreach (var frame in project.Frames)
+            for (var frameIndex = 0; frameIndex < project.Frames.Length; frameIndex++)
             {
+                var frame = project.Frames[frameIndex];
                 surface.Clear(SKColors.White);
                 surface.Save();
                 surface.Scale((float)width / project.Width);
@@ -38,7 +41,10 @@ public static class VideoExport
                 surface.Restore();
                 using var image = SKImage.FromBitmap(bitmap);
                 using var data = image.Encode(SKEncodedImageFormat.Png, 100);
-                await process.StandardInput.BaseStream.WriteAsync(data.ToArray());
+                var png = data.ToArray();
+                var hold = project.FrameDurations?[frameIndex] ?? 1;
+                for (var tick = 0; tick < hold; tick++)
+                    await process.StandardInput.BaseStream.WriteAsync(png);
             }
             process.StandardInput.Close();
             await process.WaitForExitAsync();
