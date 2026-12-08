@@ -54,6 +54,11 @@ public sealed class MainWindow : Window
     public MainWindow(string? startupProjectPath = null)
     {
         const int defaultFps = 3;
+#if DEBUG
+        const string buildLabel = " [Development build]";
+#else
+        const string buildLabel = "";
+#endif
         var appIconUri = new Uri("avares://Inklapse.Desktop/Assets/AppIcon.png");
         Icon = new WindowIcon(AssetLoader.Open(appIconUri));
         Title = "Inklapse";
@@ -561,7 +566,7 @@ public sealed class MainWindow : Window
         void UpdateStatus()
         {
             documentName.Text = (currentPath == null ? "Untitled animation" : System.IO.Path.GetFileName(currentPath)) + (IsDirty() ? "  •" : "");
-            Title = documentName.Text + " — Inklapse";
+            Title = documentName.Text + " — Inklapse" + buildLabel;
             updatingHistory = true;
             historyList.ItemsSource = canvas.HistoryLabels;
             historyList.SelectedIndex = canvas.HistoryPosition;
@@ -1048,9 +1053,16 @@ public sealed class MainWindow : Window
         });
         var focusMenuItem = Item("_Focused editing", () => toggleFocus(), new KeyGesture(Key.F11));
         var viewMenu = new MenuItem { Header = "_View", Items = { onionItem, historyItem, Item("_Fit canvas", canvas.ResetZoom), focusMenuItem } };
-        var appVersion = typeof(App).Assembly.GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)
-            .OfType<System.Reflection.AssemblyInformationalVersionAttribute>().FirstOrDefault()?.InformationalVersion.Split('+')[0] ?? "development";
-        var helpMenu = new MenuItem { Header = "_Help", Items = { Item("_About Inklapse", async () => await EditorDialog.Show(this, "About Inklapse", $"Version {appVersion}\n\nPackaged Windows builds include FFmpeg under GPLv3. License and source information are in the licenses folder beside the app.", "OK")) } };
+        var informationalVersion = typeof(App).Assembly.GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)
+            .OfType<System.Reflection.AssemblyInformationalVersionAttribute>().FirstOrDefault()?.InformationalVersion ?? "development";
+        var appVersion = informationalVersion.Split('+')[0];
+#if DEBUG
+        var revision = informationalVersion.Split('+').Skip(1).FirstOrDefault();
+        var displayedVersion = $"{appVersion} (development build{(revision == null ? "" : $" {revision[..Math.Min(7, revision.Length)]}")})";
+#else
+        var displayedVersion = appVersion;
+#endif
+        var helpMenu = new MenuItem { Header = "_Help", Items = { Item("_About Inklapse", async () => await EditorDialog.Show(this, "About Inklapse", $"Version {displayedVersion}\n\nPackaged Windows builds include FFmpeg under GPLv3. License and source information are in the licenses folder beside the app.", "OK")) } };
         var menu = new Menu
         {
             Background = Brush.Parse("#1D2028"), Padding = new Thickness(12, 2),
