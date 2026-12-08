@@ -6,7 +6,7 @@ using SkiaSharp;
 public sealed record InkPoint(double X, double Y);
 public sealed record InkStyle(string Color, double Width, double Opacity = 1, double Hardness = 1);
 public sealed record FrameExposure(int Frame, int Start, int Duration);
-public sealed record CanvasObject(Guid Id, string Kind, double X, double Y, double Width, double Height, string? Text = null, string FontFamily = "Arial", double FontSize = 48, string Color = "#161923", string? PngBase64 = null, double Rotation = 0);
+public sealed record CanvasObject(Guid Id, string Kind, double X, double Y, double Width, double Height, string? Text = null, string FontFamily = "Arial", double FontSize = 48, string Color = "#161923", string? PngBase64 = null, double Rotation = 0, string EndColor = "#FFFFFF");
 public sealed record ProjectFile(int Version, int Width, int Height, double Fps, InkPoint[][][] Frames, int[]? FrameDurations = null, InkStyle[][]? StrokeStyles = null, InkPoint[][]? Background = null, InkStyle[]? BackgroundStyles = null, int[]? FrameStarts = null, FrameExposure[]? ExtraExposures = null, CanvasObject[][]? FrameObjects = null, CanvasObject[]? BackgroundObjects = null, bool[]? ExtendToEnd = null);
 
 public static class ProjectStorage
@@ -42,7 +42,7 @@ public static class ProjectStorage
             var ids = new HashSet<Guid>();
             foreach (var item in (objectFrames?.SelectMany(items => items) ?? Enumerable.Empty<CanvasObject>()).Concat(backgroundObjects))
             {
-                if (item == null || item.Id == Guid.Empty || !ids.Add(item.Id) || item.Kind is not ("Text" or "Image") ||
+                if (item == null || item.Id == Guid.Empty || !ids.Add(item.Id) || item.Kind is not ("Text" or "Image" or "Gradient") ||
                     !double.IsFinite(item.X) || !double.IsFinite(item.Y) || !double.IsFinite(item.Width) || !double.IsFinite(item.Height) || !double.IsFinite(item.Rotation) || Math.Abs(item.Rotation) > 36000 ||
                     item.X < 0 || item.Y < 0 || item.Width < 10 || item.Height < 10 || item.X + item.Width > project.Width + 0.001 || item.Y + item.Height > project.Height + 0.001)
                     throw new InvalidDataException("Invalid object bounds or identity.");
@@ -52,6 +52,12 @@ public static class ProjectStorage
                         !double.IsFinite(item.FontSize) || item.FontSize is < 6 or > 300 ||
                         !System.Text.RegularExpressions.Regex.IsMatch(item.Color, "^#[0-9A-Fa-f]{6}$"))
                         throw new InvalidDataException("Invalid text object.");
+                }
+                else if (item.Kind == "Gradient")
+                {
+                    if (item.Color == null || item.EndColor == null || !System.Text.RegularExpressions.Regex.IsMatch(item.Color, "^#[0-9A-Fa-f]{6}$") ||
+                        !System.Text.RegularExpressions.Regex.IsMatch(item.EndColor, "^#[0-9A-Fa-f]{6}$"))
+                        throw new InvalidDataException("Invalid gradient colors.");
                 }
                 else
                 {

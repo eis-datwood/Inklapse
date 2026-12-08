@@ -100,6 +100,13 @@ public static class VideoExport
                         }
                         surface.Restore();
                     }
+                    else if (item.Kind == "Gradient")
+                    {
+                        using var shader = SKShader.CreateLinearGradient(new SKPoint(rect.Left, rect.Top), new SKPoint(rect.Right, rect.Bottom),
+                            new[] { SKColor.Parse(item.Color), SKColor.Parse(item.EndColor) }, null, SKShaderTileMode.Clamp);
+                        using var gradientPaint = new SKPaint { IsAntialias = true, Shader = shader };
+                        surface.DrawRect(rect, gradientPaint);
+                    }
                     surface.Restore();
                 }
                 void DrawStroke(InkPoint[] stroke, InkStyle style)

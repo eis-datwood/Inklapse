@@ -17,15 +17,24 @@ public sealed class ToolGlyph : Control
         switch (Tool)
         {
             case DrawingTool.Select:
-                context.DrawLine(pen, P(5, 4), P(5, 20));
-                context.DrawLine(pen, P(5, 4), P(17, 14));
-                context.DrawLine(pen, P(17, 14), P(11, 15));
-                context.DrawLine(pen, P(11, 15), P(5, 20));
+                context.DrawLine(pen, P(12, 3), P(12, 21));
+                context.DrawLine(pen, P(3, 12), P(21, 12));
+                context.DrawLine(pen, P(12, 3), P(9, 6));
+                context.DrawLine(pen, P(12, 3), P(15, 6));
+                context.DrawLine(pen, P(12, 21), P(9, 18));
+                context.DrawLine(pen, P(12, 21), P(15, 18));
+                context.DrawLine(pen, P(3, 12), P(6, 9));
+                context.DrawLine(pen, P(3, 12), P(6, 15));
+                context.DrawLine(pen, P(21, 12), P(18, 9));
+                context.DrawLine(pen, P(21, 12), P(18, 15));
+                break;
+            case DrawingTool.Marquee:
+                context.DrawRectangle(null, new Pen(brush, 1.6, dashStyle: DashStyle.Dash), new Rect(P(4, 5), P(20, 19)));
                 break;
             case DrawingTool.Pencil:
-                context.DrawLine(pen, P(5, 19), P(18, 6));
-                context.DrawLine(pen, P(3, 21), P(7, 20));
-                context.DrawLine(pen, P(17, 5), P(20, 8));
+                context.DrawLine(new Pen(brush, 3.5, lineCap: PenLineCap.Round), P(6, 18), P(17, 6));
+                context.DrawEllipse(brush, null, P(5, 19), 3, 2);
+                context.DrawLine(pen, P(16, 5), P(20, 9));
                 break;
             case DrawingTool.Line:
                 context.DrawLine(pen, P(4, 20), P(20, 4));
@@ -39,8 +48,19 @@ public sealed class ToolGlyph : Control
                 context.DrawEllipse(null, pen, P(12, 12), 9, 7);
                 break;
             case DrawingTool.Eraser:
-                context.DrawRectangle(null, pen, new Rect(P(5, 8), P(19, 18)));
-                context.DrawLine(pen, P(8, 15), P(16, 8));
+                context.DrawLine(pen, P(5, 17), P(15, 5));
+                context.DrawLine(pen, P(15, 5), P(21, 11));
+                context.DrawLine(pen, P(21, 11), P(11, 21));
+                context.DrawLine(pen, P(11, 21), P(5, 17));
+                context.DrawLine(pen, P(8, 14), P(14, 20));
+                break;
+            case DrawingTool.Gradient:
+                context.DrawRectangle(null, pen, new Rect(P(3, 5), P(21, 19)));
+                context.FillRectangle(new LinearGradientBrush
+                {
+                    StartPoint = RelativePoint.TopLeft, EndPoint = new RelativePoint(1, 0, RelativeUnit.Relative),
+                    GradientStops = { new GradientStop(Colors.White, 0), new GradientStop(Colors.Transparent, 1) }
+                }, new Rect(P(5, 7), P(19, 17)));
                 break;
             case DrawingTool.Text:
                 context.DrawLine(pen, P(4, 5), P(20, 5));

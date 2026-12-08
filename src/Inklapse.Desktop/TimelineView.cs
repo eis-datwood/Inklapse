@@ -483,6 +483,15 @@ public sealed class TimelineView : Grid
                         FlowDirection.LeftToRight, typeface, Math.Max(5, item.FontSize * Bounds.Height / 720), Brush.Parse(item.Color));
                     context.DrawText(text, rect.TopLeft);
                 }
+                else if (item.Kind == "Gradient")
+                {
+                    var gradient = new LinearGradientBrush
+                    {
+                        StartPoint = RelativePoint.TopLeft, EndPoint = RelativePoint.BottomRight,
+                        GradientStops = { new GradientStop(Color.Parse(item.Color), 0), new GradientStop(Color.Parse(item.EndColor), 1) }
+                    };
+                    context.FillRectangle(gradient, rect);
+                }
             }
 
             void Draw(InkPoint[][] strokes, InkStyle[] styles)

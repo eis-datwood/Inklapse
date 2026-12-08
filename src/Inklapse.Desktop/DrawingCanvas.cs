@@ -5,7 +5,7 @@ using Avalonia.Media;
 
 namespace Inklapse.Desktop;
 
-public enum DrawingTool { Select, Pencil, Line, Rectangle, Ellipse, Eraser, Text, Image }
+public enum DrawingTool { Select, Marquee, Pencil, Eraser, Gradient, Text, Rectangle, Ellipse, Line, Image }
 
 /// <summary>A fixed-size drawing surface fitted to the available viewport.</summary>
 public sealed class DrawingCanvas : Control
@@ -32,7 +32,7 @@ public sealed class DrawingCanvas : Control
     public bool EditBackground
     {
         get => editBackground;
-        set { if (editBackground == value) return; editBackground = value; SelectedObjectId = null; InvalidateVisual(); }
+        set { if (editBackground == value) return; editBackground = value; SelectedObjectId = null; marqueeSelection = null; InvalidateVisual(); }
     }
     private List<List<Point>> strokes { get => EditBackground ? background : frames[SelectedFrame]; set { if (EditBackground) background = value; else frames[SelectedFrame] = value; } }
     private List<InkStyle> currentStyles { get => EditBackground ? backgroundStyles : styles[SelectedFrame]; set { if (EditBackground) backgroundStyles = value; else styles[SelectedFrame] = value; } }
@@ -57,6 +57,7 @@ public sealed class DrawingCanvas : Control
     public bool OnionSkin { get; set; } = true;
     public bool IsPlaying { get; set; }
     public InkStyle CurrentStyle { get; set; } = new("#161923", 3);
+    public string GradientEndColor { get; set; } = "#FFFFFF";
     public DrawingTool Tool { get; set; } = DrawingTool.Pencil;
     public double EraserRadius { get; set; } = 12;
     public Guid? SelectedObjectId { get; private set; }
@@ -64,6 +65,14 @@ public sealed class DrawingCanvas : Control
     public int ObjectCount => currentObjects.Count;
     public Point LastDocumentPoint { get; private set; } = new(320, 180);
     private Point shapeStart;
+    private Rect? marqueeSelection;
+    private Point marqueeStart;
+    private IPointer? marqueePointer;
+    private Point gradientStart;
+    private Point? gradientEnd;
+    private IPointer? gradientPointer;
+    public bool HasMarqueeSelection => marqueeSelection.HasValue;
+    public void ClearMarqueeSelection() { marqueeSelection = null; InvalidateVisual(); }
     private Snapshot Capture() => new(frames.Select(f => new List<List<Point>>(f)).ToList(), styles.Select(s => new List<InkStyle>(s)).ToList(), objects.Select(items => new List<CanvasObject>(items)).ToList(), new List<int>(durations), new List<int>(starts), new List<FrameExposure>(extraExposures), SelectedFrame, SelectedExposure, new List<List<Point>>(background), new List<InkStyle>(backgroundStyles), new List<CanvasObject>(backgroundObjects), new List<bool>(extendToEnd));
     private EditHistory<Snapshot> history = new(new(new() { new() }, new() { new() }, new() { new() }, new() { 1 }, new() { 0 }, new(), 0, 0, new(), new(), new(), new() { false }));
 
@@ -226,9 +235,29 @@ public sealed class DrawingCanvas : Control
                         context.DrawEllipse(Brushes.White, pen, new Point(rect.Center.X, rect.Top - 24), 6, 6);
                     }
                 }
+                if (gradientEnd is { } end)
+                {
+                    var gradientPreview = RectangleBetween(gradientStart, end);
+                    if (gradientPreview.Width >= 1 && gradientPreview.Height >= 1)
+                        context.FillRectangle(GradientBrush(CurrentStyle.Color, GradientEndColor), new Rect(page.X + gradientPreview.X * Scale, page.Y + gradientPreview.Y * Scale, gradientPreview.Width * Scale, gradientPreview.Height * Scale));
+                }
+                if (marqueeSelection is { } marquee)
+                {
+                    var rect = new Rect(page.X + marquee.X * Scale, page.Y + marquee.Y * Scale, marquee.Width * Scale, marquee.Height * Scale);
+                    context.DrawRectangle(null, new Pen(Brushes.Black, 3), rect);
+                    context.DrawRectangle(null, new Pen(Brushes.White, 1, dashStyle: DashStyle.Dash), rect);
+                }
             }
         }
     }
+
+    private static Rect RectangleBetween(Point a, Point b) => new(Math.Min(a.X, b.X), Math.Min(a.Y, b.Y), Math.Abs(a.X - b.X), Math.Abs(a.Y - b.Y));
+    private static LinearGradientBrush GradientBrush(string startColor, string endColor) => new()
+    {
+        StartPoint = RelativePoint.TopLeft,
+        EndPoint = RelativePoint.BottomRight,
+        GradientStops = { new GradientStop(Color.Parse(startColor), 0), new GradientStop(Color.Parse(endColor), 1) }
+    };
 
     private Rect ObjectRect(CanvasObject item, Rect page) => new(page.X + item.X * Scale, page.Y + item.Y * Scale, item.Width * Scale, item.Height * Scale);
     private static Matrix ObjectTransform(CanvasObject item, Rect rect) => Matrix.CreateTranslation(-rect.Center.X, -rect.Center.Y) * Matrix.CreateRotation(item.Rotation * Math.PI / 180) * Matrix.CreateTranslation(rect.Center.X, rect.Center.Y);
@@ -285,6 +314,8 @@ public sealed class DrawingCanvas : Control
                     }
                 }
             }
+            else if (item.Kind == "Gradient")
+                context.FillRectangle(GradientBrush(item.Color, item.EndColor), rect);
         }
     }
 
@@ -378,6 +409,26 @@ public sealed class DrawingCanvas : Control
 
         var documentPoint = DocumentPoint(position);
         LastDocumentPoint = documentPoint;
+        if (Tool == DrawingTool.Marquee)
+        {
+            marqueeStart = documentPoint;
+            marqueeSelection = new Rect(documentPoint, documentPoint);
+            marqueePointer = e.Pointer;
+            e.Pointer.Capture(this);
+            InvalidateVisual();
+            e.Handled = true;
+            return;
+        }
+        if (Tool == DrawingTool.Gradient)
+        {
+            gradientStart = documentPoint;
+            gradientEnd = documentPoint;
+            gradientPointer = e.Pointer;
+            e.Pointer.Capture(this);
+            InvalidateVisual();
+            e.Handled = true;
+            return;
+        }
         if (Tool == DrawingTool.Eraser)
         {
             eraserPreview = documentPoint;
@@ -515,6 +566,20 @@ public sealed class DrawingCanvas : Control
             e.Handled = true;
             return;
         }
+        if (e.Pointer == marqueePointer)
+        {
+            marqueeSelection = RectangleBetween(marqueeStart, DocumentPoint(e.GetPosition(this)));
+            InvalidateVisual();
+            e.Handled = true;
+            return;
+        }
+        if (e.Pointer == gradientPointer)
+        {
+            gradientEnd = DocumentPoint(e.GetPosition(this));
+            InvalidateVisual();
+            e.Handled = true;
+            return;
+        }
         if (activeStroke == null || e.Pointer != activePointer)
             return;
         var point = DocumentPoint(e.GetPosition(this));
@@ -558,6 +623,34 @@ public sealed class DrawingCanvas : Control
             e.Handled = true;
             return;
         }
+        if (e.Pointer == marqueePointer)
+        {
+            marqueeSelection = RectangleBetween(marqueeStart, DocumentPoint(e.GetPosition(this)));
+            marqueePointer = null;
+            e.Pointer.Capture(null);
+            InvalidateVisual();
+            e.Handled = true;
+            return;
+        }
+        if (e.Pointer == gradientPointer)
+        {
+            var rect = RectangleBetween(gradientStart, DocumentPoint(e.GetPosition(this)));
+            gradientPointer = null;
+            gradientEnd = null;
+            e.Pointer.Capture(null);
+            if (rect.Width >= 10 && rect.Height >= 10)
+            {
+                var item = new CanvasObject(Guid.NewGuid(), "Gradient", rect.X, rect.Y, rect.Width, rect.Height,
+                    Color: CurrentStyle.Color, EndColor: GradientEndColor);
+                currentObjects.Add(item);
+                SelectedObjectId = item.Id;
+                history.Record("Add gradient", Capture());
+                Changed();
+            }
+            else InvalidateVisual();
+            e.Handled = true;
+            return;
+        }
         if (e.Pointer != activePointer || e.InitialPressMouseButton != MouseButton.Left)
             return;
         var point = DocumentPoint(e.GetPosition(this));
@@ -575,6 +668,8 @@ public sealed class DrawingCanvas : Control
     {
         base.OnPointerCaptureLost(e);
         if (e.Pointer == panPointer) { panPointer = null; return; }
+        if (e.Pointer == marqueePointer) marqueePointer = null;
+        if (e.Pointer == gradientPointer) { gradientPointer = null; gradientEnd = null; }
         FinishObjectDrag();
         FinishStroke();
         Changed();
@@ -666,6 +761,7 @@ public sealed class DrawingCanvas : Control
         extraExposures = new List<FrameExposure>(history.Current.ExtraExposures);
         SelectedFrame = history.Current.Selected;
         SelectedExposure = history.Current.SelectedExposure;
+        marqueeSelection = null;
         Changed();
     }
 
@@ -735,6 +831,27 @@ public sealed class DrawingCanvas : Control
         if (currentObjects.RemoveAll(item => item.Id == SelectedObjectId) == 0) return;
         SelectedObjectId = null;
         history.Record("Delete object", Capture());
+        Changed();
+    }
+
+    public void DeleteMarqueeContents()
+    {
+        if (marqueeSelection is not { } rect || rect.Width < 1 || rect.Height < 1) return;
+        FinishStroke();
+        var removedObjects = currentObjects.RemoveAll(item => rect.Contains(new Point(item.X, item.Y)) && rect.Contains(new Point(item.X + item.Width, item.Y + item.Height)));
+        var removedStrokes = 0;
+        for (var index = strokes.Count - 1; index >= 0; index--)
+        {
+            if (!strokes[index].All(rect.Contains)) continue;
+            strokes.RemoveAt(index);
+            currentStyles.RemoveAt(index);
+            removedStrokes++;
+        }
+        marqueeSelection = null;
+        if (removedObjects + removedStrokes == 0) { InvalidateVisual(); return; }
+        SelectedObjectId = null;
+        strokeGeometryCache.Clear();
+        history.Record("Delete marquee contents", Capture());
         Changed();
     }
 
@@ -817,6 +934,7 @@ public sealed class DrawingCanvas : Control
         SelectedFrame = index;
         SelectedExposure = index;
         SelectedObjectId = null;
+        marqueeSelection = null;
         PlaybackFrameIndex = index;
         Changed();
     }
@@ -836,6 +954,7 @@ public sealed class DrawingCanvas : Control
         extraExposures = extraExposures.Select(clip => clip.Frame >= added ? clip with { Frame = clip.Frame + 1 } : clip).ToList();
         SelectedFrame++;
         SelectedExposure = SelectedFrame;
+        marqueeSelection = null;
         history.Record(duplicate ? "Duplicate frame" : "Add frame", Capture());
         Changed();
     }
@@ -855,6 +974,7 @@ public sealed class DrawingCanvas : Control
         SelectedFrame = Math.Min(SelectedFrame, FrameCount - 1);
         SelectedExposure = SelectedFrame;
         SelectedObjectId = null;
+        marqueeSelection = null;
         history.Record("Delete frame", Capture());
         Changed();
     }
@@ -875,6 +995,7 @@ public sealed class DrawingCanvas : Control
         SelectedFrame = GetExposure(id).Frame;
         SelectedObjectId = null;
         PlaybackFrameIndex = SelectedFrame;
+        marqueeSelection = null;
         Changed();
     }
 
@@ -986,6 +1107,7 @@ public sealed class DrawingCanvas : Control
         SelectedFrame = to;
         SelectedExposure = to;
         SelectedObjectId = null;
+        marqueeSelection = null;
         history.Record($"Move frame {from + 1} to {to + 1}", Capture());
         Changed();
     }
@@ -1062,6 +1184,7 @@ public sealed class DrawingCanvas : Control
         SelectedExposure = 0;
         SelectedObjectId = null;
         ResetZoom();
+        marqueeSelection = null;
         foreach (var image in imageCache.Values) image.Dispose();
         imageCache.Clear();
         strokeGeometryCache.Clear();
