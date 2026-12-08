@@ -44,7 +44,9 @@ Development export uses tools/ffmpeg beside the app when packaged, then an FFmpe
 
 Drawing tools: choose Pencil, Line, Rectangle, or Ellipse from the Tools panel. Set stroke width and choose a color preset, or click Choose color for a visual spectrum, hue slider, RGB/HSV controls, and hex entry. New strokes keep their own color and width when saved or exported. The timeline displays held frames as wider blocks; Hold (ticks) remains the precise duration control.
 
-The Tools panel now has vector icons and direct color swatches. Edit background draws persistent artwork that appears on every frame; turn it off to edit the selected frame. The background is saved in .inklapse files and included in video export. The timeline separates the background from foreground exposures; a frame's Hold (ticks) sets when the following foreground drawing starts.
+The Tools panel now has vector icons and direct color swatches. Edit background lets you draw and place editable images or text on a persistent background visible on every frame; turn it off to edit the selected frame. The background is saved in .inklapse files and included in video export. The timeline separates the background from foreground exposures; a frame's Hold (ticks) sets when the following foreground drawing starts.
+
+Timeline rows have an ∞ checkbox that keeps the last block on that row visible through the current end of the animation, including as you add later frames. Use Animation > Extend all rows to end (once) to lengthen each row's last block to the current end without enabling future automatic extension. Both changes can be undone and are saved with the project.
 
 The drawing workspace uses a compact icon rail with a Brushes flyout containing stroke previews, size, opacity, and color. Fine liner, Hard round, Marker, and Broad stroke presets set real stroke size and opacity. The selected preset highlight clears when size or opacity is customized. Opacity is saved per stroke and used in video export.
 

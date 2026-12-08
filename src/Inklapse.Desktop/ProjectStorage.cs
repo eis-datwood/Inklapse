@@ -7,7 +7,7 @@ public sealed record InkPoint(double X, double Y);
 public sealed record InkStyle(string Color, double Width, double Opacity = 1, double Hardness = 1);
 public sealed record FrameExposure(int Frame, int Start, int Duration);
 public sealed record CanvasObject(Guid Id, string Kind, double X, double Y, double Width, double Height, string? Text = null, string FontFamily = "Arial", double FontSize = 48, string Color = "#161923", string? PngBase64 = null, double Rotation = 0);
-public sealed record ProjectFile(int Version, int Width, int Height, double Fps, InkPoint[][][] Frames, int[]? FrameDurations = null, InkStyle[][]? StrokeStyles = null, InkPoint[][]? Background = null, InkStyle[]? BackgroundStyles = null, int[]? FrameStarts = null, FrameExposure[]? ExtraExposures = null, CanvasObject[][]? FrameObjects = null);
+public sealed record ProjectFile(int Version, int Width, int Height, double Fps, InkPoint[][][] Frames, int[]? FrameDurations = null, InkStyle[][]? StrokeStyles = null, InkPoint[][]? Background = null, InkStyle[]? BackgroundStyles = null, int[]? FrameStarts = null, FrameExposure[]? ExtraExposures = null, CanvasObject[][]? FrameObjects = null, CanvasObject[]? BackgroundObjects = null, bool[]? ExtendToEnd = null);
 
 public static class ProjectStorage
 {
@@ -21,21 +21,26 @@ public static class ProjectStorage
             throw new InvalidDataException("Invalid frame count or playback speed.");
         if (project.FrameDurations != null &&
             (project.FrameDurations.Length != project.Frames.Length ||
-             project.FrameDurations.Any(duration => duration is < 1 or > 1000)))
+             project.FrameDurations.Any(duration => duration is < 1 or > 1001000)))
             throw new InvalidDataException("Invalid frame holds.");
         if (project.FrameStarts != null &&
             (project.FrameStarts.Length != project.Frames.Length || project.FrameStarts.Any(start => start is < 0 or > 1000000)))
             throw new InvalidDataException("Invalid frame positions.");
         if (project.ExtraExposures is { } extras &&
-            (extras.Length > 100000 || extras.Any(clip => clip == null || clip.Frame < 0 || clip.Frame >= project.Frames.Length || clip.Start is < 0 or > 1000000 || clip.Duration is < 1 or > 1000)))
+            (extras.Length > 100000 || extras.Any(clip => clip == null || clip.Frame < 0 || clip.Frame >= project.Frames.Length || clip.Start is < 0 or > 1000000 || clip.Duration is < 1 or > 1001000)))
             throw new InvalidDataException("Invalid repeated frame exposures.");
-        if (project.FrameObjects is { } objectFrames)
+        if (project.ExtendToEnd != null && project.ExtendToEnd.Length != project.Frames.Length)
+            throw new InvalidDataException("Invalid row hold settings.");
+        if (project.FrameObjects != null || project.BackgroundObjects != null)
         {
-            if (objectFrames.Length != project.Frames.Length || objectFrames.Any(items => items == null) || objectFrames.Sum(items => items.Length) > 10000)
+            var objectFrames = project.FrameObjects;
+            var backgroundObjects = project.BackgroundObjects ?? Array.Empty<CanvasObject>();
+            if (objectFrames != null && (objectFrames.Length != project.Frames.Length || objectFrames.Any(items => items == null)) ||
+                (objectFrames?.Sum(items => items.Length) ?? 0) + backgroundObjects.Length > 10000)
                 throw new InvalidDataException("Invalid frame objects.");
             long imageBytes = 0;
             var ids = new HashSet<Guid>();
-            foreach (var item in objectFrames.SelectMany(items => items))
+            foreach (var item in (objectFrames?.SelectMany(items => items) ?? Enumerable.Empty<CanvasObject>()).Concat(backgroundObjects))
             {
                 if (item == null || item.Id == Guid.Empty || !ids.Add(item.Id) || item.Kind is not ("Text" or "Image") ||
                     !double.IsFinite(item.X) || !double.IsFinite(item.Y) || !double.IsFinite(item.Width) || !double.IsFinite(item.Height) || !double.IsFinite(item.Rotation) || Math.Abs(item.Rotation) > 36000 ||

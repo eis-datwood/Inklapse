@@ -56,6 +56,8 @@ public static class VideoExport
                 if (project.Background != null)
                     for (var backgroundIndex = 0; backgroundIndex < project.Background.Length; backgroundIndex++)
                         DrawStroke(project.Background[backgroundIndex], project.BackgroundStyles![backgroundIndex]);
+                if (project.BackgroundObjects != null)
+                    foreach (var item in project.BackgroundObjects) DrawObject(item);
                 foreach (var frameIndex in PlaybackTiming.ActiveFramesAt(tick, clips))
                 {
                     for (var strokeIndex = 0; strokeIndex < project.Frames[frameIndex].Length; strokeIndex++)

@@ -39,6 +39,8 @@ public sealed class TimelineView : Grid
     public Action<int>? SelectExposure { get; set; }
     public Action<int, int>? CopyExposure { get; set; }
     public Action? SelectBackground { get; set; }
+    public Func<int, bool>? RowExtendsToEnd { get; set; }
+    public Action<int, bool>? SetRowExtendsToEnd { get; set; }
 
     public TimelineView()
     {
@@ -220,7 +222,11 @@ public sealed class TimelineView : Grid
         ToolTip.SetTip(track, "Select a clip, then Ctrl+click empty space on this row to repeat it here");
         ToolTip.SetTip(rowHandle, "Drag to reorder this frame row");
         row.Children.Add(rowHandle);
-        row.Children.Add(new TextBlock { Text = $"FRAME {frameIndex + 1:000}", Margin = new Thickness(8, 13, 0, 0), FontSize = 10, IsHitTestVisible = false, Foreground = Brush.Parse(frameIndex == selected ? "#D1CAFF" : "#9FA8BC") });
+        row.Children.Add(new TextBlock { Text = $"F {frameIndex + 1:000}", Margin = new Thickness(8, 13, 0, 0), FontSize = 10, IsHitTestVisible = false, Foreground = Brush.Parse(frameIndex == selected ? "#D1CAFF" : "#9FA8BC") });
+        var keepVisible = new CheckBox { Content = "∞", IsChecked = RowExtendsToEnd?.Invoke(frameIndex) == true, Margin = new Thickness(54, 7, 0, 0), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, FontSize = 16 };
+        ToolTip.SetTip(keepVisible, "Keep this row's last block visible until the end as the timeline grows");
+        keepVisible.IsCheckedChanged += (_, _) => SetRowExtendsToEnd?.Invoke(frameIndex, keepVisible.IsChecked == true);
+        row.Children.Add(keepVisible);
 
         track.PointerPressed += (_, e) =>
         {
@@ -290,7 +296,7 @@ public sealed class TimelineView : Grid
         var width = duration * tickWidth;
         var isSelected = id == selectedExposure;
         var clip = new Canvas { Width = width, Height = 36, Background = Brush.Parse(isSelected ? "#6554D9" : "#3E607F"), ClipToBounds = true };
-        ToolTip.SetTip(clip, $"Frame {frameIndex + 1} · tick {start} · {duration} tick(s). Drag the middle to move; drag either bright edge to trim.");
+        ToolTip.SetTip(clip, $"Frame {frameIndex + 1} · tick {start} · {duration} tick(s){(RowExtendsToEnd?.Invoke(frameIndex) == true ? " · row extends to end" : "")}. Drag the middle to move; drag either bright edge to trim.");
         var thumbnail = new FrameThumbnail(project!, frameIndex) { Width = 34, Height = 30, IsHitTestVisible = false };
         Canvas.SetLeft(thumbnail, 12);
         Canvas.SetTop(thumbnail, 3);
@@ -374,7 +380,7 @@ public sealed class TimelineView : Grid
             switch (mode)
             {
                 case DragMode.TrimStart:
-                    var min = Math.Max(-start, duration - 1000);
+                    var min = Math.Max(-start, duration - 1001000);
                     var max = Math.Min(1000000 - start, duration - 1);
                     var shift = Math.Clamp(tickDelta, min, max);
                     newStart = start + shift;
@@ -383,7 +389,7 @@ public sealed class TimelineView : Grid
                     ShowGuide(newStart);
                     break;
                 case DragMode.TrimEnd:
-                    newDuration = Math.Clamp(duration + tickDelta, 1, 1000);
+                    newDuration = Math.Clamp(duration + tickDelta, 1, 1001000);
                     Preview(left, newDuration * tickWidth);
                     ShowGuide(start + newDuration);
                     break;
@@ -447,32 +453,35 @@ public sealed class TimelineView : Grid
             base.Render(context);
             context.FillRectangle(Brushes.White, Bounds);
             Draw(project.Background ?? Array.Empty<InkPoint[]>(), project.BackgroundStyles ?? Array.Empty<InkStyle>());
+            if (project.BackgroundObjects != null)
+                foreach (var item in project.BackgroundObjects) DrawItem(item);
             Draw(project.Frames[frameIndex], project.StrokeStyles![frameIndex]);
             if (project.FrameObjects != null)
-            {
                 foreach (var item in project.FrameObjects[frameIndex])
+                    DrawItem(item);
+
+            void DrawItem(CanvasObject item)
+            {
+                var rect = new Rect(item.X * Bounds.Width / 1280, item.Y * Bounds.Height / 720,
+                    item.Width * Bounds.Width / 1280, item.Height * Bounds.Height / 720);
+                using var transform = context.PushTransform(Matrix.CreateTranslation(-rect.Center.X, -rect.Center.Y) *
+                    Matrix.CreateRotation(item.Rotation * Math.PI / 180) * Matrix.CreateTranslation(rect.Center.X, rect.Center.Y));
+                if (item.Kind == "Image" && item.PngBase64 != null)
                 {
-                    var rect = new Rect(item.X * Bounds.Width / 1280, item.Y * Bounds.Height / 720,
-                        item.Width * Bounds.Width / 1280, item.Height * Bounds.Height / 720);
-                    using var transform = context.PushTransform(Matrix.CreateTranslation(-rect.Center.X, -rect.Center.Y) *
-                        Matrix.CreateRotation(item.Rotation * Math.PI / 180) * Matrix.CreateTranslation(rect.Center.X, rect.Center.Y));
-                    if (item.Kind == "Image" && item.PngBase64 != null)
+                    if (!images.TryGetValue(item.Id, out var image))
                     {
-                        if (!images.TryGetValue(item.Id, out var image))
-                        {
-                            using var stream = new MemoryStream(Convert.FromBase64String(item.PngBase64));
-                            image = new Avalonia.Media.Imaging.Bitmap(stream);
-                            images[item.Id] = image;
-                        }
-                        context.DrawImage(image, rect);
+                        using var stream = new MemoryStream(Convert.FromBase64String(item.PngBase64));
+                        image = new Avalonia.Media.Imaging.Bitmap(stream);
+                        images[item.Id] = image;
                     }
-                    else if (item.Kind == "Text")
-                    {
-                        var typeface = new Typeface(new FontFamily(item.FontFamily));
-                        var text = new FormattedText(item.Text ?? "", System.Globalization.CultureInfo.CurrentCulture,
-                            FlowDirection.LeftToRight, typeface, Math.Max(5, item.FontSize * Bounds.Height / 720), Brush.Parse(item.Color));
-                        context.DrawText(text, rect.TopLeft);
-                    }
+                    context.DrawImage(image, rect);
+                }
+                else if (item.Kind == "Text")
+                {
+                    var typeface = new Typeface(new FontFamily(item.FontFamily));
+                    var text = new FormattedText(item.Text ?? "", System.Globalization.CultureInfo.CurrentCulture,
+                        FlowDirection.LeftToRight, typeface, Math.Max(5, item.FontSize * Bounds.Height / 720), Brush.Parse(item.Color));
+                    context.DrawText(text, rect.TopLeft);
                 }
             }
 

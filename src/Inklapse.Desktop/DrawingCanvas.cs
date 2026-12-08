@@ -17,7 +17,7 @@ public sealed class DrawingCanvas : Control
     private const double DocumentWidth = 1280;
     private const double DocumentHeight = 720;
     private const double PencilWidth = 3;
-    private sealed record Snapshot(List<List<List<Point>>> Frames, List<List<InkStyle>> Styles, List<List<CanvasObject>> Objects, List<int> Durations, List<int> Starts, List<FrameExposure> ExtraExposures, int Selected, int SelectedExposure, List<List<Point>> Background, List<InkStyle> BackgroundStyles);
+    private sealed record Snapshot(List<List<List<Point>>> Frames, List<List<InkStyle>> Styles, List<List<CanvasObject>> Objects, List<int> Durations, List<int> Starts, List<FrameExposure> ExtraExposures, int Selected, int SelectedExposure, List<List<Point>> Background, List<InkStyle> BackgroundStyles, List<CanvasObject> BackgroundObjects, List<bool> ExtendToEnd);
     private List<List<List<Point>>> frames = new() { new() };
     private List<List<InkStyle>> styles = new() { new() };
     private List<List<CanvasObject>> objects = new() { new() };
@@ -26,9 +26,17 @@ public sealed class DrawingCanvas : Control
     private List<FrameExposure> extraExposures = new();
     private List<List<Point>> background = new();
     private List<InkStyle> backgroundStyles = new();
-    public bool EditBackground { get; set; }
+    private List<CanvasObject> backgroundObjects = new();
+    private List<bool> extendToEnd = new() { false };
+    private bool editBackground;
+    public bool EditBackground
+    {
+        get => editBackground;
+        set { if (editBackground == value) return; editBackground = value; SelectedObjectId = null; InvalidateVisual(); }
+    }
     private List<List<Point>> strokes { get => EditBackground ? background : frames[SelectedFrame]; set { if (EditBackground) background = value; else frames[SelectedFrame] = value; } }
     private List<InkStyle> currentStyles { get => EditBackground ? backgroundStyles : styles[SelectedFrame]; set { if (EditBackground) backgroundStyles = value; else styles[SelectedFrame] = value; } }
+    private List<CanvasObject> currentObjects => EditBackground ? backgroundObjects : objects[SelectedFrame];
     public int SelectedFrame { get; private set; }
     public int SelectedExposure { get; private set; }
     public int FrameCount => frames.Count;
@@ -38,8 +46,10 @@ public sealed class DrawingCanvas : Control
     public int SelectedExposureStart => GetExposure(SelectedExposure).Start;
     public int[] FrameDurations => durations.ToArray();
     public int[] FrameStarts => starts.ToArray();
-    public FrameExposure[] Exposures => Enumerable.Range(0, FrameCount).Select(i => new FrameExposure(i, starts[i], durations[i]))
-        .Concat(extraExposures).OrderBy(clip => clip.Frame).ToArray();
+    private FrameExposure[] RawExposures => Enumerable.Range(0, FrameCount).Select(i => new FrameExposure(i, starts[i], durations[i])).Concat(extraExposures).ToArray();
+    private FrameExposure[] EffectiveExposures => PlaybackTiming.ExtendRows(RawExposures, extendToEnd.ToArray());
+    public FrameExposure[] Exposures => EffectiveExposures.OrderBy(clip => clip.Frame).ToArray();
+    public bool RowExtendsToEnd(int frame) => frame >= 0 && frame < FrameCount && extendToEnd[frame];
     public FrameExposure ExposureAt(int id) => GetExposure(id);
     public int TimelineRevision { get; private set; }
     public int PlaybackFrameIndex { get; set; } = 0;
@@ -50,16 +60,14 @@ public sealed class DrawingCanvas : Control
     public DrawingTool Tool { get; set; } = DrawingTool.Pencil;
     public double EraserRadius { get; set; } = 12;
     public Guid? SelectedObjectId { get; private set; }
-    public CanvasObject? SelectedObject => SelectedObjectId is { } id ? objects[SelectedFrame].FirstOrDefault(item => item.Id == id) : null;
-    public int ObjectCount => objects[SelectedFrame].Count;
+    public CanvasObject? SelectedObject => SelectedObjectId is { } id ? currentObjects.FirstOrDefault(item => item.Id == id) : null;
+    public int ObjectCount => currentObjects.Count;
     public Point LastDocumentPoint { get; private set; } = new(320, 180);
     private Point shapeStart;
-    private Snapshot Capture() => new(frames.Select(f => new List<List<Point>>(f)).ToList(), styles.Select(s => new List<InkStyle>(s)).ToList(), objects.Select(items => new List<CanvasObject>(items)).ToList(), new List<int>(durations), new List<int>(starts), new List<FrameExposure>(extraExposures), SelectedFrame, SelectedExposure, new List<List<Point>>(background), new List<InkStyle>(backgroundStyles));
-    private EditHistory<Snapshot> history = new(new(new() { new() }, new() { new() }, new() { new() }, new() { 1 }, new() { 0 }, new(), 0, 0, new(), new()));
+    private Snapshot Capture() => new(frames.Select(f => new List<List<Point>>(f)).ToList(), styles.Select(s => new List<InkStyle>(s)).ToList(), objects.Select(items => new List<CanvasObject>(items)).ToList(), new List<int>(durations), new List<int>(starts), new List<FrameExposure>(extraExposures), SelectedFrame, SelectedExposure, new List<List<Point>>(background), new List<InkStyle>(backgroundStyles), new List<CanvasObject>(backgroundObjects), new List<bool>(extendToEnd));
+    private EditHistory<Snapshot> history = new(new(new() { new() }, new() { new() }, new() { new() }, new() { 1 }, new() { 0 }, new(), 0, 0, new(), new(), new(), new() { false }));
 
-    private FrameExposure GetExposure(int id) => id < FrameCount
-        ? new FrameExposure(id, starts[id], durations[id])
-        : extraExposures[id - FrameCount];
+    private FrameExposure GetExposure(int id) => EffectiveExposures[id];
 
     private List<Point>? activeStroke;
     private IPointer? activePointer;
@@ -96,7 +104,7 @@ public sealed class DrawingCanvas : Control
     public bool CanRedo => activeStroke == null && history.CanRedo;
     public string[] HistoryLabels => history.Labels;
     public int HistoryPosition => history.Position;
-    public bool HasDrawing => strokes.Count > 0 || (!EditBackground && objects[SelectedFrame].Count > 0);
+    public bool HasDrawing => strokes.Count > 0 || currentObjects.Count > 0;
     public int StrokeCount => strokes.Count;
 
     public DrawingCanvas()
@@ -167,7 +175,8 @@ public sealed class DrawingCanvas : Control
         using (context.PushClip(page))
         {
             DrawStrokes(context, background, backgroundStyles, page);
-            if (OnionSkin && !IsPlaying)
+            DrawObjects(context, backgroundObjects, page);
+            if (OnionSkin && !IsPlaying && !EditBackground)
             {
                 if (SelectedFrame > 0)
                 {
@@ -190,14 +199,17 @@ public sealed class DrawingCanvas : Control
             }
             else
             {
-                DrawStrokes(context, frames[SelectedFrame], styles[SelectedFrame], page);
-                DrawObjects(context, objects[SelectedFrame], page);
+                if (!EditBackground)
+                {
+                    DrawStrokes(context, frames[SelectedFrame], styles[SelectedFrame], page);
+                    DrawObjects(context, objects[SelectedFrame], page);
+                }
                 if (Tool == DrawingTool.Eraser && eraserPreview is { } preview)
                 {
                     var radius = EraserRadius * Scale;
                     context.DrawEllipse(null, new Pen(Brushes.Black, 1), new Point(page.X + preview.X * Scale, page.Y + preview.Y * Scale), radius, radius);
                 }
-                if (SelectedObject is { } selected && !EditBackground)
+                if (SelectedObject is { } selected)
                 {
                     var rect = ObjectRect(selected, page);
                     using (context.PushTransform(ObjectTransform(selected, rect)))
@@ -328,10 +340,10 @@ public sealed class DrawingCanvas : Control
     {
         base.OnPointerPressed(e);
         var position = e.GetPosition(this);
-        if (!IsPlaying && e.GetCurrentPoint(this).Properties.IsRightButtonPressed && Page.Contains(position) && !EditBackground)
+        if (!IsPlaying && e.GetCurrentPoint(this).Properties.IsRightButtonPressed && Page.Contains(position))
         {
             var point = DocumentPoint(position);
-            var image = objects[SelectedFrame].LastOrDefault(item => item.Kind == "Image" && HitsObject(item, point));
+            var image = currentObjects.LastOrDefault(item => item.Kind == "Image" && HitsObject(item, point));
             if (image != null)
             {
                 SelectedObjectId = image.Id;
@@ -377,14 +389,14 @@ public sealed class DrawingCanvas : Control
             e.Handled = true;
             return;
         }
-        if (!EditBackground && Tool is (DrawingTool.Select or DrawingTool.Text or DrawingTool.Image))
+        if (Tool is (DrawingTool.Select or DrawingTool.Text or DrawingTool.Image))
         {
             var selected = SelectedObject;
             var rotateHandle = selected == null ? default : RotatePoint(new Point(selected.X + selected.Width / 2, selected.Y - 24 / Scale), ObjectCenter(selected), selected.Rotation);
             var onRotationHandle = selected != null && Math.Sqrt(Math.Pow(documentPoint.X - rotateHandle.X, 2) + Math.Pow(documentPoint.Y - rotateHandle.Y, 2)) <= 12 / Scale;
             var selectedRect = selected == null ? default : ObjectRect(selected, Page);
             var selectedCorner = selected == null ? -1 : ResizeCorner(selectedRect, RotatePoint(position, selectedRect.Center, -selected.Rotation));
-            var hit = onRotationHandle || selectedCorner >= 0 ? selected : objects[SelectedFrame].LastOrDefault(item => HitsObject(item, documentPoint));
+            var hit = onRotationHandle || selectedCorner >= 0 ? selected : currentObjects.LastOrDefault(item => HitsObject(item, documentPoint));
             if (hit is { Kind: "Text" } text && e.ClickCount >= 2)
             {
                 SelectedObjectId = text.Id;
@@ -596,8 +608,8 @@ public sealed class DrawingCanvas : Control
 
     private void ReplaceObject(CanvasObject item)
     {
-        var index = objects[SelectedFrame].FindIndex(existing => existing.Id == item.Id);
-        if (index >= 0) objects[SelectedFrame][index] = item;
+        var index = currentObjects.FindIndex(existing => existing.Id == item.Id);
+        if (index >= 0) currentObjects[index] = item;
     }
 
     private void ReplaceShape(List<Point> stroke, Point start, Point end)
@@ -647,6 +659,8 @@ public sealed class DrawingCanvas : Control
         SelectedObjectId = null;
         background = new List<List<Point>>(history.Current.Background);
         backgroundStyles = new List<InkStyle>(history.Current.BackgroundStyles);
+        backgroundObjects = new List<CanvasObject>(history.Current.BackgroundObjects);
+        extendToEnd = new List<bool>(history.Current.ExtendToEnd);
         durations = new List<int>(history.Current.Durations);
         starts = new List<int>(history.Current.Starts);
         extraExposures = new List<FrameExposure>(history.Current.ExtraExposures);
@@ -663,8 +677,10 @@ public sealed class DrawingCanvas : Control
         strokes = new();
         currentStyles = new();
         strokeGeometryCache.Clear();
-        if (!EditBackground) { objects[SelectedFrame] = new(); SelectedObjectId = null; }
-        history.Record($"Clear · Frame {SelectedFrame + 1}", Capture());
+        if (EditBackground) backgroundObjects = new();
+        else objects[SelectedFrame] = new();
+        SelectedObjectId = null;
+        history.Record(EditBackground ? "Clear background" : $"Clear · Frame {SelectedFrame + 1}", Capture());
         Changed();
     }
 
@@ -675,7 +691,7 @@ public sealed class DrawingCanvas : Control
         var y = Math.Min(position.Y, DocumentHeight - 60);
         var item = new CanvasObject(Guid.NewGuid(), "Text", x, y, Math.Min(360, DocumentWidth - x), Math.Min(120, DocumentHeight - y),
             "Text", "Arial", 48, CurrentStyle.Color);
-        objects[SelectedFrame].Add(item);
+        currentObjects.Add(item);
         SelectedObjectId = item.Id;
         Tool = DrawingTool.Select;
         history.Record("Add text object", Capture());
@@ -692,7 +708,7 @@ public sealed class DrawingCanvas : Control
         var scale = Math.Min(1, Math.Min(640.0 / pixelWidth, 360.0 / pixelHeight));
         scale = Math.Min(scale, Math.Min((DocumentWidth - x) / pixelWidth, (DocumentHeight - y) / pixelHeight));
         var item = new CanvasObject(Guid.NewGuid(), "Image", x, y, Math.Max(10, pixelWidth * scale), Math.Max(10, pixelHeight * scale), PngBase64: Convert.ToBase64String(png));
-        objects[SelectedFrame].Add(item);
+        currentObjects.Add(item);
         SelectedObjectId = item.Id;
         Tool = DrawingTool.Select;
         history.Record("Add image object", Capture());
@@ -716,7 +732,7 @@ public sealed class DrawingCanvas : Control
     {
         if (SelectedObjectId == null) return;
         FinishStroke();
-        if (objects[SelectedFrame].RemoveAll(item => item.Id == SelectedObjectId) == 0) return;
+        if (currentObjects.RemoveAll(item => item.Id == SelectedObjectId) == 0) return;
         SelectedObjectId = null;
         history.Record("Delete object", Capture());
         Changed();
@@ -809,12 +825,13 @@ public sealed class DrawingCanvas : Control
     {
         FinishStroke();
         var selectedClip = GetExposure(SelectedExposure);
-        var content = duplicate ? new List<List<Point>>(strokes) : new();
+        var content = duplicate ? new List<List<Point>>(frames[SelectedFrame]) : new();
         frames.Insert(SelectedFrame + 1, content);
         styles.Insert(SelectedFrame + 1, duplicate ? new List<InkStyle>(styles[SelectedFrame]) : new());
         objects.Insert(SelectedFrame + 1, duplicate ? objects[SelectedFrame].Select(item => item with { Id = Guid.NewGuid() }).ToList() : new());
-        durations.Insert(SelectedFrame + 1, duplicate ? selectedClip.Duration : 1);
+        durations.Insert(SelectedFrame + 1, duplicate ? Math.Min(selectedClip.Duration, 1000) : 1);
         starts.Insert(SelectedFrame + 1, selectedClip.Start + selectedClip.Duration);
+        extendToEnd.Insert(SelectedFrame + 1, false);
         var added = SelectedFrame + 1;
         extraExposures = extraExposures.Select(clip => clip.Frame >= added ? clip with { Frame = clip.Frame + 1 } : clip).ToList();
         SelectedFrame++;
@@ -832,6 +849,7 @@ public sealed class DrawingCanvas : Control
         objects.RemoveAt(SelectedFrame);
         durations.RemoveAt(SelectedFrame);
         starts.RemoveAt(SelectedFrame);
+        extendToEnd.RemoveAt(SelectedFrame);
         extraExposures.RemoveAll(clip => clip.Frame == SelectedFrame);
         extraExposures = extraExposures.Select(clip => clip.Frame > SelectedFrame ? clip with { Frame = clip.Frame - 1 } : clip).ToList();
         SelectedFrame = Math.Min(SelectedFrame, FrameCount - 1);
@@ -891,8 +909,12 @@ public sealed class DrawingCanvas : Control
 
     public void SetExposureDuration(int id, int duration)
     {
-        if (id < 0 || id >= FrameCount + extraExposures.Count || duration is < 1 or > 1000 || duration == GetExposure(id).Duration) return;
+        if (id < 0 || id >= FrameCount + extraExposures.Count || duration is < 1 or > 1001000 || duration == GetExposure(id).Duration) return;
         FinishStroke();
+        var raw = RawExposures;
+        var clip = raw[id];
+        if (!raw.Where((other, index) => index != id && other.Frame == clip.Frame && other.Start + other.Duration > clip.Start + clip.Duration).Any())
+            extendToEnd[clip.Frame] = false;
         if (id < FrameCount) durations[id] = duration;
         else extraExposures[id - FrameCount] = extraExposures[id - FrameCount] with { Duration = duration };
         SelectedExposure = id;
@@ -907,7 +929,7 @@ public sealed class DrawingCanvas : Control
         var clip = GetExposure(id);
         var newStart = clip.Start + ticks;
         var newDuration = clip.Duration - ticks;
-        if (newStart is < 0 or > 1000000 || newDuration is < 1 or > 1000) return;
+        if (newStart is < 0 or > 1000000 || newDuration is < 1 or > 1001000) return;
         FinishStroke();
         if (id < FrameCount) { starts[id] = newStart; durations[id] = newDuration; }
         else extraExposures[id - FrameCount] = clip with { Start = newStart, Duration = newDuration };
@@ -943,17 +965,20 @@ public sealed class DrawingCanvas : Control
         var frameStyles = styles[from];
         var duration = durations[from];
         var start = starts[from];
+        var pinned = extendToEnd[from];
         frames.RemoveAt(from);
         styles.RemoveAt(from);
         var frameObjects = objects[from];
         objects.RemoveAt(from);
         durations.RemoveAt(from);
         starts.RemoveAt(from);
+        extendToEnd.RemoveAt(from);
         frames.Insert(to, frame);
         styles.Insert(to, frameStyles);
         objects.Insert(to, frameObjects);
         durations.Insert(to, duration);
         starts.Insert(to, start);
+        extendToEnd.Insert(to, pinned);
         extraExposures = extraExposures.Select(clip => clip with
         {
             Frame = clip.Frame == from ? to : from < to && clip.Frame > from && clip.Frame <= to ? clip.Frame - 1 : from > to && clip.Frame >= to && clip.Frame < from ? clip.Frame + 1 : clip.Frame
@@ -970,6 +995,43 @@ public sealed class DrawingCanvas : Control
         MoveExposureStart(index, start);
     }
 
+    public void SetRowExtendsToEnd(int frame, bool enabled)
+    {
+        if (frame < 0 || frame >= FrameCount || extendToEnd[frame] == enabled) return;
+        FinishStroke();
+        extendToEnd[frame] = enabled;
+        history.Record(enabled ? $"Keep frame {frame + 1} visible to end" : $"Stop extending frame {frame + 1}", Capture());
+        Changed();
+    }
+
+    public void ExtendAllRowsToEndOnce()
+    {
+        FinishStroke();
+        var clips = RawExposures;
+        var end = PlaybackTiming.TotalTicks(clips);
+        var lastByFrame = Enumerable.Repeat(-1, FrameCount).ToArray();
+        for (var id = 0; id < clips.Length; id++)
+        {
+            var frame = clips[id].Frame;
+            var last = lastByFrame[frame];
+            if (last < 0 || clips[id].Start + clips[id].Duration > clips[last].Start + clips[last].Duration)
+                lastByFrame[frame] = id;
+        }
+        var changed = false;
+        for (var frame = 0; frame < FrameCount; frame++)
+        {
+            var last = lastByFrame[frame];
+            if (last < 0 || clips[last].Start + clips[last].Duration >= end) continue;
+            var duration = end - clips[last].Start;
+            if (last < FrameCount) durations[last] = duration;
+            else extraExposures[last - FrameCount] = clips[last] with { Duration = duration };
+            changed = true;
+        }
+        if (!changed) return;
+        history.Record("Extend all rows to timeline end", Capture());
+        Changed();
+    }
+
     public ProjectFile ExportProject(double fps)
     {
         FinishObjectDrag();
@@ -977,7 +1039,7 @@ public sealed class DrawingCanvas : Control
         return new ProjectFile(1, 1280, 720, fps,
             frames.Select(f => f.Select(s => s.Select(p => new InkPoint(p.X, p.Y)).ToArray()).ToArray()).ToArray(), FrameDurations,
             styles.Select(s => s.ToArray()).ToArray(),
-            background.Select(s => s.Select(p => new InkPoint(p.X, p.Y)).ToArray()).ToArray(), backgroundStyles.ToArray(), FrameStarts, extraExposures.ToArray(), objects.Select(items => items.ToArray()).ToArray());
+            background.Select(s => s.Select(p => new InkPoint(p.X, p.Y)).ToArray()).ToArray(), backgroundStyles.ToArray(), FrameStarts, extraExposures.ToArray(), objects.Select(items => items.ToArray()).ToArray(), backgroundObjects.ToArray(), extendToEnd.ToArray());
     }
 
     public void LoadProject(ProjectFile project)
@@ -990,10 +1052,12 @@ public sealed class DrawingCanvas : Control
         objects = project.FrameObjects?.Select(items => items.ToList()).ToList() ?? loaded.Select(_ => new List<CanvasObject>()).ToList();
         background = project.Background?.Select(s => s.Select(p => new Point(p.X, p.Y)).ToList()).ToList() ?? new();
         backgroundStyles = project.BackgroundStyles?.ToList() ?? new();
+        backgroundObjects = project.BackgroundObjects?.ToList() ?? new();
         EditBackground = false;
         durations = project.FrameDurations?.ToList() ?? Enumerable.Repeat(1, loaded.Count).ToList();
         starts = project.FrameStarts?.ToList() ?? PlaybackTiming.SequentialStarts(durations).ToList();
         extraExposures = project.ExtraExposures?.ToList() ?? new();
+        extendToEnd = project.ExtendToEnd?.ToList() ?? Enumerable.Repeat(false, loaded.Count).ToList();
         SelectedFrame = 0;
         SelectedExposure = 0;
         SelectedObjectId = null;

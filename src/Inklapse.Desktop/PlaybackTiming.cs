@@ -6,10 +6,32 @@ public static class PlaybackTiming
     {
         var durations = project.FrameDurations ?? Enumerable.Repeat(1, project.Frames.Length).ToArray();
         var starts = project.FrameStarts ?? SequentialStarts(durations);
-        return Enumerable.Range(0, project.Frames.Length)
+        var clips = Enumerable.Range(0, project.Frames.Length)
             .Select(i => new FrameExposure(i, starts[i], durations[i]))
-            .Concat(project.ExtraExposures ?? Array.Empty<FrameExposure>())
-            .OrderBy(clip => clip.Frame).ToArray();
+            .Concat(project.ExtraExposures ?? Array.Empty<FrameExposure>()).ToArray();
+        return ExtendRows(clips, project.ExtendToEnd).OrderBy(clip => clip.Frame).ToArray();
+    }
+
+    public static FrameExposure[] ExtendRows(FrameExposure[] clips, bool[]? extendToEnd)
+    {
+        if (extendToEnd == null || !extendToEnd.Any(enabled => enabled)) return clips;
+        var end = TotalTicks(clips);
+        var result = (FrameExposure[])clips.Clone();
+        var lastByFrame = Enumerable.Repeat(-1, extendToEnd.Length).ToArray();
+        for (var i = 0; i < clips.Length; i++)
+        {
+            var frame = clips[i].Frame;
+            var last = lastByFrame[frame];
+            if (last < 0 || clips[i].Start + clips[i].Duration > clips[last].Start + clips[last].Duration)
+                lastByFrame[frame] = i;
+        }
+        for (var frame = 0; frame < extendToEnd.Length; frame++)
+        {
+            if (!extendToEnd[frame]) continue;
+            var last = lastByFrame[frame];
+            if (last >= 0) result[last] = clips[last] with { Duration = end - clips[last].Start };
+        }
+        return result;
     }
 
     public static int TotalTicks(IReadOnlyList<FrameExposure> clips)

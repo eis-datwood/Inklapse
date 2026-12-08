@@ -88,8 +88,6 @@ public sealed class MainWindow : Window
         CheckBox? backgroundModeControl = null;
         void SelectTool(DrawingTool selected)
         {
-            if (selected is (DrawingTool.Select or DrawingTool.Text or DrawingTool.Image) && backgroundModeControl != null)
-                backgroundModeControl.IsChecked = false;
             canvas.Tool = selected;
             foreach (var (tool, button) in toolButtons)
                 button.Background = Brush.Parse(tool == selected ? "#6258DC" : "#303544");
@@ -213,7 +211,7 @@ public sealed class MainWindow : Window
         var deleteClip = new Button { Content = "Delete block", IsEnabled = false };
         var play = new Button { Content = "Play", Background = Brush.Parse("#6258DC"), MinWidth = 72 };
         var fps = new NumericUpDown { Minimum = 1, Maximum = 60, Value = defaultFps, Increment = 1, Width = 120, FormatString = "0.##" };
-        var hold = new NumericUpDown { Minimum = 1, Maximum = 1000, Value = 1, Increment = 1, Width = 92, FormatString = "0" };
+        var hold = new NumericUpDown { Minimum = 1, Maximum = 1001000, Value = 1, Increment = 1, Width = 92, FormatString = "0" };
         var updatingHold = false;
         var clock = new System.Diagnostics.Stopwatch();
         var timer = new Avalonia.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(16) };
@@ -288,6 +286,7 @@ public sealed class MainWindow : Window
         {
             if (!await ConfirmDiscard()) return;
             canvas.LoadProject(new ProjectFile(1, 1280, 720, defaultFps, new[] { Array.Empty<InkPoint[]>() }));
+            if (backgroundModeControl != null) backgroundModeControl.IsChecked = false;
             fps.Value = defaultFps;
             currentPath = null;
             savedState = canvas.DocumentState;
@@ -302,6 +301,7 @@ public sealed class MainWindow : Window
                 if (!await ConfirmDiscard()) return;
                 project = await ProjectStorage.LoadAsync(path);
                 canvas.LoadProject(project);
+                if (backgroundModeControl != null) backgroundModeControl.IsChecked = false;
                 fps.Value = (decimal)project.Fps;
                 currentPath = path;
                 savedState = canvas.DocumentState;
@@ -569,6 +569,7 @@ public sealed class MainWindow : Window
             updatingHold = true;
             hold.Value = canvas.SelectedFrameDuration;
             updatingHold = false;
+            hold.IsEnabled = !canvas.EditBackground && !canvas.IsPlaying;
             updatingHistory = false;
             deleteFrame.IsEnabled = canvas.FrameCount > 1 && !canvas.IsPlaying;
             deleteClip.IsEnabled = canvas.CanDeleteSelectedExposure && !canvas.IsPlaying;
@@ -579,7 +580,7 @@ public sealed class MainWindow : Window
             undo.IsEnabled = canvas.CanUndo && !canvas.IsPlaying;
             redo.IsEnabled = canvas.CanRedo && !canvas.IsPlaying;
             clear.IsEnabled = canvas.HasDrawing && !canvas.IsPlaying;
-            status.Text = $"1280 × 720 • Frame {canvas.SelectedFrame + 1}/{canvas.FrameCount} • {canvas.ExposureCount} clips • {canvas.StrokeCount} strokes • {(IsDirty() ? "Modified" : currentPath == null ? "New project" : "Saved")}";
+            status.Text = $"1280 × 720 • {(canvas.EditBackground ? "Editing background" : $"Frame {canvas.SelectedFrame + 1}/{canvas.FrameCount}")} • {canvas.ExposureCount} clips • {canvas.StrokeCount} strokes • {(IsDirty() ? "Modified" : currentPath == null ? "New project" : "Saved")}";
         }
         canvas.DrawingChanged += UpdateStatus;
         undo.Click += (_, _) => canvas.Undo();
@@ -632,13 +633,11 @@ public sealed class MainWindow : Window
         pasteImage.Click += async (_, _) => await PasteImage();
         var backgroundMode = new CheckBox { Content = "Edit background", Margin = new Thickness(6) };
         backgroundModeControl = backgroundMode;
-        ToolTip.SetTip(backgroundMode, "Draw artwork visible on every frame");
+        ToolTip.SetTip(backgroundMode, "Edit strokes, images, and text visible on every frame");
         backgroundMode.IsCheckedChanged += (_, _) =>
         {
             canvas.CompleteStroke();
             canvas.EditBackground = backgroundMode.IsChecked == true;
-            if (canvas.EditBackground && canvas.Tool is (DrawingTool.Select or DrawingTool.Text or DrawingTool.Image))
-                SelectTool(DrawingTool.Pencil);
             canvas.InvalidateVisual();
             UpdateStatus();
         };
@@ -649,6 +648,8 @@ public sealed class MainWindow : Window
             canvas.SelectFrame(index);
         };
         timelineView.SelectBackground = () => { StopPlayback(); backgroundMode.IsChecked = true; };
+        timelineView.RowExtendsToEnd = canvas.RowExtendsToEnd;
+        timelineView.SetRowExtendsToEnd = (frame, enabled) => { StopPlayback(); canvas.SetRowExtendsToEnd(frame, enabled); };
         timelineView.ChangeDuration = (index, duration) =>
         {
             StopPlayback();
@@ -1030,7 +1031,9 @@ public sealed class MainWindow : Window
                 playItem, previousItem, nextItem, new Separator(),
                 Item("_Add blank frame", () => { StopPlayback(); canvas.AddFrame(false); }, source: addFrame),
                 Item("D_uplicate frame", () => { StopPlayback(); canvas.AddFrame(true); }, source: duplicateFrame),
-                Item("_Delete frame", () => { StopPlayback(); canvas.DeleteFrame(); }, source: deleteFrame)
+                Item("_Delete frame", () => { StopPlayback(); canvas.DeleteFrame(); }, source: deleteFrame),
+                new Separator(),
+                Item("Extend all rows to end (once)", () => { StopPlayback(); canvas.ExtendAllRowsToEndOnce(); })
             }
         };
         var onionItem = Item("_Onion skin", () => onion.IsChecked = onion.IsChecked != true);
