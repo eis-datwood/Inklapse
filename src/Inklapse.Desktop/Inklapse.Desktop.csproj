@@ -16,5 +16,8 @@
     <PackageReference Include="Avalonia.Desktop" Version="12.1.2" />
     <PackageReference Include="Avalonia.Themes.Fluent" Version="12.1.2" />
     <PackageReference Include="Avalonia.Controls.ColorPicker" Version="12.1.2" />
+    <PackageReference Include="Dock.Avalonia" Version="12.2.0" />
+    <PackageReference Include="Dock.Model.Avalonia" Version="12.2.0" />
+    <PackageReference Include="Dock.Avalonia.Themes.Fluent" Version="12.2.0" />
   </ItemGroup>
 </Project>

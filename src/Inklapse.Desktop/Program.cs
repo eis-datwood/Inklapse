@@ -1,4 +1,4 @@
-﻿using Avalonia;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Layout;
@@ -13,6 +13,11 @@ using Avalonia.Platform;
 using Avalonia.Markup.Xaml.Styling;
 using Avalonia.Controls.Primitives;
 using Avalonia.Threading;
+using Dock.Avalonia.Controls;
+using Dock.Avalonia.Themes.Fluent;
+using Dock.Model.Avalonia;
+using Dock.Model.Avalonia.Controls;
+using IDockable = Dock.Model.Core.IDockable;
 
 namespace Inklapse.Desktop;
 
@@ -35,6 +40,7 @@ public sealed class App : Application
     {
         RequestedThemeVariant = ThemeVariant.Dark;
         Styles.Add(new FluentTheme());
+        Styles.Add(new DockFluentTheme());
         Styles.Add(new StyleInclude(new Uri("avares://Avalonia.Controls.ColorPicker/Themes/Fluent/Fluent.xaml"))
         {
             Source = new Uri("avares://Avalonia.Controls.ColorPicker/Themes/Fluent/Fluent.xaml")
@@ -140,7 +146,7 @@ public sealed class MainWindow : Window
         Canvas.SetTop(foregroundSquare, 3);
         toolboxColors.Children.Add(backgroundSquare);
         toolboxColors.Children.Add(foregroundSquare);
-        ToolTip.SetTip(foregroundSquare, "Foreground color · click to choose");
+        ToolTip.SetTip(foregroundSquare, "Foreground colors and saved palette");
         ToolTip.SetTip(backgroundSquare, "Background color · click to choose");
         var pickColor = new Button { Content = "Drawing color…", Background = Brush.Parse("#5148B7"), FontWeight = FontWeight.SemiBold };
         var saveColor = new Button { Content = "Save color" };
@@ -239,16 +245,7 @@ public sealed class MainWindow : Window
             if (chosen is { } color) SetBackgroundColor($"#{color.R:X2}{color.G:X2}{color.B:X2}");
         }
         pickColor.Click += async (_, _) => await ChooseDrawingColor();
-        foregroundSquare.Click += async (_, _) => await ChooseDrawingColor();
-        backgroundSquare.Click += async (_, _) => await ChooseBackgroundColor();
         focusColorButton.Click += async (_, _) => await ChooseDrawingColor();
-        var colorActions = new StackPanel
-        {
-            Orientation = Orientation.Horizontal,
-            Spacing = 8,
-            Margin = new Thickness(10, 0),
-            Children = { activeColor, pickColor, saveColor }
-        };
         brushSize.ValueChanged += (_, _) => UpdateBrush();
         opacity.ValueChanged += (_, _) => UpdateBrush();
         hardness.ValueChanged += (_, _) => UpdateBrush();
@@ -260,8 +257,8 @@ public sealed class MainWindow : Window
         var updatingHistory = false;
         var timelineView = new TimelineView();
         var addFrame = new Button { Content = "+ Frame" };
-        var focusPreviousFrame = new Button { Content = "←  Previous", Height = 72, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center, FontSize = 19 };
-        var focusNextFrame = new Button { Content = "Next  →", Height = 72, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center, FontSize = 19 };
+        var focusPreviousFrame = new Button { Content = "?  Previous", Height = 72, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center, FontSize = 19 };
+        var focusNextFrame = new Button { Content = "Next  ?", Height = 72, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center, FontSize = 19 };
         var focusFrameCounter = new TextBlock { Text = "FRAME 1 / 1", FontSize = 16, FontWeight = FontWeight.SemiBold, TextAlignment = TextAlignment.Center, Foreground = Brush.Parse("#E4E0FF") };
         var duplicateFrame = new Button { Content = "Duplicate" };
         var deleteFrame = new Button { Content = "Delete frame" };
@@ -671,7 +668,7 @@ public sealed class MainWindow : Window
             {
                 new Image { Source = new Avalonia.Media.Imaging.Bitmap(AssetLoader.Open(appIconUri)), Width = 30, Height = 30 },
                 new TextBlock { Text = "inklapse", FontSize = 24, FontWeight = FontWeight.Bold, Foreground = Brush.Parse("#B7AFFA"), VerticalAlignment = VerticalAlignment.Center },
-                colorActions, documentName, open, save, saveAs,
+                documentName, open, save, saveAs,
                 undo, redo, clear
             }
         };
@@ -680,29 +677,19 @@ public sealed class MainWindow : Window
         layout.RowDefinitions[3].MinHeight = 150;
         layout.Children.Add(toolbar);
         canvas.Margin = new Thickness(30);
-        var workspace = new Grid { ColumnDefinitions = new ColumnDefinitions("60,6,250,6,*,6,220") };
-        workspace.ColumnDefinitions[0].MinWidth = 54;
-        workspace.ColumnDefinitions[2].MinWidth = 170;
+        var workspace = new Grid { ColumnDefinitions = new ColumnDefinitions("0,0,0,0,*,6,220") };
         workspace.ColumnDefinitions[4].MinWidth = 300;
         workspace.ColumnDefinitions[6].MinWidth = 130;
         var toolsPanel = new StackPanel { Margin = new Thickness(3, 0), Spacing = 7, Background = Brush.Parse("#24272F") };
-        var toolboxHeader = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Height = 32, Background = Brush.Parse("#303544") };
-        var toolboxTitle = new TextBlock { Text = "TOOLS", FontSize = 10, FontWeight = FontWeight.SemiBold, Margin = new Thickness(5, 9, 0, 0), Foreground = Brush.Parse("#C9D0DD") };
-        var dockButton = new Button { Content = "↗", Width = 22, Height = 26, Padding = new Thickness(0), Margin = new Thickness(0, 3, 2, 0), FontSize = 15 };
-        ToolTip.SetTip(dockButton, "Detach toolbox");
-        Grid.SetColumn(dockButton, 1);
-        toolboxHeader.Children.Add(toolboxTitle);
-        toolboxHeader.Children.Add(dockButton);
+        var toolboxHeader = new TextBlock { Text = "TOOLS", FontSize = 10, FontWeight = FontWeight.SemiBold, Margin = new Thickness(8, 8, 0, 2), Foreground = Brush.Parse("#C9D0DD") };
         toolsPanel.Children.Add(toolboxHeader);
-        var brushButton = new Button { Content = new ToolGlyph { Tool = DrawingTool.Pencil, Width = 26, Height = 26 }, Height = 42, Margin = new Thickness(2), Padding = new Thickness(3), Background = Brush.Parse("#373257") };
-        ToolTip.SetTip(brushButton, "Brush presets, size, opacity, hardness, and color");
         var focusAddFrame = new Button { Content = "+", Height = 42, Margin = new Thickness(2), Padding = new Thickness(3), FontSize = 23, FontWeight = FontWeight.SemiBold };
         ToolTip.SetTip(focusAddFrame, "New blank frame");
         focusAddFrame.Bind(IsEnabledProperty, addFrame.GetObservable(IsEnabledProperty));
         focusAddFrame.Click += (_, _) => { StopPlayback(); canvas.AddFrame(false); canvas.Focus(); };
         ToolTip.SetTip(focusPreviousFrame, "Previous frame");
         ToolTip.SetTip(focusNextFrame, "Next frame");
-        var focusButton = new Button { Content = "⛶", Height = 42, Margin = new Thickness(2), Padding = new Thickness(3), FontSize = 22 };
+        var focusButton = new Button { Content = "?", Height = 42, Margin = new Thickness(2), Padding = new Thickness(3), FontSize = 22 };
         ToolTip.SetTip(focusButton, "Toggle focused full-screen editing (F11)");
         toolsPanel.Children.Add(toolGrid);
         var moreToolsButton = new Button { Content = "···", Height = 36, Margin = new Thickness(2), Padding = new Thickness(0), FontSize = 21 };
@@ -712,14 +699,17 @@ public sealed class MainWindow : Window
         toolsPanel.Children.Add(moreToolsButton);
         toolsPanel.Children.Add(new Border { Height = 1, Margin = new Thickness(8, 2), Background = Brush.Parse("#505768") });
         toolsPanel.Children.Add(toolboxColors);
-        var resetColors = new Button { Content = "⇄", Height = 24, Padding = new Thickness(0), FontSize = 16, Foreground = Brush.Parse("#B9C1D0") };
+        var resetColors = new Button { Content = "?", Height = 24, Padding = new Thickness(0), FontSize = 16, Foreground = Brush.Parse("#B9C1D0") };
         ToolTip.SetTip(resetColors, "D resets colors; X swaps foreground and background");
         resetColors.Click += (_, _) => { var previous = selectedColor; SetColor(backgroundColor); SetBackgroundColor(previous); };
         toolsPanel.Children.Add(resetColors);
         toolsPanel.Children.Add(new Border { Height = 1, Margin = new Thickness(8, 2), Background = Brush.Parse("#505768") });
-        toolsPanel.Children.Add(brushButton);
         toolsPanel.Children.Add(focusButton);
         toolsPanel.Children.Add(focusAddFrame);
+        var objectInspectorButton = new Button { Content = "⚙", Height = 38, Margin = new Thickness(2), Padding = new Thickness(3),
+            FontSize = 20, IsVisible = false };
+        ToolTip.SetTip(objectInspectorButton, "Selected object properties");
+        toolsPanel.Children.Add(objectInspectorButton);
         var importImage = new Button { Content = "Import image…", FontSize = 13, Height = 44, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Center, Padding = new Thickness(10, 7), Margin = new Thickness(10, 8, 10, 0) };
         ToolTip.SetTip(importImage, "Import an editable image object");
         importImage.Click += async (_, _) => await ImportImageAt(canvas.LastDocumentPoint);
@@ -782,86 +772,52 @@ public sealed class MainWindow : Window
             canvas.CopyExposure(id, start);
         };
         var toolboxScroll = new ScrollViewer { Content = toolsPanel, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
-        var toolboxDock = new Border { Child = toolboxScroll, Background = Brush.Parse("#24272F") };
-        workspace.Children.Add(toolboxDock);
-        Window? floatingToolbox = null;
-        var mainClosed = false;
-        void AttachToolboxToDock(Window window)
+        toolboxScroll.AddHandler(KeyDownEvent, (_, e) =>
         {
-            window.Content = null;
-            toolboxDock.Child = toolboxScroll;
-            workspace.ColumnDefinitions[0].MinWidth = 54;
-            workspace.ColumnDefinitions[0].Width = new GridLength(60);
-            workspace.ColumnDefinitions[1].Width = new GridLength(6);
-            floatingToolbox = null;
-            dockButton.Content = "↗";
-            ToolTip.SetTip(dockButton, "Detach toolbox");
-        }
-        void DockToolbox()
-        {
-            if (floatingToolbox is not { } window) return;
-            AttachToolboxToDock(window);
-            window.Close();
-        }
-        void UndockToolbox()
-        {
-            if (floatingToolbox != null) return;
-            toolboxDock.Child = null;
-            workspace.ColumnDefinitions[0].MinWidth = 0;
-            workspace.ColumnDefinitions[0].Width = new GridLength(0);
-            workspace.ColumnDefinitions[1].Width = new GridLength(0);
-            var window = new Window
+            if (e.KeyModifiers != KeyModifiers.None || e.Source is TextBox or NumericUpDown || !UseToolShortcut(e.Key)) return;
+            Activate();
+            canvas.Focus();
+            e.Handled = true;
+        }, RoutingStrategies.Tunnel);
+        var colorPanel = new StackPanel { Width = 240, Margin = new Thickness(8), Spacing = 8 };
+        colorPanel.Children.Add(new TextBlock { Text = "COLORS", FontSize = 11, FontWeight = FontWeight.SemiBold, Foreground = Brush.Parse("#B7AFFA") });
+        colorPanel.Children.Add(pickColor);
+        colorPanel.Children.Add(saveColor);
+        colorPanel.Children.Add(colorSwatches);
+        colorPanel.Children.Add(new TextBlock { Text = "SAVED COLORS  ·  × TO REMOVE", FontSize = 10, Foreground = Brush.Parse("#9FA8BC") });
+        colorPanel.Children.Add(savedColorSwatches);
+        FlyoutBase.SetAttachedFlyout(foregroundSquare, new Flyout { Content = colorPanel, Placement = PlacementMode.Right });
+        foregroundSquare.Click += (_, _) => FlyoutBase.ShowAttachedFlyout(foregroundSquare);
+        backgroundSquare.Click += async (_, _) => await ChooseBackgroundColor();
+        var assetsPanel = new StackPanel { Width = 220, Margin = new Thickness(8), Spacing = 6,
+            Children = { new TextBlock { Text = "MOVE TOOL                                         V", FontSize = 11, Foreground = Brush.Parse("#B7AFFA") },
+                new TextBlock { Text = "Select and move objects on the canvas.", FontSize = 11, Foreground = Brush.Parse("#AAB1BF") },
+                backgroundMode, importImage, pasteImage } };
+        var moveButton = toolButtons[DrawingTool.Select];
+        FlyoutBase.SetAttachedFlyout(moveButton, new Flyout { Content = assetsPanel, Placement = PlacementMode.Right });
+        moveButton.Click += (_, _) => FlyoutBase.ShowAttachedFlyout(moveButton);
+        var marqueeButton = toolButtons[DrawingTool.Marquee];
+        FlyoutBase.SetAttachedFlyout(marqueeButton, new Flyout { Placement = PlacementMode.Right,
+            Content = new StackPanel { Width = 220, Margin = new Thickness(10), Spacing = 8, Children =
             {
-                Title = "Inklapse Tools", Width = 70, Height = 540, MinHeight = 240, CanResize = false,
-                WindowDecorations = Avalonia.Controls.WindowDecorations.None, ShowInTaskbar = false,
-                Background = Brush.Parse("#24272F"), Content = toolboxScroll,
-                WindowStartupLocation = WindowStartupLocation.Manual,
-                Position = new PixelPoint(Position.X + 85, Position.Y + 110)
-            };
-            window.Closing += (_, _) => { if (!mainClosed && floatingToolbox == window) AttachToolboxToDock(window); };
-            window.AddHandler(KeyDownEvent, (_, e) =>
+                new TextBlock { Text = "RECTANGULAR MARQUEE                     M", FontSize = 11, Foreground = Brush.Parse("#B7AFFA") },
+                new TextBlock { Text = "Drag to select. Delete removes enclosed items; Ctrl+D deselects.", FontSize = 11,
+                    Foreground = Brush.Parse("#AAB1BF"), TextWrapping = TextWrapping.Wrap }
+            } } });
+        marqueeButton.Click += (_, _) => FlyoutBase.ShowAttachedFlyout(marqueeButton);
+        var gradientButton = toolButtons[DrawingTool.Gradient];
+        var gradientStartButton = new Button { Content = "Start color…" };
+        gradientStartButton.Click += async (_, _) => await ChooseDrawingColor();
+        var gradientEndButton = new Button { Content = "End color…" };
+        gradientEndButton.Click += async (_, _) => await ChooseBackgroundColor();
+        FlyoutBase.SetAttachedFlyout(gradientButton, new Flyout { Placement = PlacementMode.Right,
+            Content = new StackPanel { Width = 220, Margin = new Thickness(10), Spacing = 8, Children =
             {
-                if (e.KeyModifiers == KeyModifiers.None && UseToolShortcut(e.Key))
-                {
-                    Activate();
-                    canvas.Focus();
-                    e.Handled = true;
-                }
-            }, RoutingStrategies.Tunnel);
-            floatingToolbox = window;
-            dockButton.Content = "↙";
-            ToolTip.SetTip(dockButton, "Dock toolbox on the left");
-            window.Show(this);
-        }
-        dockButton.Click += (_, _) => { if (floatingToolbox == null) UndockToolbox(); else DockToolbox(); };
-        Point? toolboxDragStart = null;
-        toolboxTitle.PointerPressed += (_, e) =>
-        {
-            if (!e.GetCurrentPoint(toolboxTitle).Properties.IsLeftButtonPressed) return;
-            if (floatingToolbox is { } window) { window.BeginMoveDrag(e); return; }
-            toolboxDragStart = e.GetPosition(this);
-            e.Pointer.Capture(toolboxTitle);
-        };
-        toolboxTitle.PointerMoved += (_, e) =>
-        {
-            if (toolboxDragStart is not { } start) return;
-            var dragPosition = e.GetPosition(this);
-            if (Math.Abs(dragPosition.X - start.X) + Math.Abs(dragPosition.Y - start.Y) < 10) return;
-            toolboxDragStart = null;
-            e.Pointer.Capture(null);
-            UndockToolbox();
-        };
-        toolboxTitle.PointerReleased += (_, e) => { toolboxDragStart = null; e.Pointer.Capture(null); };
-        Closed += (_, _) => { mainClosed = true; floatingToolbox?.Close(); };
-        var brushPanel = new StackPanel { Margin = new Thickness(2, 0, 8, 0), Spacing = 9, Background = Brush.Parse("#1D2028") };
-        brushPanel.Children.Add(new TextBlock { Text = "DRAWING COLOR  /  BRUSH & SHAPES", FontSize = 11, FontWeight = FontWeight.SemiBold, Margin = new Thickness(10, 10, 10, 0), Foreground = Brush.Parse("#B7AFFA"), TextWrapping = TextWrapping.Wrap });
-        brushPanel.Children.Add(colorSwatches);
-        brushPanel.Children.Add(new TextBlock { Text = "SAVED COLORS  ·  × TO REMOVE", FontSize = 11, FontWeight = FontWeight.SemiBold, Margin = new Thickness(10, 6, 10, 0), Foreground = Brush.Parse("#9FA8BC") });
-        brushPanel.Children.Add(savedColorSwatches);
-        brushPanel.Children.Add(new TextBlock { Text = "OBJECT  /  ASSETS", FontSize = 11, FontWeight = FontWeight.SemiBold, Margin = new Thickness(10, 10, 10, 4), Foreground = Brush.Parse("#9FA8BC") });
-        brushPanel.Children.Add(backgroundMode);
-        brushPanel.Children.Add(importImage);
-        brushPanel.Children.Add(pasteImage);
+                new TextBlock { Text = "GRADIENT TOOL                                  G", FontSize = 11, Foreground = Brush.Parse("#B7AFFA") },
+                new TextBlock { Text = "Drag to place an editable gradient.", FontSize = 11, Foreground = Brush.Parse("#AAB1BF") },
+                gradientStartButton, gradientEndButton
+            } } });
+        gradientButton.Click += (_, _) => FlyoutBase.ShowAttachedFlyout(gradientButton);
         var brushFlyoutPanel = new StackPanel { Width = 245, Spacing = 9, Margin = new Thickness(6) };
         brushFlyoutPanel.Children.Add(new TextBlock { Text = "BRUSHES", FontSize = 11, FontWeight = FontWeight.SemiBold, Margin = new Thickness(10, 4), Foreground = Brush.Parse("#B7AFFA") });
         var presets = new[] { ("Fine liner", 3m, 100m, 100m), ("Hard round", 8m, 100m, 100m), ("Soft round", 18m, 100m, 25m), ("Marker", 18m, 45m, 100m), ("Broad stroke", 32m, 100m, 100m) };
@@ -912,6 +868,7 @@ public sealed class MainWindow : Window
         hardness.Margin = new Thickness(10, 0);
         brushFlyoutPanel.Children.Add(hardness);
         var brushFlyout = new Flyout { Content = new ScrollViewer { Content = brushFlyoutPanel, MaxHeight = 420, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled }, Placement = PlacementMode.Right };
+        var brushButton = toolButtons[DrawingTool.Pencil];
         FlyoutBase.SetAttachedFlyout(brushButton, brushFlyout);
         brushButton.Click += (_, _) => FlyoutBase.ShowAttachedFlyout(brushButton);
         var eraserRadius = new NumericUpDown { Minimum = 1, Maximum = 100, Increment = 1, Value = 12, FormatString = "0" };
@@ -959,13 +916,26 @@ public sealed class MainWindow : Window
         objectPanel.Children.Add(new TextBlock { Text = "ROTATION  (degrees)", FontSize = 10, Foreground = Brush.Parse("#9FA8BC") });
         objectPanel.Children.Add(objectRotation);
         objectPanel.Children.Add(removeObject);
-        brushPanel.Children.Add(objectPanel);
+        var objectFlyout = new Flyout { Content = new ScrollViewer { Content = objectPanel, Width = 275, MaxHeight = 520,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto }, Placement = PlacementMode.Right };
+        FlyoutBase.SetAttachedFlyout(objectInspectorButton, objectFlyout);
+        objectInspectorButton.Click += (_, _) => FlyoutBase.ShowAttachedFlyout(objectInspectorButton);
+        var textButton = toolButtons[DrawingTool.Text];
+        FlyoutBase.SetAttachedFlyout(textButton, new Flyout { Placement = PlacementMode.Right,
+            Content = new StackPanel { Width = 220, Margin = new Thickness(10), Spacing = 8, Children =
+            {
+                new TextBlock { Text = "TEXT TOOL                                          T", FontSize = 11, Foreground = Brush.Parse("#B7AFFA") },
+                new TextBlock { Text = "Click the canvas to add text. Double-click text to edit it inline.", FontSize = 11,
+                    Foreground = Brush.Parse("#AAB1BF"), TextWrapping = TextWrapping.Wrap }
+            } } });
+        textButton.Click += (_, _) => FlyoutBase.ShowAttachedFlyout(textButton);
         var updatingObjectPanel = false;
         void RefreshObjectPanel()
         {
             var item = canvas.SelectedObject;
             updatingObjectPanel = true;
             objectPanel.IsVisible = item != null;
+            objectInspectorButton.IsVisible = item != null;
             if (item != null)
             {
                 objectTitle.Text = item.Kind switch { "Text" => "TEXT OBJECT", "Gradient" => "GRADIENT OBJECT", _ => "IMAGE OBJECT" };
@@ -1013,14 +983,6 @@ public sealed class MainWindow : Window
         };
         removeObject.Click += (_, _) => canvas.DeleteSelectedObject();
         canvas.DrawingChanged += RefreshObjectPanel;
-        Grid.SetColumn(brushPanel, 2);
-        var brushScroll = new ScrollViewer
-        {
-            Content = brushPanel, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
-            VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto
-        };
-        Grid.SetColumn(brushScroll, 2);
-        workspace.Children.Add(brushScroll);
         var focusNewFrame = new Button { Content = "+  New frame", Height = 64, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center, FontSize = 17, Background = Brush.Parse("#6258DC") };
         focusNewFrame.Bind(IsEnabledProperty, addFrame.GetObservable(IsEnabledProperty));
         focusNewFrame.Click += (_, _) => { StopPlayback(); canvas.AddFrame(false); canvas.Focus(); };
@@ -1120,8 +1082,31 @@ public sealed class MainWindow : Window
             Grid.SetColumn(splitter, column);
             workspace.Children.Add(splitter);
         }
-        Grid.SetRow(workspace, 1);
-        layout.Children.Add(workspace);
+        var dockFactory = new Factory();
+        var toolboxTool = new Tool { Id = "InklapseTools", Title = "Tools", Content = toolboxScroll };
+        var toolsDock = new ToolDock
+        {
+            Id = "ToolsDock", Alignment = Dock.Model.Core.Alignment.Left, Proportion = 0.075,
+            VisibleDockables = dockFactory.CreateList<IDockable>(toolboxTool), ActiveDockable = toolboxTool
+        };
+        var editorDocument = new Document { Id = "InklapseEditor", Title = "Canvas", Content = workspace };
+        var editorDock = new DocumentDock
+        {
+            Id = "EditorDock", CanCreateDocument = false, IsCollapsable = false,
+            VisibleDockables = dockFactory.CreateList<IDockable>(editorDocument), ActiveDockable = editorDocument
+        };
+        var dockLayout = new ProportionalDock
+        {
+            Orientation = Dock.Model.Core.Orientation.Horizontal,
+            VisibleDockables = dockFactory.CreateList<IDockable>(toolsDock, new ProportionalDockSplitter(), editorDock)
+        };
+        var dockRoot = dockFactory.CreateRootDock();
+        dockRoot.VisibleDockables = dockFactory.CreateList<IDockable>(dockLayout);
+        dockRoot.DefaultDockable = dockLayout;
+        dockFactory.InitLayout(dockRoot);
+        var dockControl = new DockControl { Factory = dockFactory, Layout = dockRoot };
+        Grid.SetRow(dockControl, 1);
+        layout.Children.Add(dockControl);
         var timelineSplitter = new GridSplitter
         {
             Height = 6, Background = Brush.Parse("#343B4B"), ResizeDirection = GridResizeDirection.Rows,
@@ -1224,7 +1209,7 @@ public sealed class MainWindow : Window
             workspace.ColumnDefinitions[5].Width = new GridLength(historyPanel.IsVisible ? 6 : 0);
         });
         var focusMenuItem = Item("_Focused editing", () => toggleFocus(), new KeyGesture(Key.F11));
-        var viewMenu = new MenuItem { Header = "_View", Items = { onionItem, historyItem, Item("_Toggle floating toolbox", () => { if (floatingToolbox == null) UndockToolbox(); else DockToolbox(); }), Item("_Fit canvas", canvas.ResetZoom), focusMenuItem } };
+        var viewMenu = new MenuItem { Header = "_View", Items = { onionItem, historyItem, Item("_Fit canvas", canvas.ResetZoom), focusMenuItem } };
         var informationalVersion = typeof(App).Assembly.GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)
             .OfType<System.Reflection.AssemblyInformationalVersionAttribute>().FirstOrDefault()?.InformationalVersion ?? "development";
         var appVersion = informationalVersion.Split('+')[0];
@@ -1241,7 +1226,7 @@ public sealed class MainWindow : Window
             Items = { fileMenu, editMenu, animationMenu, viewMenu, helpMenu }
         };
         var root = new DockPanel();
-        DockPanel.SetDock(menu, Dock.Top);
+        DockPanel.SetDock(menu, Avalonia.Controls.Dock.Top);
         root.Children.Add(menu);
         root.Children.Add(layout);
         Content = root;
@@ -1269,7 +1254,7 @@ public sealed class MainWindow : Window
                 savedCanvasMargin = canvas.Margin;
                 savedHistoryVisibility = historyPanel.IsVisible;
                 toolbar.IsVisible = false;
-                menu.IsVisible = status.IsVisible = timeline.IsVisible = timelineSplitter.IsVisible = brushScroll.IsVisible = historyPanel.IsVisible = false;
+                menu.IsVisible = status.IsVisible = timeline.IsVisible = timelineSplitter.IsVisible = historyPanel.IsVisible = false;
                 stagePanel.Children[0].IsVisible = false;
                 for (var i = 1; i < workspace.ColumnDefinitions.Count; i++)
                 {
@@ -1282,7 +1267,7 @@ public sealed class MainWindow : Window
                 layout.RowDefinitions[3].Height = new GridLength(0);
                 canvas.Margin = new Thickness(10);
                 WindowState = WindowState.FullScreen;
-                focusButton.Content = "▣";
+                focusButton.Content = "?";
                 focusAddFrame.IsVisible = false;
                 focusNavPanel.IsVisible = true;
             }
@@ -1298,11 +1283,11 @@ public sealed class MainWindow : Window
                 layout.RowDefinitions[2].Height = savedTimelineSplitterHeight;
                 layout.RowDefinitions[3].Height = savedTimelineHeight;
                 toolbar.IsVisible = true;
-                menu.IsVisible = status.IsVisible = timeline.IsVisible = timelineSplitter.IsVisible = brushScroll.IsVisible = true;
+                menu.IsVisible = status.IsVisible = timeline.IsVisible = timelineSplitter.IsVisible = true;
                 historyPanel.IsVisible = savedHistoryVisibility;
                 stagePanel.Children[0].IsVisible = true;
                 canvas.Margin = savedCanvasMargin;
-                focusButton.Content = "⛶";
+                focusButton.Content = "?";
                 focusAddFrame.IsVisible = true;
                 focusNavPanel.IsVisible = false;
             }
