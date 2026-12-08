@@ -29,6 +29,7 @@ public sealed class TimelineView : Grid
     private int contentRevision = -1;
     private int selected = -1;
     private int selectedExposure;
+    private bool backgroundSelected;
     private double frameRate = 12;
     public Action<int>? SelectFrame { get; set; }
     public Action<int, int>? ChangeDuration { get; set; }
@@ -121,8 +122,9 @@ public sealed class TimelineView : Grid
     {
         // ExportProject completes an active stroke; refresh thumbnails only after pointer release.
         if (source.HasActiveStroke) return;
-        if (frameRate == fps && contentRevision == source.TimelineRevision) return;
-        var selectionChanged = source.SelectedExposure != selectedExposure || source.SelectedFrame != selected;
+        if (frameRate == fps && contentRevision == source.TimelineRevision && backgroundSelected == source.EditBackground) return;
+        var selectionChanged = source.SelectedExposure != selectedExposure || source.SelectedFrame != selected || backgroundSelected != source.EditBackground;
+        backgroundSelected = source.EditBackground;
         selected = source.SelectedFrame;
         selectedExposure = source.SelectedExposure;
         frameRate = fps;
@@ -135,10 +137,11 @@ public sealed class TimelineView : Grid
             Dispatcher.UIThread.Post(() =>
             {
                 if (selected < 0 || selected >= frameCount || viewport.Viewport.Height < 1) return;
-                var top = 74 + selected * RowPitch;
+                var top = backgroundSelected ? 26 : 74 + selected * RowPitch;
                 var y = viewport.Offset.Y;
                 if (top < y) y = top;
                 else if (top + RowHeight > y + viewport.Viewport.Height) y = top + RowHeight - viewport.Viewport.Height;
+                if (backgroundSelected) { viewport.Offset = new Vector(viewport.Offset.X, Math.Max(0, y)); return; }
                 var selectedClip = clips.FirstOrDefault(item => item.Id == selectedExposure).Exposure;
                 var left = LabelWidth + selectedClip.Start * tickWidth;
                 var x = viewport.Offset.X;
@@ -188,14 +191,14 @@ public sealed class TimelineView : Grid
 
     private Control MakeBackgroundRow(double trackWidth, int totalTicks)
     {
-        var row = new Grid { ColumnDefinitions = new ColumnDefinitions($"{LabelWidth},Auto"), Height = RowHeight };
-        row.Children.Add(new TextBlock { Text = "BACKGROUND", Margin = new Thickness(8, 13, 0, 0), FontSize = 10, Foreground = Brush.Parse("#9FA8BC") });
+        var row = new Grid { ColumnDefinitions = new ColumnDefinitions($"{LabelWidth},Auto"), Height = RowHeight, Background = Brush.Parse(backgroundSelected ? "#36315F" : "#252C39") };
+        row.PointerPressed += (_, e) => { if (e.GetCurrentPoint(row).Properties.IsLeftButtonPressed) { SelectBackground?.Invoke(); e.Handled = true; } };
+        row.Children.Add(new TextBlock { Text = "BACKGROUND", Margin = new Thickness(8, 13, 0, 0), FontSize = 10, Foreground = Brushes.White, IsHitTestVisible = false });
         var track = new Canvas { Width = trackWidth, Height = 40, Background = Brush.Parse("#1B1E25") };
         track.Children.Add(new TickGrid { Width = trackWidth, Height = 40, TickWidth = tickWidth, IsHitTestVisible = false });
         Grid.SetColumn(track, 1);
         row.Children.Add(track);
         var bar = new Border { Width = totalTicks * tickWidth, Height = 36, Background = Brush.Parse("#36655F"), CornerRadius = new CornerRadius(3) };
-        bar.PointerPressed += (_, e) => { if (e.GetCurrentPoint(bar).Properties.IsLeftButtonPressed) SelectBackground?.Invoke(); };
         Canvas.SetTop(bar, 2);
         track.Children.Add(bar);
         var title = new TextBlock { Text = "Visible on every frame", FontSize = 11, Foreground = Brushes.White, IsHitTestVisible = false };

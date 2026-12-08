@@ -100,7 +100,7 @@ public sealed class MainWindow : Window
                 Content = new ToolGlyph { Tool = tool, Width = 26, Height = 26 },
                 Height = 39, Margin = new Thickness(2), Padding = new Thickness(3)
             };
-            ToolTip.SetTip(button, tool.ToString());
+            ToolTip.SetTip(button, tool == DrawingTool.Eraser ? "Drag to erase ink; set its size in the brush controls" : tool.ToString());
             button.Click += (_, _) => SelectTool(tool);
             toolButtons.Add(tool, button);
             toolGrid.Children.Add(button);

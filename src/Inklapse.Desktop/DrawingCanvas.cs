@@ -58,6 +58,10 @@ public sealed class DrawingCanvas : Control
 
     private List<Point>? activeStroke;
     private IPointer? activePointer;
+    private IPointer? eraserPointer;
+    private Point eraserLastPoint;
+    private bool eraserChanged;
+    private Point? eraserPreview;
     private IPointer? activeObjectPointer;
     private CanvasObject? objectBeforeDrag;
     private Point objectDragStart;
@@ -175,6 +179,11 @@ public sealed class DrawingCanvas : Control
             {
                 DrawStrokes(context, frames[SelectedFrame], styles[SelectedFrame], page);
                 DrawObjects(context, objects[SelectedFrame], page);
+                if (Tool == DrawingTool.Eraser && eraserPreview is { } preview)
+                {
+                    var radius = Math.Max(3, CurrentStyle.Width / 2) * Scale;
+                    context.DrawEllipse(null, new Pen(Brushes.Black, 1), new Point(page.X + preview.X * Scale, page.Y + preview.Y * Scale), radius, radius);
+                }
                 if (SelectedObject is { } selected && !EditBackground)
                 {
                     var rect = ObjectRect(selected, page);
@@ -279,6 +288,18 @@ public sealed class DrawingCanvas : Control
     {
         base.OnPointerPressed(e);
         var position = e.GetPosition(this);
+        if (!IsPlaying && e.GetCurrentPoint(this).Properties.IsRightButtonPressed && Page.Contains(position) && !EditBackground)
+        {
+            var point = DocumentPoint(position);
+            var image = objects[SelectedFrame].LastOrDefault(item => item.Kind == "Image" && HitsObject(item, point));
+            if (image != null)
+            {
+                SelectedObjectId = image.Id;
+                UpdateSelectedObject(image with { X = 0, Y = 0, Width = DocumentWidth, Height = DocumentHeight, Rotation = 0 });
+                e.Handled = true;
+                return;
+            }
+        }
         if (zoomFactor > 1 && e.GetCurrentPoint(this).Properties.IsMiddleButtonPressed && panPointer == null)
         {
             panPointer = e.Pointer;
@@ -288,7 +309,7 @@ public sealed class DrawingCanvas : Control
             e.Handled = true;
             return;
         }
-        if (IsPlaying || activePointer != null || !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed || !Page.Contains(position))
+        if (IsPlaying || activePointer != null || eraserPointer != null || !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed || !Page.Contains(position))
             return;
         Focus();
 
@@ -296,9 +317,12 @@ public sealed class DrawingCanvas : Control
         LastDocumentPoint = documentPoint;
         if (Tool == DrawingTool.Eraser)
         {
-            var objectHit = !EditBackground ? objects[SelectedFrame].LastOrDefault(item => HitsObject(item, documentPoint)) : null;
-            if (objectHit != null) { SelectedObjectId = objectHit.Id; DeleteSelectedObject(); }
-            else EraseStrokeAt(documentPoint);
+            eraserPreview = documentPoint;
+            eraserPointer = e.Pointer;
+            eraserLastPoint = documentPoint;
+            eraserChanged = EraseAt(documentPoint, Math.Max(3, CurrentStyle.Width / 2));
+            e.Pointer.Capture(this);
+            InvalidateVisual();
             e.Handled = true;
             return;
         }
@@ -343,6 +367,11 @@ public sealed class DrawingCanvas : Control
     protected override void OnPointerMoved(PointerEventArgs e)
     {
         base.OnPointerMoved(e);
+        if (Tool == DrawingTool.Eraser && !IsPlaying)
+        {
+            eraserPreview = Page.Contains(e.GetPosition(this)) ? DocumentPoint(e.GetPosition(this)) : null;
+            InvalidateVisual();
+        }
         if (e.Pointer == panPointer)
         {
             panOffset = panStartOffset + (e.GetPosition(this) - panStart);
@@ -385,6 +414,13 @@ public sealed class DrawingCanvas : Control
             e.Handled = true;
             return;
         }
+        if (e.Pointer == eraserPointer)
+        {
+            EraseAlong(DocumentPoint(e.GetPosition(this)));
+            InvalidateVisual();
+            e.Handled = true;
+            return;
+        }
         if (activeStroke == null || e.Pointer != activePointer)
             return;
         var point = DocumentPoint(e.GetPosition(this));
@@ -395,6 +431,13 @@ public sealed class DrawingCanvas : Control
         else ReplaceShape(activeStroke, shapeStart, point);
         InvalidateVisual();
         e.Handled = true;
+    }
+
+    protected override void OnPointerExited(PointerEventArgs e)
+    {
+        base.OnPointerExited(e);
+        eraserPreview = null;
+        InvalidateVisual();
     }
 
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
@@ -410,6 +453,14 @@ public sealed class DrawingCanvas : Control
         if (e.Pointer == activeObjectPointer)
         {
             FinishObjectDrag();
+            e.Handled = true;
+            return;
+        }
+        if (e.Pointer == eraserPointer)
+        {
+            EraseAlong(DocumentPoint(e.GetPosition(this)));
+            FinishEraser();
+            Changed();
             e.Handled = true;
             return;
         }
@@ -437,6 +488,7 @@ public sealed class DrawingCanvas : Control
 
     private void FinishStroke()
     {
+        FinishEraser();
         var pointer = activePointer;
         var hadStroke = activeStroke != null;
         activePointer = null;
@@ -586,33 +638,77 @@ public sealed class DrawingCanvas : Control
         Changed();
     }
 
-    private void EraseStrokeAt(Point point)
+    private void EraseAlong(Point point)
     {
+        var radius = Math.Max(3, CurrentStyle.Width / 2);
+        var steps = Math.Max(1, (int)Math.Ceiling(Math.Sqrt(DistanceSquared(point, eraserLastPoint)) / Math.Max(1, radius / 2)));
+        for (var step = 1; step <= steps; step++)
+            eraserChanged |= EraseAt(Lerp(eraserLastPoint, point, (double)step / steps), radius);
+        eraserLastPoint = point;
+    }
+
+    private static double DistanceSquared(Point a, Point b) => (a.X - b.X) * (a.X - b.X) + (a.Y - b.Y) * (a.Y - b.Y);
+    private static Point Lerp(Point a, Point b, double t) => new(a.X + (b.X - a.X) * t, a.Y + (b.Y - a.Y) * t);
+
+    private bool EraseAt(Point center, double radius)
+    {
+        var changed = false;
+        var radiusSquared = radius * radius;
         var content = strokes;
         for (var i = content.Count - 1; i >= 0; i--)
         {
             var stroke = content[i];
-            var radius = Math.Max(12, currentStyles[i].Width / 2);
-            var hit = stroke.Any(p => Math.Sqrt(Math.Pow(p.X - point.X, 2) + Math.Pow(p.Y - point.Y, 2)) <= radius);
-            for (var j = 1; j < stroke.Count && !hit; j++)
+            var near = stroke.Count == 1 && DistanceSquared(stroke[0], center) <= radiusSquared;
+            for (var j = 1; j < stroke.Count && !near; j++)
             {
                 var a = stroke[j - 1];
-                var b = stroke[j];
-                var segment = b - a;
+                var segment = stroke[j] - a;
                 var lengthSquared = segment.X * segment.X + segment.Y * segment.Y;
-                var t = lengthSquared == 0 ? 0 : Math.Clamp(((point.X - a.X) * segment.X + (point.Y - a.Y) * segment.Y) / lengthSquared, 0, 1);
-                var nearest = new Point(a.X + segment.X * t, a.Y + segment.Y * t);
-                hit = Math.Sqrt(Math.Pow(nearest.X - point.X, 2) + Math.Pow(nearest.Y - point.Y, 2)) <= radius;
+                var t = lengthSquared == 0 ? 0 : Math.Clamp(((center - a).X * segment.X + (center - a).Y * segment.Y) / lengthSquared, 0, 1);
+                near = DistanceSquared(Lerp(a, stroke[j], t), center) <= radiusSquared;
             }
-            if (!hit) continue;
-            FinishStroke();
+            if (!near) continue;
+
+            var pieces = new List<List<Point>>();
+            var visible = new List<Point>();
+            var removed = false;
+            for (var j = 0; j < stroke.Count; j++)
+            {
+                var a = j == 0 ? stroke[0] : stroke[j - 1];
+                var delta = stroke[j] - a;
+                var steps = j == 0 ? 1 : Math.Max(1, (int)Math.Ceiling(Math.Sqrt(delta.X * delta.X + delta.Y * delta.Y) / Math.Max(1, radius / 3)));
+                for (var step = j == 0 ? 0 : 1; step <= steps; step++)
+                {
+                    var sample = Lerp(a, stroke[j], (double)step / steps);
+                    if (DistanceSquared(sample, center) <= radiusSquared)
+                    {
+                        removed = true;
+                        if (visible.Count > 0) { pieces.Add(visible); visible = new List<Point>(); }
+                    }
+                    else if (visible.Count == 0 || visible[^1] != sample) visible.Add(sample);
+                }
+            }
+            if (!removed) continue;
+            if (visible.Count > 0) pieces.Add(visible);
+            var style = currentStyles[i];
             content.RemoveAt(i);
             currentStyles.RemoveAt(i);
+            content.InsertRange(i, pieces);
+            currentStyles.InsertRange(i, Enumerable.Repeat(style, pieces.Count));
             strokeGeometryCache.Remove(stroke);
-            history.Record("Erase stroke", Capture());
-            Changed();
-            return;
+            changed = true;
         }
+        return changed;
+    }
+
+    private void FinishEraser()
+    {
+        var pointer = eraserPointer;
+        if (pointer == null) return;
+        eraserPointer = null;
+        if (eraserChanged) history.Record($"Erase brush · Frame {SelectedFrame + 1}", Capture());
+        eraserChanged = false;
+        pointer.Capture(null);
     }
     public void SelectFrame(int index)
     {
@@ -662,7 +758,7 @@ public sealed class DrawingCanvas : Control
     }
 
     public object DocumentState => history.Current;
-    public bool HasActiveStroke => activeStroke != null || activeObjectPointer != null;
+    public bool HasActiveStroke => activeStroke != null || eraserPointer != null || activeObjectPointer != null;
 
     public void SetSelectedFrameDuration(int duration)
     {
