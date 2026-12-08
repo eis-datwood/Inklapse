@@ -35,6 +35,8 @@ Download the MSI from [GitHub Releases](https://github.com/eis-datwood/Inklapse/
 
 Use **Ctrl+Z** to undo and **Ctrl+Y** or **Ctrl+Shift+Z** to redo (use **Cmd** on macOS). **F11** enters or leaves focused editing; **Escape** exits it. **Ctrl+mouse wheel** zooms the canvas or timeline under the pointer.
 
+If you float the toolbox and cannot see it, choose **View → Locate floating toolbox** to bring it beside the main window.
+
 ## Build from source
 
 Install the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0), then run:

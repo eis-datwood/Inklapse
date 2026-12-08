@@ -18,6 +18,7 @@ using Dock.Avalonia.Themes.Fluent;
 using Dock.Model.Avalonia;
 using Dock.Model.Avalonia.Controls;
 using IDockable = Dock.Model.Core.IDockable;
+using IDockWindow = Dock.Model.Core.IDockWindow;
 
 namespace Inklapse.Desktop;
 
@@ -52,6 +53,24 @@ public sealed class App : Application
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
             desktop.MainWindow = new MainWindow(Program.StartupProjectPath);
         base.OnFrameworkInitializationCompleted();
+    }
+}
+
+internal sealed class ToolboxDockFactory(Func<PixelPoint> getMainWindowPosition) : Factory
+{
+    public override IDockWindow? CreateWindowFrom(IDockable dockable)
+    {
+        var window = base.CreateWindowFrom(dockable);
+        if (window is null || dockable.Id is not ("InklapseTools" or "ToolsDock")) return window;
+
+        var origin = getMainWindowPosition();
+        window.Title = "Inklapse Tools";
+        window.X = origin.X + 90;
+        window.Y = origin.Y + 110;
+        window.Width = 110;
+        window.Height = 620;
+        window.ShowInTaskbar = true;
+        return window;
     }
 }
 
@@ -1065,7 +1084,7 @@ public sealed class MainWindow : Window
             Grid.SetColumn(splitter, column);
             workspace.Children.Add(splitter);
         }
-        var dockFactory = new Factory();
+        var dockFactory = new ToolboxDockFactory(() => Position);
         var toolboxTool = new Tool
         {
             Id = "InklapseTools", Title = "Tools", Content = toolboxScroll,
@@ -1205,7 +1224,17 @@ public sealed class MainWindow : Window
             workspace.ColumnDefinitions[5].Width = new GridLength(historyPanel.IsVisible ? 6 : 0);
         });
         var focusMenuItem = Item("_Focused editing", () => toggleFocus(), new KeyGesture(Key.F11));
-        var viewMenu = new MenuItem { Header = "_View", Items = { onionItem, historyItem, Item("_Fit canvas", canvas.ResetZoom), focusMenuItem } };
+        void LocateToolbox()
+        {
+            var windows = (Application.Current?.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.Windows;
+            var floating = windows?.FirstOrDefault(window => window.Title == "Inklapse Tools");
+            if (floating is null) return;
+            floating.Position = new PixelPoint(Position.X + 90, Position.Y + 110);
+            floating.ShowInTaskbar = true;
+            floating.Activate();
+        }
+        var viewMenu = new MenuItem { Header = "_View", Items = { onionItem, historyItem,
+            Item("_Locate floating toolbox", LocateToolbox), Item("_Fit canvas", canvas.ResetZoom), focusMenuItem } };
         var informationalVersion = typeof(App).Assembly.GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)
             .OfType<System.Reflection.AssemblyInformationalVersionAttribute>().FirstOrDefault()?.InformationalVersion ?? "development";
         var appVersion = informationalVersion.Split('+')[0];
