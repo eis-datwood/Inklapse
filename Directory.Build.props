@@ -1,0 +1,6 @@
+<Project>
+  <PropertyGroup Condition="'$(MSBuildProjectName)' == 'Inklapse.Desktop' and '$(MSBuildRuntimeType)' != 'Core'">
+    <!-- Rider's bundled MSBuild cannot resolve the workload locator in the user-installed .NET SDK. This desktop project has no .NET workloads. -->
+    <MSBuildEnableWorkloadResolver>false</MSBuildEnableWorkloadResolver>
+  </PropertyGroup>
+</Project>
