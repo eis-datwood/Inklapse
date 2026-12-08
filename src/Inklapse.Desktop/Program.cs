@@ -75,15 +75,6 @@ public sealed class MainWindow : Window
         Background = Brush.Parse("#15171D");
         FontFamily = new FontFamily("Inter, Segoe UI, sans-serif");
         FontSize = 13;
-        Styles.Add(new Style(x => x.OfType<Button>())
-        {
-            Setters =
-            {
-                new Setter(Button.CornerRadiusProperty, new CornerRadius(6)),
-                new Setter(Button.PaddingProperty, new Thickness(14, 8)),
-                new Setter(Button.BackgroundProperty, Brush.Parse("#2B2F3A"))
-            }
-        });
         Styles.Add(new Style(x => x.OfType<ListBoxItem>())
         {
             Setters =
@@ -94,8 +85,8 @@ public sealed class MainWindow : Window
             }
         });
         var canvas = new DrawingCanvas();
-        var toolGrid = new UniformGrid { Columns = 1, Rows = 6, Margin = new Thickness(4) };
-        var extraTools = new StackPanel { Width = 176, Spacing = 3, Margin = new Thickness(6) };
+        var toolGrid = new UniformGrid { Columns = 1, Rows = Enum.GetValues<DrawingTool>().Length,
+            Margin = new Thickness(4), HorizontalAlignment = HorizontalAlignment.Center };
         var toolButtons = new Dictionary<DrawingTool, Button>();
         CheckBox? backgroundModeControl = null;
         void SelectTool(DrawingTool selected)
@@ -106,7 +97,6 @@ public sealed class MainWindow : Window
         }
         foreach (var tool in Enum.GetValues<DrawingTool>())
         {
-            var isPrimary = tool is DrawingTool.Select or DrawingTool.Marquee or DrawingTool.Pencil or DrawingTool.Eraser or DrawingTool.Gradient or DrawingTool.Text;
             var shortcut = tool switch
             {
                 DrawingTool.Select => "V", DrawingTool.Marquee => "M", DrawingTool.Pencil => "B",
@@ -114,19 +104,16 @@ public sealed class MainWindow : Window
             };
             var button = new Button
             {
-                Content = isPrimary ? new ToolGlyph { Tool = tool, Width = 26, Height = 26 } :
-                    new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Children =
-                    { new ToolGlyph { Tool = tool, Width = 24, Height = 24 }, new TextBlock { Text = tool.ToString(), VerticalAlignment = VerticalAlignment.Center } } },
-                Height = isPrimary ? 42 : 36, Margin = new Thickness(2), Padding = new Thickness(3),
-                HorizontalContentAlignment = isPrimary ? HorizontalAlignment.Center : HorizontalAlignment.Left
+                Content = new ToolGlyph { Tool = tool, Width = 24, Height = 24 },
+                Height = 36, Width = 38, Margin = new Thickness(2), Padding = new Thickness(3),
+                HorizontalContentAlignment = HorizontalAlignment.Center
             };
             var toolName = tool switch { DrawingTool.Select => "Move Tool", DrawingTool.Marquee => "Marquee Tool", DrawingTool.Pencil => "Brush Tool", _ => tool + " Tool" };
             ToolTip.SetTip(button, $"{toolName}{(shortcut == null ? "" : $" ({shortcut})")}" +
                 (tool == DrawingTool.Marquee ? " · drag a rectangle; Delete removes enclosed items" : ""));
             button.Click += (_, _) => { SelectTool(tool); Activate(); canvas.Focus(); };
             toolButtons.Add(tool, button);
-            if (isPrimary) toolGrid.Children.Add(button);
-            else extraTools.Children.Add(button);
+            toolGrid.Children.Add(button);
         }
         SelectTool(DrawingTool.Pencil);
         var brushSize = new NumericUpDown { Minimum = 0.5m, Maximum = 100, Increment = 0.5m, Value = 3, FormatString = "0.#" };
@@ -681,33 +668,29 @@ public sealed class MainWindow : Window
         workspace.ColumnDefinitions[4].MinWidth = 300;
         workspace.ColumnDefinitions[6].MinWidth = 130;
         var toolsPanel = new StackPanel { Margin = new Thickness(3, 0), Spacing = 7, Background = Brush.Parse("#24272F") };
-        var toolboxHeader = new TextBlock { Text = "TOOLS", FontSize = 10, FontWeight = FontWeight.SemiBold, Margin = new Thickness(8, 8, 0, 2), Foreground = Brush.Parse("#C9D0DD") };
-        toolsPanel.Children.Add(toolboxHeader);
-        var focusAddFrame = new Button { Content = "+", Height = 42, Margin = new Thickness(2), Padding = new Thickness(3), FontSize = 23, FontWeight = FontWeight.SemiBold };
+        var focusAddFrame = new Button { Content = "+", Width = 38, Height = 36, Margin = new Thickness(2), Padding = new Thickness(3),
+            HorizontalAlignment = HorizontalAlignment.Center, FontSize = 23, FontWeight = FontWeight.SemiBold };
         ToolTip.SetTip(focusAddFrame, "New blank frame");
         focusAddFrame.Bind(IsEnabledProperty, addFrame.GetObservable(IsEnabledProperty));
         focusAddFrame.Click += (_, _) => { StopPlayback(); canvas.AddFrame(false); canvas.Focus(); };
         ToolTip.SetTip(focusPreviousFrame, "Previous frame");
         ToolTip.SetTip(focusNextFrame, "Next frame");
-        var focusButton = new Button { Content = "?", Height = 42, Margin = new Thickness(2), Padding = new Thickness(3), FontSize = 22 };
+        var focusButton = new Button { Content = "⛶", Width = 38, Height = 36, Margin = new Thickness(2), Padding = new Thickness(3),
+            HorizontalAlignment = HorizontalAlignment.Center, FontSize = 22 };
         ToolTip.SetTip(focusButton, "Toggle focused full-screen editing (F11)");
         toolsPanel.Children.Add(toolGrid);
-        var moreToolsButton = new Button { Content = "···", Height = 36, Margin = new Thickness(2), Padding = new Thickness(0), FontSize = 21 };
-        ToolTip.SetTip(moreToolsButton, "Shapes and image placement tools");
-        FlyoutBase.SetAttachedFlyout(moreToolsButton, new Flyout { Content = extraTools, Placement = PlacementMode.Right });
-        moreToolsButton.Click += (_, _) => FlyoutBase.ShowAttachedFlyout(moreToolsButton);
-        toolsPanel.Children.Add(moreToolsButton);
         toolsPanel.Children.Add(new Border { Height = 1, Margin = new Thickness(8, 2), Background = Brush.Parse("#505768") });
         toolsPanel.Children.Add(toolboxColors);
-        var resetColors = new Button { Content = "?", Height = 24, Padding = new Thickness(0), FontSize = 16, Foreground = Brush.Parse("#B9C1D0") };
+        var resetColors = new Button { Content = "⇄", Width = 38, Height = 24, Padding = new Thickness(0),
+            HorizontalAlignment = HorizontalAlignment.Center, FontSize = 16, Foreground = Brush.Parse("#B9C1D0") };
         ToolTip.SetTip(resetColors, "D resets colors; X swaps foreground and background");
         resetColors.Click += (_, _) => { var previous = selectedColor; SetColor(backgroundColor); SetBackgroundColor(previous); };
         toolsPanel.Children.Add(resetColors);
         toolsPanel.Children.Add(new Border { Height = 1, Margin = new Thickness(8, 2), Background = Brush.Parse("#505768") });
         toolsPanel.Children.Add(focusButton);
         toolsPanel.Children.Add(focusAddFrame);
-        var objectInspectorButton = new Button { Content = "⚙", Height = 38, Margin = new Thickness(2), Padding = new Thickness(3),
-            FontSize = 20, IsVisible = false };
+        var objectInspectorButton = new Button { Content = "⚙", Width = 38, Height = 36, Margin = new Thickness(2), Padding = new Thickness(3),
+            HorizontalAlignment = HorizontalAlignment.Center, FontSize = 20, IsVisible = false };
         ToolTip.SetTip(objectInspectorButton, "Selected object properties");
         toolsPanel.Children.Add(objectInspectorButton);
         var importImage = new Button { Content = "Import image…", FontSize = 13, Height = 44, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Center, Padding = new Thickness(10, 7), Margin = new Thickness(10, 8, 10, 0) };
@@ -1083,13 +1066,19 @@ public sealed class MainWindow : Window
             workspace.Children.Add(splitter);
         }
         var dockFactory = new Factory();
-        var toolboxTool = new Tool { Id = "InklapseTools", Title = "Tools", Content = toolboxScroll };
+        var toolboxTool = new Tool
+        {
+            Id = "InklapseTools", Title = "Tools", Content = toolboxScroll,
+            CanClose = false, CanPin = false, CanDockAsDocument = false,
+            MinWidth = 66, MaxWidth = 88
+        };
         var toolsDock = new ToolDock
         {
-            Id = "ToolsDock", Alignment = Dock.Model.Core.Alignment.Left, Proportion = 0.075,
+            Id = "ToolsDock", Alignment = Dock.Model.Core.Alignment.Left, Proportion = 0.045,
+            MinWidth = 66, MaxWidth = 88,
             VisibleDockables = dockFactory.CreateList<IDockable>(toolboxTool), ActiveDockable = toolboxTool
         };
-        var editorDocument = new Document { Id = "InklapseEditor", Title = "Canvas", Content = workspace };
+        var editorDocument = new Document { Id = "InklapseEditor", Title = "Canvas", Content = workspace, CanClose = false };
         var editorDock = new DocumentDock
         {
             Id = "EditorDock", CanCreateDocument = false, IsCollapsable = false,
@@ -1101,6 +1090,13 @@ public sealed class MainWindow : Window
             VisibleDockables = dockFactory.CreateList<IDockable>(toolsDock, new ProportionalDockSplitter(), editorDock)
         };
         var dockRoot = dockFactory.CreateRootDock();
+        dockFactory.DockableDocked += (_, e) =>
+        {
+            if (e.Dockable != toolboxTool || toolboxTool.Owner is not ToolDock dock) return;
+            dock.MinWidth = 66;
+            dock.MaxWidth = 88;
+            dock.Proportion = Math.Min(dock.Proportion, 0.045);
+        };
         dockRoot.VisibleDockables = dockFactory.CreateList<IDockable>(dockLayout);
         dockRoot.DefaultDockable = dockLayout;
         dockFactory.InitLayout(dockRoot);
@@ -1267,7 +1263,7 @@ public sealed class MainWindow : Window
                 layout.RowDefinitions[3].Height = new GridLength(0);
                 canvas.Margin = new Thickness(10);
                 WindowState = WindowState.FullScreen;
-                focusButton.Content = "?";
+                focusButton.Content = "▣";
                 focusAddFrame.IsVisible = false;
                 focusNavPanel.IsVisible = true;
             }
@@ -1287,7 +1283,7 @@ public sealed class MainWindow : Window
                 historyPanel.IsVisible = savedHistoryVisibility;
                 stagePanel.Children[0].IsVisible = true;
                 canvas.Margin = savedCanvasMargin;
-                focusButton.Content = "?";
+                focusButton.Content = "⛶";
                 focusAddFrame.IsVisible = true;
                 focusNavPanel.IsVisible = false;
             }
