@@ -108,8 +108,8 @@ public sealed class MainWindow : Window
         SelectTool(DrawingTool.Pencil);
         var brushSize = new NumericUpDown { Minimum = 0.5m, Maximum = 100, Increment = 0.5m, Value = 3, FormatString = "0.#" };
         var opacity = new NumericUpDown { Minimum = 1, Maximum = 100, Increment = 5, Value = 100, FormatString = "0" };
-        var palette = new[] { "#161923", "#E6526B", "#F4A340", "#F6D85D", "#48B89C", "#538AED", "#A67AF5", "#FFFFFF" };
-        var colorSwatches = new UniformGrid { Columns = 4, Rows = 2, Margin = new Thickness(4) };
+        var palette = new[] { "#161923", "#E6526B", "#F4A340", "#F6D85D", "#48B89C", "#538AED", "#A67AF5", "#FFFFFF", "#8B5A3C", "#F3A6C8" };
+        var colorSwatches = new UniformGrid { Columns = 4, Rows = 3, Margin = new Thickness(4) };
         var savedColors = SavedColors.Load();
         var savedColorSwatches = new WrapPanel { Margin = new Thickness(4) };
         var activeColor = new Border { Width = 38, Height = 38, CornerRadius = new CornerRadius(5), Background = Brush.Parse(palette[0]) };

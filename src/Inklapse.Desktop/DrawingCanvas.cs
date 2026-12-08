@@ -71,6 +71,7 @@ public sealed class DrawingCanvas : Control
     private CanvasObject? objectBeforeDrag;
     private Point objectDragStart;
     private bool resizeObject;
+    private int resizeCorner = -1;
     private bool rotateObject;
     private double zoomFactor = 1;
     private Vector panOffset;
@@ -196,8 +197,12 @@ public sealed class DrawingCanvas : Control
                     {
                         var pen = new Pen(Brush.Parse("#6258DC"), 2);
                         context.DrawRectangle(null, pen, rect);
-                        context.FillRectangle(Brushes.White, new Rect(rect.Right - 6, rect.Bottom - 6, 12, 12));
-                        context.DrawRectangle(null, pen, new Rect(rect.Right - 6, rect.Bottom - 6, 12, 12));
+                        foreach (var corner in new[] { rect.TopLeft, rect.TopRight, rect.BottomRight, rect.BottomLeft })
+                        {
+                            var grip = new Rect(corner.X - 6, corner.Y - 6, 12, 12);
+                            context.FillRectangle(Brushes.White, grip);
+                            context.DrawRectangle(null, pen, grip);
+                        }
                         context.DrawLine(pen, new Point(rect.Center.X, rect.Top), new Point(rect.Center.X, rect.Top - 24));
                         context.DrawEllipse(Brushes.White, pen, new Point(rect.Center.X, rect.Top - 24), 6, 6);
                     }
@@ -216,6 +221,13 @@ public sealed class DrawingCanvas : Control
         return new Point(center.X + x * Math.Cos(angle) - y * Math.Sin(angle), center.Y + x * Math.Sin(angle) + y * Math.Cos(angle));
     }
     private static Point ObjectCenter(CanvasObject item) => new(item.X + item.Width / 2, item.Y + item.Height / 2);
+    private static int ResizeCorner(Rect rect, Point point)
+    {
+        var corners = new[] { rect.TopLeft, rect.TopRight, rect.BottomRight, rect.BottomLeft };
+        for (var i = 0; i < corners.Length; i++)
+            if (Math.Abs(point.X - corners[i].X) <= 14 && Math.Abs(point.Y - corners[i].Y) <= 14) return i;
+        return -1;
+    }
     private static bool HitsObject(CanvasObject item, Point point)
     {
         var local = RotatePoint(point, ObjectCenter(item), -item.Rotation);
@@ -360,7 +372,8 @@ public sealed class DrawingCanvas : Control
                     objectDragStart = documentPoint;
                     var rect = ObjectRect(hit, Page);
                     var localPoint = RotatePoint(position, rect.Center, -hit.Rotation);
-                    resizeObject = !onRotationHandle && Math.Abs(localPoint.X - rect.Right) <= 14 && Math.Abs(localPoint.Y - rect.Bottom) <= 14;
+                    resizeCorner = onRotationHandle ? -1 : ResizeCorner(rect, localPoint);
+                    resizeObject = resizeCorner >= 0;
                     rotateObject = onRotationHandle;
                     e.Pointer.Capture(this);
                 }
@@ -397,7 +410,7 @@ public sealed class DrawingCanvas : Control
             var documentPoint = DocumentPoint(pointerPosition);
             Cursor = (documentPoint - handle).X * (documentPoint - handle).X + (documentPoint - handle).Y * (documentPoint - handle).Y <= Math.Pow(12 / Scale, 2)
                 ? RotateCursor
-                : Math.Abs(local.X - rect.Right) <= 14 && Math.Abs(local.Y - rect.Bottom) <= 14
+                : ResizeCorner(rect, local) >= 0
                     ? ResizeCursor
                     : HitsObject(selectedObject, documentPoint) ? MoveCursor : ArrowCursor;
         }
@@ -426,16 +439,24 @@ public sealed class DrawingCanvas : Control
             else if (resizeObject)
             {
                 var localDelta = RotatePoint(new Point(delta.X, delta.Y), new Point(0, 0), -item.Rotation);
-                var width = Math.Clamp(item.Width + localDelta.X, 10, DocumentWidth - item.X);
-                var height = Math.Clamp(item.Height + localDelta.Y, 10, DocumentHeight - item.Y);
+                var signX = resizeCorner is 1 or 2 ? 1 : -1;
+                var signY = resizeCorner is 2 or 3 ? 1 : -1;
+                var width = Math.Max(10, item.Width + signX * localDelta.X);
+                var height = Math.Max(10, item.Height + signY * localDelta.Y);
                 if (e.KeyModifiers.HasFlag(KeyModifiers.Control))
                 {
                     var ratio = Math.Abs(localDelta.X / item.Width) >= Math.Abs(localDelta.Y / item.Height) ? width / item.Width : height / item.Height;
-                    ratio = Math.Clamp(ratio, Math.Max(10 / item.Width, 10 / item.Height), Math.Min((DocumentWidth - item.X) / item.Width, (DocumentHeight - item.Y) / item.Height));
+                    ratio = Math.Max(ratio, Math.Max(10 / item.Width, 10 / item.Height));
                     width = item.Width * ratio;
                     height = item.Height * ratio;
                 }
-                proposed = item with { Width = width, Height = height };
+                width = Math.Min(width, DocumentWidth);
+                height = Math.Min(height, DocumentHeight);
+                var anchorLocal = new Point(signX > 0 ? item.X : item.X + item.Width, signY > 0 ? item.Y : item.Y + item.Height);
+                var anchor = RotatePoint(anchorLocal, ObjectCenter(item), item.Rotation);
+                var offset = RotatePoint(new Point(-signX * width / 2, -signY * height / 2), new Point(0, 0), item.Rotation);
+                var center = new Point(anchor.X - offset.X, anchor.Y - offset.Y);
+                proposed = item with { X = Math.Clamp(center.X - width / 2, 0, DocumentWidth - width), Y = Math.Clamp(center.Y - height / 2, 0, DocumentHeight - height), Width = width, Height = height };
             }
             else
                 proposed = item with { X = Math.Clamp(item.X + delta.X, 0, DocumentWidth - item.Width), Y = Math.Clamp(item.Y + delta.Y, 0, DocumentHeight - item.Height) };
@@ -537,6 +558,7 @@ public sealed class DrawingCanvas : Control
             history.Record(rotateObject ? "Rotate object" : resizeObject ? "Resize object" : "Move object", Capture());
         objectBeforeDrag = null;
         rotateObject = false;
+        resizeCorner = -1;
         pointer.Capture(null);
         Changed();
     }
