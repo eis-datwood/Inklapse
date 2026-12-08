@@ -10,6 +10,10 @@ public enum DrawingTool { Select, Pencil, Line, Rectangle, Ellipse, Eraser, Text
 /// <summary>A fixed-size drawing surface fitted to the available viewport.</summary>
 public sealed class DrawingCanvas : Control
 {
+    private static readonly Cursor ArrowCursor = new(StandardCursorType.Arrow);
+    private static readonly Cursor RotateCursor = new(StandardCursorType.Cross);
+    private static readonly Cursor ResizeCursor = new(StandardCursorType.TopLeftCorner);
+    private static readonly Cursor MoveCursor = new(StandardCursorType.SizeAll);
     private const double DocumentWidth = 1280;
     private const double DocumentHeight = 720;
     private const double PencilWidth = 3;
@@ -44,6 +48,7 @@ public sealed class DrawingCanvas : Control
     public bool IsPlaying { get; set; }
     public InkStyle CurrentStyle { get; set; } = new("#161923", 3);
     public DrawingTool Tool { get; set; } = DrawingTool.Pencil;
+    public double EraserRadius { get; set; } = 12;
     public Guid? SelectedObjectId { get; private set; }
     public CanvasObject? SelectedObject => SelectedObjectId is { } id ? objects[SelectedFrame].FirstOrDefault(item => item.Id == id) : null;
     public int ObjectCount => objects[SelectedFrame].Count;
@@ -181,7 +186,7 @@ public sealed class DrawingCanvas : Control
                 DrawObjects(context, objects[SelectedFrame], page);
                 if (Tool == DrawingTool.Eraser && eraserPreview is { } preview)
                 {
-                    var radius = Math.Max(3, CurrentStyle.Width / 2) * Scale;
+                    var radius = EraserRadius * Scale;
                     context.DrawEllipse(null, new Pen(Brushes.Black, 1), new Point(page.X + preview.X * Scale, page.Y + preview.Y * Scale), radius, radius);
                 }
                 if (SelectedObject is { } selected && !EditBackground)
@@ -295,7 +300,18 @@ public sealed class DrawingCanvas : Control
             if (image != null)
             {
                 SelectedObjectId = image.Id;
-                UpdateSelectedObject(image with { X = 0, Y = 0, Width = DocumentWidth, Height = DocumentHeight, Rotation = 0 });
+                InvalidateVisual();
+                var fill = new MenuItem { Header = "Stretch image to fill frame" };
+                fill.Click += (_, _) => UpdateSelectedObject(image with { X = 0, Y = 0, Width = DocumentWidth, Height = DocumentHeight, Rotation = 0 });
+                var resetRotation = new MenuItem { Header = "Reset rotation", IsEnabled = image.Rotation != 0 };
+                resetRotation.Click += (_, _) => UpdateSelectedObject(image with { Rotation = 0 });
+                var delete = new MenuItem { Header = "Delete image" };
+                delete.Click += (_, _) => DeleteSelectedObject();
+                var menu = new ContextMenu();
+                menu.Items.Add(fill);
+                menu.Items.Add(resetRotation);
+                menu.Items.Add(delete);
+                menu.Open(this);
                 e.Handled = true;
                 return;
             }
@@ -320,7 +336,7 @@ public sealed class DrawingCanvas : Control
             eraserPreview = documentPoint;
             eraserPointer = e.Pointer;
             eraserLastPoint = documentPoint;
-            eraserChanged = EraseAt(documentPoint, Math.Max(3, CurrentStyle.Width / 2));
+            eraserChanged = EraseAt(documentPoint, EraserRadius);
             e.Pointer.Capture(this);
             InvalidateVisual();
             e.Handled = true;
@@ -372,6 +388,20 @@ public sealed class DrawingCanvas : Control
             eraserPreview = Page.Contains(e.GetPosition(this)) ? DocumentPoint(e.GetPosition(this)) : null;
             InvalidateVisual();
         }
+        else if (Tool == DrawingTool.Select && !IsPlaying && SelectedObject is { } selectedObject)
+        {
+            var pointerPosition = e.GetPosition(this);
+            var rect = ObjectRect(selectedObject, Page);
+            var local = RotatePoint(pointerPosition, rect.Center, -selectedObject.Rotation);
+            var handle = RotatePoint(new Point(selectedObject.X + selectedObject.Width / 2, selectedObject.Y - 24 / Scale), ObjectCenter(selectedObject), selectedObject.Rotation);
+            var documentPoint = DocumentPoint(pointerPosition);
+            Cursor = (documentPoint - handle).X * (documentPoint - handle).X + (documentPoint - handle).Y * (documentPoint - handle).Y <= Math.Pow(12 / Scale, 2)
+                ? RotateCursor
+                : Math.Abs(local.X - rect.Right) <= 14 && Math.Abs(local.Y - rect.Bottom) <= 14
+                    ? ResizeCursor
+                    : HitsObject(selectedObject, documentPoint) ? MoveCursor : ArrowCursor;
+        }
+        else if (Tool == DrawingTool.Select) Cursor = ArrowCursor;
         if (e.Pointer == panPointer)
         {
             panOffset = panStartOffset + (e.GetPosition(this) - panStart);
@@ -640,7 +670,7 @@ public sealed class DrawingCanvas : Control
 
     private void EraseAlong(Point point)
     {
-        var radius = Math.Max(3, CurrentStyle.Width / 2);
+        var radius = EraserRadius;
         var steps = Math.Max(1, (int)Math.Ceiling(Math.Sqrt(DistanceSquared(point, eraserLastPoint)) / Math.Max(1, radius / 2)));
         for (var step = 1; step <= steps; step++)
             eraserChanged |= EraseAt(Lerp(eraserLastPoint, point, (double)step / steps), radius);

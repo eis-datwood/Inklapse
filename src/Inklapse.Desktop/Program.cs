@@ -729,6 +729,19 @@ public sealed class MainWindow : Window
         var brushFlyout = new Flyout { Content = brushFlyoutPanel, Placement = PlacementMode.Right };
         FlyoutBase.SetAttachedFlyout(brushButton, brushFlyout);
         brushButton.Click += (_, _) => FlyoutBase.ShowAttachedFlyout(brushButton);
+        var eraserRadius = new NumericUpDown { Minimum = 1, Maximum = 100, Increment = 1, Value = 12, FormatString = "0" };
+        eraserRadius.ValueChanged += (_, _) => { canvas.EraserRadius = (double)(eraserRadius.Value ?? 12); canvas.InvalidateVisual(); };
+        var eraserButton = toolButtons[DrawingTool.Eraser];
+        FlyoutBase.SetAttachedFlyout(eraserButton, new Flyout
+        {
+            Placement = PlacementMode.Right,
+            Content = new StackPanel { Width = 190, Margin = new Thickness(10), Spacing = 8, Children =
+            {
+                new TextBlock { Text = "ERASER RADIUS (px)", FontSize = 11, Foreground = Brush.Parse("#B7AFFA") },
+                eraserRadius
+            } }
+        });
+        eraserButton.Click += (_, _) => FlyoutBase.ShowAttachedFlyout(eraserButton);
         var objectPanel = new StackPanel { Margin = new Thickness(8, 16, 8, 8), Spacing = 6, IsVisible = false };
         var objectTitle = new TextBlock { Text = "SELECTED OBJECT", FontSize = 11, FontWeight = FontWeight.SemiBold, Foreground = Brush.Parse("#B7AFFA") };
         var textContent = new TextBox { AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, Height = 90, PlaceholderText = "Type text here" };
