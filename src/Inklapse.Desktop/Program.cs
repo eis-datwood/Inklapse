@@ -108,6 +108,7 @@ public sealed class MainWindow : Window
         SelectTool(DrawingTool.Pencil);
         var brushSize = new NumericUpDown { Minimum = 0.5m, Maximum = 100, Increment = 0.5m, Value = 3, FormatString = "0.#" };
         var opacity = new NumericUpDown { Minimum = 1, Maximum = 100, Increment = 5, Value = 100, FormatString = "0" };
+        var hardness = new NumericUpDown { Minimum = 0, Maximum = 100, Increment = 5, Value = 100, FormatString = "0" };
         var palette = new[] { "#161923", "#E6526B", "#F4A340", "#F6D85D", "#48B89C", "#538AED", "#A67AF5", "#FFFFFF", "#8B5A3C", "#F3A6C8" };
         var colorSwatches = new UniformGrid { Columns = 4, Rows = 3, Margin = new Thickness(4) };
         var savedColors = SavedColors.Load();
@@ -124,7 +125,7 @@ public sealed class MainWindow : Window
                 Children = { focusColorSwatch, new TextBlock { Text = "Drawing color…", FontSize = 16, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center } } }
         };
         var selectedColor = palette[0];
-        void UpdateBrush() => canvas.CurrentStyle = new InkStyle(selectedColor, (double)(brushSize.Value ?? 3), (double)(opacity.Value ?? 100) / 100);
+        void UpdateBrush() => canvas.CurrentStyle = new InkStyle(selectedColor, (double)(brushSize.Value ?? 3), (double)(opacity.Value ?? 100) / 100, (double)(hardness.Value ?? 100) / 100);
         void SetColor(string color)
         {
             selectedColor = color;
@@ -194,6 +195,7 @@ public sealed class MainWindow : Window
         };
         brushSize.ValueChanged += (_, _) => UpdateBrush();
         opacity.ValueChanged += (_, _) => UpdateBrush();
+        hardness.ValueChanged += (_, _) => UpdateBrush();
         var undo = new Button { Content = "Undo", IsEnabled = false };
         var redo = new Button { Content = "Redo", IsEnabled = false };
         var clear = new Button { Content = "Clear", IsEnabled = false };
@@ -684,7 +686,7 @@ public sealed class MainWindow : Window
         brushPanel.Children.Add(pasteImage);
         var brushFlyoutPanel = new StackPanel { Width = 245, Spacing = 9, Margin = new Thickness(6) };
         brushFlyoutPanel.Children.Add(new TextBlock { Text = "BRUSHES", FontSize = 11, FontWeight = FontWeight.SemiBold, Margin = new Thickness(10, 4), Foreground = Brush.Parse("#B7AFFA") });
-        var presets = new[] { ("Fine liner", 3m, 100m), ("Hard round", 8m, 100m), ("Marker", 18m, 45m), ("Broad stroke", 32m, 100m) };
+        var presets = new[] { ("Fine liner", 3m, 100m, 100m), ("Hard round", 8m, 100m, 100m), ("Soft round", 18m, 100m, 25m), ("Marker", 18m, 45m, 100m), ("Broad stroke", 32m, 100m, 100m) };
         var presetButtons = new List<Button>();
         for (var i = 0; i < presets.Length; i++)
         {
@@ -698,7 +700,7 @@ public sealed class MainWindow : Window
                     Spacing = 2,
                     Children =
                     {
-                        new BrushPreview { Height = 25, StrokeWidth = (double)Math.Min(preset.Item2, 14), InkOpacity = (double)preset.Item3 / 100 },
+                        new BrushPreview { Height = 25, StrokeWidth = (double)Math.Min(preset.Item2, 14), InkOpacity = (double)preset.Item3 / 100, Hardness = (double)preset.Item4 / 100 },
                         new TextBlock { Text = preset.Item1, FontSize = 11 }
                     }
                 }
@@ -707,6 +709,7 @@ public sealed class MainWindow : Window
             {
                 brushSize.Value = preset.Item2;
                 opacity.Value = preset.Item3;
+                hardness.Value = preset.Item4;
                 canvas.Tool = DrawingTool.Pencil;
                 SelectTool(DrawingTool.Pencil);
                 foreach (var item in presetButtons) item.Background = Brush.Parse(item == button ? "#3D396B" : "#292D37");
@@ -720,12 +723,16 @@ public sealed class MainWindow : Window
         }
         brushSize.ValueChanged += (_, _) => ClearPresetSelection();
         opacity.ValueChanged += (_, _) => ClearPresetSelection();
+        hardness.ValueChanged += (_, _) => ClearPresetSelection();
         brushFlyoutPanel.Children.Add(new TextBlock { Text = "SIZE  (px)", Margin = new Thickness(10, 8, 10, 0), FontSize = 10, Foreground = Brush.Parse("#9FA8BC") });
         brushSize.Margin = new Thickness(10, 0);
         brushFlyoutPanel.Children.Add(brushSize);
         brushFlyoutPanel.Children.Add(new TextBlock { Text = "OPACITY  (%)", Margin = new Thickness(10, 4, 10, 0), FontSize = 10, Foreground = Brush.Parse("#9FA8BC") });
         opacity.Margin = new Thickness(10, 0);
         brushFlyoutPanel.Children.Add(opacity);
+        brushFlyoutPanel.Children.Add(new TextBlock { Text = "HARDNESS  (%)", Margin = new Thickness(10, 4, 10, 0), FontSize = 10, Foreground = Brush.Parse("#9FA8BC") });
+        hardness.Margin = new Thickness(10, 0);
+        brushFlyoutPanel.Children.Add(hardness);
         var brushFlyout = new Flyout { Content = brushFlyoutPanel, Placement = PlacementMode.Right };
         FlyoutBase.SetAttachedFlyout(brushButton, brushFlyout);
         brushButton.Click += (_, _) => FlyoutBase.ShowAttachedFlyout(brushButton);

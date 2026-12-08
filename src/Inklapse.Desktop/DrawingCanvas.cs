@@ -10,10 +10,10 @@ public enum DrawingTool { Select, Pencil, Line, Rectangle, Ellipse, Eraser, Text
 /// <summary>A fixed-size drawing surface fitted to the available viewport.</summary>
 public sealed class DrawingCanvas : Control
 {
-    private static readonly Cursor ArrowCursor = new(StandardCursorType.Arrow);
-    private static readonly Cursor RotateCursor = new(StandardCursorType.Cross);
-    private static readonly Cursor ResizeCursor = new(StandardCursorType.TopLeftCorner);
-    private static readonly Cursor MoveCursor = new(StandardCursorType.SizeAll);
+    private Cursor? arrowCursor;
+    private Cursor? rotateCursor;
+    private Cursor? resizeCursor;
+    private Cursor? moveCursor;
     private const double DocumentWidth = 1280;
     private const double DocumentHeight = 720;
     private const double PencilWidth = 3;
@@ -277,10 +277,19 @@ public sealed class DrawingCanvas : Control
                 var style = strokeStyles[strokeIndex];
                 var color = Color.Parse(style.Color);
                 var brush = overrideBrush ?? new SolidColorBrush(Color.FromArgb((byte)Math.Round(255 * style.Opacity), color.R, color.G, color.B));
-                var pen = new Pen(brush, style.Width * Scale, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round);
+                var soft = overrideBrush == null && style.Hardness < 0.99;
+                var coreWidth = 0.3 + 0.7 * style.Hardness;
+                IBrush LayerBrush(double opacity) => new SolidColorBrush(Color.FromArgb((byte)Math.Round(255 * style.Opacity * opacity), color.R, color.G, color.B));
                 Point View(Point p) => new(page.X + p.X * Scale, page.Y + p.Y * Scale);
                 if (stroke.Count == 1)
-                    context.DrawEllipse(brush, null, View(stroke[0]), style.Width * Scale / 2, style.Width * Scale / 2);
+                {
+                    if (soft)
+                    {
+                        context.DrawEllipse(LayerBrush(0.12), null, View(stroke[0]), style.Width * Scale / 2, style.Width * Scale / 2);
+                        context.DrawEllipse(LayerBrush(0.25), null, View(stroke[0]), style.Width * Scale * 0.38, style.Width * Scale * 0.38);
+                    }
+                    context.DrawEllipse(soft ? LayerBrush(0.63) : brush, null, View(stroke[0]), style.Width * Scale * (soft ? coreWidth : 1) / 2, style.Width * Scale * (soft ? coreWidth : 1) / 2);
+                }
                 if (stroke.Count > 1)
                 {
                     if (ReferenceEquals(stroke, activeStroke) || !strokeGeometryCache.TryGetValue(stroke, out var cached) || cached.Count != stroke.Count)
@@ -296,7 +305,14 @@ public sealed class DrawingCanvas : Control
                         strokeGeometryCache[stroke] = cached;
                     }
                     using (context.PushTransform(Matrix.CreateScale(Scale, Scale) * Matrix.CreateTranslation(page.X, page.Y)))
-                        context.DrawGeometry(null, new Pen(brush, style.Width, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round), cached.Geometry);
+                    {
+                        if (soft)
+                        {
+                            context.DrawGeometry(null, new Pen(LayerBrush(0.12), style.Width, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round), cached.Geometry);
+                            context.DrawGeometry(null, new Pen(LayerBrush(0.25), style.Width * 0.76, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round), cached.Geometry);
+                        }
+                        context.DrawGeometry(null, new Pen(soft ? LayerBrush(0.63) : brush, style.Width * (soft ? coreWidth : 1), lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round), cached.Geometry);
+                    }
                 }
             }
     }
@@ -411,12 +427,12 @@ public sealed class DrawingCanvas : Control
             var handle = RotatePoint(new Point(selectedObject.X + selectedObject.Width / 2, selectedObject.Y - 24 / Scale), ObjectCenter(selectedObject), selectedObject.Rotation);
             var documentPoint = DocumentPoint(pointerPosition);
             Cursor = (documentPoint - handle).X * (documentPoint - handle).X + (documentPoint - handle).Y * (documentPoint - handle).Y <= Math.Pow(12 / Scale, 2)
-                ? RotateCursor
+                ? rotateCursor ??= new Cursor(StandardCursorType.Cross)
                 : ResizeCorner(rect, local) >= 0
-                    ? ResizeCursor
-                    : HitsObject(selectedObject, documentPoint) ? MoveCursor : ArrowCursor;
+                    ? resizeCursor ??= new Cursor(StandardCursorType.TopLeftCorner)
+                    : HitsObject(selectedObject, documentPoint) ? moveCursor ??= new Cursor(StandardCursorType.SizeAll) : arrowCursor ??= new Cursor(StandardCursorType.Arrow);
         }
-        else if (Tool == DrawingTool.Select) Cursor = ArrowCursor;
+        else if (Tool == DrawingTool.Select) Cursor = arrowCursor ??= new Cursor(StandardCursorType.Arrow);
         if (e.Pointer == panPointer)
         {
             panOffset = panStartOffset + (e.GetPosition(this) - panStart);
