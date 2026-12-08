@@ -81,8 +81,11 @@ public sealed class DrawingCanvas : Control
     private readonly Dictionary<Guid, Avalonia.Media.Imaging.Bitmap> imageCache = new();
     private readonly Dictionary<List<Point>, (int Count, StreamGeometry Geometry)> strokeGeometryCache = new(ReferenceEqualityComparer.Instance);
     public event Action<Point>? ImagePlacementRequested;
+    public event Action<CanvasObject>? TextEditRequested;
     public event Action? ZoomChanged;
     public double ZoomFactor => zoomFactor;
+    public double ViewScale => Scale;
+    public Rect ViewRectFor(CanvasObject item) => ObjectRect(item, Page);
 
     public event Action? DrawingChanged;
     public bool CanUndo => activeStroke != null || history.CanUndo;
@@ -378,7 +381,13 @@ public sealed class DrawingCanvas : Control
             var selectedRect = selected == null ? default : ObjectRect(selected, Page);
             var selectedCorner = selected == null ? -1 : ResizeCorner(selectedRect, RotatePoint(position, selectedRect.Center, -selected.Rotation));
             var hit = onRotationHandle || selectedCorner >= 0 ? selected : objects[SelectedFrame].LastOrDefault(item => HitsObject(item, documentPoint));
-            if (Tool == DrawingTool.Text && hit?.Kind != "Text") AddTextAt(documentPoint);
+            if (hit is { Kind: "Text" } text && e.ClickCount >= 2)
+            {
+                SelectedObjectId = text.Id;
+                Changed();
+                TextEditRequested?.Invoke(text);
+            }
+            else if (Tool == DrawingTool.Text && hit?.Kind != "Text") AddTextAt(documentPoint);
             else if (Tool == DrawingTool.Image && hit?.Kind != "Image") ImagePlacementRequested?.Invoke(documentPoint);
             else
             {
@@ -667,6 +676,7 @@ public sealed class DrawingCanvas : Control
         Tool = DrawingTool.Select;
         history.Record("Add text object", Capture());
         Changed();
+        TextEditRequested?.Invoke(item);
     }
 
     public void AddImageAt(Point position, byte[] png, int pixelWidth, int pixelHeight)

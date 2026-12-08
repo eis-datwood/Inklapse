@@ -100,7 +100,7 @@ public sealed class MainWindow : Window
                 Content = new ToolGlyph { Tool = tool, Width = 26, Height = 26 },
                 Height = 39, Margin = new Thickness(2), Padding = new Thickness(3)
             };
-            ToolTip.SetTip(button, tool == DrawingTool.Eraser ? "Drag to erase ink; set its size in the brush controls" : tool.ToString());
+            ToolTip.SetTip(button, tool == DrawingTool.Eraser ? "Drag to erase ink; set its size in the brush controls" : tool == DrawingTool.Text ? "Click to add text; double-click text to edit it on the canvas" : tool.ToString());
             button.Click += (_, _) => SelectTool(tool);
             toolButtons.Add(tool, button);
             toolGrid.Children.Add(button);
@@ -482,11 +482,21 @@ public sealed class MainWindow : Window
         var shortcutName = OperatingSystem.IsMacOS() ? "Cmd" : "Ctrl";
         Action toggleFocus = () => { };
         Action exitFocus = () => { };
+        TextBox? inlineTextEditor = null;
+        Action? commitInlineText = null;
+        Action? cancelInlineText = null;
         ToolTip.SetTip(undo, $"{shortcutName}+Z");
         ToolTip.SetTip(redo, $"{shortcutName}+Shift+Z / {shortcutName}+Y");
         AddHandler(KeyDownEvent, async (_, e) =>
         {
             if (fileBusy) return;
+            if (inlineTextEditor?.IsVisible == true && inlineTextEditor.IsKeyboardFocusWithin)
+            {
+                if (e.Key == Key.Escape) { cancelInlineText?.Invoke(); e.Handled = true; }
+                else if (e.Key == Key.Enter && e.KeyModifiers == primary) { commitInlineText?.Invoke(); e.Handled = true; }
+                else if (e.Key == Key.S && e.KeyModifiers == primary) commitInlineText?.Invoke();
+                if (e.Handled || e.Key != Key.S || e.KeyModifiers != primary) return;
+            }
             if (e.Key == Key.F11 && e.KeyModifiers == KeyModifiers.None)
             {
                 toggleFocus();
@@ -870,6 +880,44 @@ public sealed class MainWindow : Window
         stagePanel.Children.Add(canvas);
         Grid.SetRow(zoomBadge, 1);
         stagePanel.Children.Add(zoomBadge);
+        var inlineLayer = new Canvas { IsVisible = false, ClipToBounds = true };
+        var editor = new TextBox { AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, BorderThickness = new Thickness(2), BorderBrush = Brush.Parse("#6258DC") };
+        inlineTextEditor = editor;
+        inlineLayer.Children.Add(editor);
+        Grid.SetRow(inlineLayer, 1);
+        stagePanel.Children.Add(inlineLayer);
+        Guid editingTextId = Guid.Empty;
+        commitInlineText = () =>
+        {
+            if (!inlineLayer.IsVisible) return;
+            inlineLayer.IsVisible = false;
+            if (canvas.SelectedObject is { Kind: "Text" } current && current.Id == editingTextId)
+                canvas.UpdateSelectedObject(current with { Text = editor.Text ?? "" });
+            canvas.Focus();
+        };
+        cancelInlineText = () => { inlineLayer.IsVisible = false; canvas.Focus(); };
+        editor.LostFocus += (_, _) => commitInlineText?.Invoke();
+        canvas.TextEditRequested += item =>
+        {
+            commitInlineText?.Invoke();
+            var rect = canvas.ViewRectFor(item);
+            editingTextId = item.Id;
+            editor.Text = item.Text;
+            editor.Width = Math.Max(60, rect.Width);
+            editor.Height = Math.Max(35, rect.Height);
+            editor.FontFamily = new FontFamily(item.FontFamily);
+            editor.FontSize = item.FontSize * canvas.ViewScale;
+            editor.Foreground = Brush.Parse(item.Color);
+            editor.Background = Brush.Parse("#F2FFFFFF");
+            editor.RenderTransformOrigin = new RelativePoint(0.5, 0.5, RelativeUnit.Relative);
+            editor.RenderTransform = new RotateTransform(item.Rotation);
+            Canvas.SetLeft(editor, rect.X);
+            Canvas.SetTop(editor, rect.Y);
+            inlineLayer.IsVisible = true;
+            editor.Focus();
+            editor.SelectAll();
+        };
+        canvas.ZoomChanged += () => commitInlineText?.Invoke();
         Grid.SetColumn(stagePanel, 4);
         workspace.Children.Add(stagePanel);
         Grid.SetColumn(historyPanel, 6);
