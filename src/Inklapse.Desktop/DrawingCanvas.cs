@@ -359,7 +359,9 @@ public sealed class DrawingCanvas : Control
             var selected = SelectedObject;
             var rotateHandle = selected == null ? default : RotatePoint(new Point(selected.X + selected.Width / 2, selected.Y - 24 / Scale), ObjectCenter(selected), selected.Rotation);
             var onRotationHandle = selected != null && Math.Sqrt(Math.Pow(documentPoint.X - rotateHandle.X, 2) + Math.Pow(documentPoint.Y - rotateHandle.Y, 2)) <= 12 / Scale;
-            var hit = onRotationHandle ? selected : objects[SelectedFrame].LastOrDefault(item => HitsObject(item, documentPoint));
+            var selectedRect = selected == null ? default : ObjectRect(selected, Page);
+            var selectedCorner = selected == null ? -1 : ResizeCorner(selectedRect, RotatePoint(position, selectedRect.Center, -selected.Rotation));
+            var hit = onRotationHandle || selectedCorner >= 0 ? selected : objects[SelectedFrame].LastOrDefault(item => HitsObject(item, documentPoint));
             if (Tool == DrawingTool.Text && hit?.Kind != "Text") AddTextAt(documentPoint);
             else if (Tool == DrawingTool.Image && hit?.Kind != "Image") ImagePlacementRequested?.Invoke(documentPoint);
             else
