@@ -12,6 +12,7 @@ using Avalonia.Platform.Storage;
 using Avalonia.Platform;
 using Avalonia.Markup.Xaml.Styling;
 using Avalonia.Controls.Primitives;
+using Avalonia.Threading;
 
 namespace Inklapse.Desktop;
 
@@ -610,7 +611,7 @@ public sealed class MainWindow : Window
         var toolsPanel = new StackPanel { Margin = new Thickness(4, 0), Spacing = 8, Background = Brush.Parse("#24272F") };
         toolsPanel.Children.Add(new TextBlock { Text = "TOOLS", FontSize = 10, FontWeight = FontWeight.SemiBold, Margin = new Thickness(8), Foreground = Brush.Parse("#9FA8BC") });
         var brushButton = new Button { Content = new ToolGlyph { Tool = DrawingTool.Pencil, Width = 26, Height = 26 }, Height = 42, Margin = new Thickness(2), Padding = new Thickness(3), Background = Brush.Parse("#373257") };
-        ToolTip.SetTip(brushButton, "Brush presets, size, opacity, and color");
+        ToolTip.SetTip(brushButton, "Brush presets, size, opacity, hardness, and color");
         toolsPanel.Children.Add(brushButton);
         var focusAddFrame = new Button { Content = "+", Height = 42, Margin = new Thickness(2), Padding = new Thickness(3), FontSize = 23, FontWeight = FontWeight.SemiBold };
         ToolTip.SetTip(focusAddFrame, "New blank frame");
@@ -743,7 +744,7 @@ public sealed class MainWindow : Window
         brushFlyoutPanel.Children.Add(new TextBlock { Text = "HARDNESS  (%)", Margin = new Thickness(10, 4, 10, 0), FontSize = 10, Foreground = Brush.Parse("#9FA8BC") });
         hardness.Margin = new Thickness(10, 0);
         brushFlyoutPanel.Children.Add(hardness);
-        var brushFlyout = new Flyout { Content = brushFlyoutPanel, Placement = PlacementMode.Right };
+        var brushFlyout = new Flyout { Content = new ScrollViewer { Content = brushFlyoutPanel, MaxHeight = 420, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled }, Placement = PlacementMode.Right };
         FlyoutBase.SetAttachedFlyout(brushButton, brushFlyout);
         brushButton.Click += (_, _) => FlyoutBase.ShowAttachedFlyout(brushButton);
         var eraserRadius = new NumericUpDown { Minimum = 1, Maximum = 100, Increment = 1, Value = 12, FormatString = "0" };
@@ -762,6 +763,7 @@ public sealed class MainWindow : Window
         var objectPanel = new StackPanel { Margin = new Thickness(8, 16, 8, 8), Spacing = 6, IsVisible = false };
         var objectTitle = new TextBlock { Text = "SELECTED OBJECT", FontSize = 11, FontWeight = FontWeight.SemiBold, Foreground = Brush.Parse("#B7AFFA") };
         var textContent = new TextBox { AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, Height = 90, PlaceholderText = "Type text here" };
+        var editTextOnCanvas = new Button { Content = "Edit on canvas" };
         var fontInput = new TextBox { PlaceholderText = "Font family" };
         var fontSize = new NumericUpDown { Minimum = 6, Maximum = 300, Increment = 1, FormatString = "0.#" };
         var textColor = new Button { Content = "Text color…" };
@@ -774,6 +776,7 @@ public sealed class MainWindow : Window
         var sizeLabel = new TextBlock { Text = "FONT SIZE", FontSize = 10, Foreground = Brush.Parse("#9FA8BC") };
         objectPanel.Children.Add(objectTitle);
         objectPanel.Children.Add(contentLabel);
+        objectPanel.Children.Add(editTextOnCanvas);
         objectPanel.Children.Add(textContent);
         objectPanel.Children.Add(familyLabel);
         objectPanel.Children.Add(fontInput);
@@ -798,6 +801,7 @@ public sealed class MainWindow : Window
             {
                 objectTitle.Text = item.Kind == "Text" ? "TEXT OBJECT" : "IMAGE OBJECT";
                 textContent.IsVisible = fontInput.IsVisible = fontSize.IsVisible = textColor.IsVisible = item.Kind == "Text";
+                editTextOnCanvas.IsVisible = item.Kind == "Text";
                 contentLabel.IsVisible = familyLabel.IsVisible = sizeLabel.IsVisible = item.Kind == "Text";
                 textContent.Text = item.Text;
                 fontInput.Text = item.FontFamily;
@@ -817,6 +821,7 @@ public sealed class MainWindow : Window
             canvas.UpdateSelectedObject(item with { Text = textContent.Text ?? "", FontFamily = family });
         };
         textContent.LostFocus += (_, _) => commitObjectInputs();
+        editTextOnCanvas.Click += (_, _) => canvas.RequestSelectedTextEdit();
         fontInput.LostFocus += (_, _) => commitObjectInputs();
         fontSize.ValueChanged += (_, _) => { if (!updatingObjectPanel && canvas.SelectedObject is { Kind: "Text" } item && fontSize.Value is { } size) canvas.UpdateSelectedObject(item with { FontSize = (double)size }); };
         objectWidth.ValueChanged += (_, _) => { if (!updatingObjectPanel && canvas.SelectedObject is { } item && objectWidth.Value is { } value) canvas.UpdateSelectedObject(item with { Width = Math.Min((double)value, 1280 - item.X) }); };
@@ -914,8 +919,12 @@ public sealed class MainWindow : Window
             Canvas.SetLeft(editor, rect.X);
             Canvas.SetTop(editor, rect.Y);
             inlineLayer.IsVisible = true;
-            editor.Focus();
-            editor.SelectAll();
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (!inlineLayer.IsVisible) return;
+                editor.Focus();
+                editor.SelectAll();
+            });
         };
         canvas.ZoomChanged += () => commitInlineText?.Invoke();
         Grid.SetColumn(stagePanel, 4);

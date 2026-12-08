@@ -82,6 +82,10 @@ public sealed class DrawingCanvas : Control
     private readonly Dictionary<List<Point>, (int Count, StreamGeometry Geometry)> strokeGeometryCache = new(ReferenceEqualityComparer.Instance);
     public event Action<Point>? ImagePlacementRequested;
     public event Action<CanvasObject>? TextEditRequested;
+    public void RequestSelectedTextEdit()
+    {
+        if (SelectedObject is { Kind: "Text" } text) TextEditRequested?.Invoke(text);
+    }
     public event Action? ZoomChanged;
     public double ZoomFactor => zoomFactor;
     public double ViewScale => Scale;
