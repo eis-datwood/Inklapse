@@ -12,6 +12,7 @@ using Avalonia.Platform.Storage;
 using Avalonia.Platform;
 using Avalonia.Markup.Xaml.Styling;
 using Avalonia.Controls.Primitives;
+using Avalonia.Threading;
 
 namespace Inklapse.Desktop;
 
@@ -100,7 +101,7 @@ public sealed class MainWindow : Window
                 Content = new ToolGlyph { Tool = tool, Width = 26, Height = 26 },
                 Height = 39, Margin = new Thickness(2), Padding = new Thickness(3)
             };
-            ToolTip.SetTip(button, tool == DrawingTool.Eraser ? "Drag to erase ink; set its size in the brush controls" : tool.ToString());
+            ToolTip.SetTip(button, tool == DrawingTool.Eraser ? "Drag to erase ink; set its size in the brush controls" : tool == DrawingTool.Text ? "Click to add text; double-click text to edit it on the canvas" : tool.ToString());
             button.Click += (_, _) => SelectTool(tool);
             toolButtons.Add(tool, button);
             toolGrid.Children.Add(button);
@@ -108,6 +109,7 @@ public sealed class MainWindow : Window
         SelectTool(DrawingTool.Pencil);
         var brushSize = new NumericUpDown { Minimum = 0.5m, Maximum = 100, Increment = 0.5m, Value = 3, FormatString = "0.#" };
         var opacity = new NumericUpDown { Minimum = 1, Maximum = 100, Increment = 5, Value = 100, FormatString = "0" };
+        var hardness = new NumericUpDown { Minimum = 0, Maximum = 100, Increment = 5, Value = 100, FormatString = "0" };
         var palette = new[] { "#161923", "#E6526B", "#F4A340", "#F6D85D", "#48B89C", "#538AED", "#A67AF5", "#FFFFFF", "#8B5A3C", "#F3A6C8" };
         var colorSwatches = new UniformGrid { Columns = 4, Rows = 3, Margin = new Thickness(4) };
         var savedColors = SavedColors.Load();
@@ -124,7 +126,7 @@ public sealed class MainWindow : Window
                 Children = { focusColorSwatch, new TextBlock { Text = "Drawing color…", FontSize = 16, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center } } }
         };
         var selectedColor = palette[0];
-        void UpdateBrush() => canvas.CurrentStyle = new InkStyle(selectedColor, (double)(brushSize.Value ?? 3), (double)(opacity.Value ?? 100) / 100);
+        void UpdateBrush() => canvas.CurrentStyle = new InkStyle(selectedColor, (double)(brushSize.Value ?? 3), (double)(opacity.Value ?? 100) / 100, (double)(hardness.Value ?? 100) / 100);
         void SetColor(string color)
         {
             selectedColor = color;
@@ -194,6 +196,7 @@ public sealed class MainWindow : Window
         };
         brushSize.ValueChanged += (_, _) => UpdateBrush();
         opacity.ValueChanged += (_, _) => UpdateBrush();
+        hardness.ValueChanged += (_, _) => UpdateBrush();
         var undo = new Button { Content = "Undo", IsEnabled = false };
         var redo = new Button { Content = "Redo", IsEnabled = false };
         var clear = new Button { Content = "Clear", IsEnabled = false };
@@ -480,11 +483,21 @@ public sealed class MainWindow : Window
         var shortcutName = OperatingSystem.IsMacOS() ? "Cmd" : "Ctrl";
         Action toggleFocus = () => { };
         Action exitFocus = () => { };
+        TextBox? inlineTextEditor = null;
+        Action? commitInlineText = null;
+        Action? cancelInlineText = null;
         ToolTip.SetTip(undo, $"{shortcutName}+Z");
         ToolTip.SetTip(redo, $"{shortcutName}+Shift+Z / {shortcutName}+Y");
         AddHandler(KeyDownEvent, async (_, e) =>
         {
             if (fileBusy) return;
+            if (inlineTextEditor?.IsVisible == true && inlineTextEditor.IsKeyboardFocusWithin)
+            {
+                if (e.Key == Key.Escape) { cancelInlineText?.Invoke(); e.Handled = true; }
+                else if (e.Key == Key.Enter && e.KeyModifiers == primary) { commitInlineText?.Invoke(); e.Handled = true; }
+                else if (e.Key == Key.S && e.KeyModifiers == primary) commitInlineText?.Invoke();
+                if (e.Handled || e.Key != Key.S || e.KeyModifiers != primary) return;
+            }
             if (e.Key == Key.F11 && e.KeyModifiers == KeyModifiers.None)
             {
                 toggleFocus();
@@ -598,7 +611,7 @@ public sealed class MainWindow : Window
         var toolsPanel = new StackPanel { Margin = new Thickness(4, 0), Spacing = 8, Background = Brush.Parse("#24272F") };
         toolsPanel.Children.Add(new TextBlock { Text = "TOOLS", FontSize = 10, FontWeight = FontWeight.SemiBold, Margin = new Thickness(8), Foreground = Brush.Parse("#9FA8BC") });
         var brushButton = new Button { Content = new ToolGlyph { Tool = DrawingTool.Pencil, Width = 26, Height = 26 }, Height = 42, Margin = new Thickness(2), Padding = new Thickness(3), Background = Brush.Parse("#373257") };
-        ToolTip.SetTip(brushButton, "Brush presets, size, opacity, and color");
+        ToolTip.SetTip(brushButton, "Brush presets, size, opacity, hardness, and color");
         toolsPanel.Children.Add(brushButton);
         var focusAddFrame = new Button { Content = "+", Height = 42, Margin = new Thickness(2), Padding = new Thickness(3), FontSize = 23, FontWeight = FontWeight.SemiBold };
         ToolTip.SetTip(focusAddFrame, "New blank frame");
@@ -684,7 +697,7 @@ public sealed class MainWindow : Window
         brushPanel.Children.Add(pasteImage);
         var brushFlyoutPanel = new StackPanel { Width = 245, Spacing = 9, Margin = new Thickness(6) };
         brushFlyoutPanel.Children.Add(new TextBlock { Text = "BRUSHES", FontSize = 11, FontWeight = FontWeight.SemiBold, Margin = new Thickness(10, 4), Foreground = Brush.Parse("#B7AFFA") });
-        var presets = new[] { ("Fine liner", 3m, 100m), ("Hard round", 8m, 100m), ("Marker", 18m, 45m), ("Broad stroke", 32m, 100m) };
+        var presets = new[] { ("Fine liner", 3m, 100m, 100m), ("Hard round", 8m, 100m, 100m), ("Soft round", 18m, 100m, 25m), ("Marker", 18m, 45m, 100m), ("Broad stroke", 32m, 100m, 100m) };
         var presetButtons = new List<Button>();
         for (var i = 0; i < presets.Length; i++)
         {
@@ -698,7 +711,7 @@ public sealed class MainWindow : Window
                     Spacing = 2,
                     Children =
                     {
-                        new BrushPreview { Height = 25, StrokeWidth = (double)Math.Min(preset.Item2, 14), InkOpacity = (double)preset.Item3 / 100 },
+                        new BrushPreview { Height = 25, StrokeWidth = (double)Math.Min(preset.Item2, 14), InkOpacity = (double)preset.Item3 / 100, Hardness = (double)preset.Item4 / 100 },
                         new TextBlock { Text = preset.Item1, FontSize = 11 }
                     }
                 }
@@ -707,6 +720,7 @@ public sealed class MainWindow : Window
             {
                 brushSize.Value = preset.Item2;
                 opacity.Value = preset.Item3;
+                hardness.Value = preset.Item4;
                 canvas.Tool = DrawingTool.Pencil;
                 SelectTool(DrawingTool.Pencil);
                 foreach (var item in presetButtons) item.Background = Brush.Parse(item == button ? "#3D396B" : "#292D37");
@@ -720,13 +734,17 @@ public sealed class MainWindow : Window
         }
         brushSize.ValueChanged += (_, _) => ClearPresetSelection();
         opacity.ValueChanged += (_, _) => ClearPresetSelection();
+        hardness.ValueChanged += (_, _) => ClearPresetSelection();
         brushFlyoutPanel.Children.Add(new TextBlock { Text = "SIZE  (px)", Margin = new Thickness(10, 8, 10, 0), FontSize = 10, Foreground = Brush.Parse("#9FA8BC") });
         brushSize.Margin = new Thickness(10, 0);
         brushFlyoutPanel.Children.Add(brushSize);
         brushFlyoutPanel.Children.Add(new TextBlock { Text = "OPACITY  (%)", Margin = new Thickness(10, 4, 10, 0), FontSize = 10, Foreground = Brush.Parse("#9FA8BC") });
         opacity.Margin = new Thickness(10, 0);
         brushFlyoutPanel.Children.Add(opacity);
-        var brushFlyout = new Flyout { Content = brushFlyoutPanel, Placement = PlacementMode.Right };
+        brushFlyoutPanel.Children.Add(new TextBlock { Text = "HARDNESS  (%)", Margin = new Thickness(10, 4, 10, 0), FontSize = 10, Foreground = Brush.Parse("#9FA8BC") });
+        hardness.Margin = new Thickness(10, 0);
+        brushFlyoutPanel.Children.Add(hardness);
+        var brushFlyout = new Flyout { Content = new ScrollViewer { Content = brushFlyoutPanel, MaxHeight = 420, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled }, Placement = PlacementMode.Right };
         FlyoutBase.SetAttachedFlyout(brushButton, brushFlyout);
         brushButton.Click += (_, _) => FlyoutBase.ShowAttachedFlyout(brushButton);
         var eraserRadius = new NumericUpDown { Minimum = 1, Maximum = 100, Increment = 1, Value = 12, FormatString = "0" };
@@ -745,6 +763,7 @@ public sealed class MainWindow : Window
         var objectPanel = new StackPanel { Margin = new Thickness(8, 16, 8, 8), Spacing = 6, IsVisible = false };
         var objectTitle = new TextBlock { Text = "SELECTED OBJECT", FontSize = 11, FontWeight = FontWeight.SemiBold, Foreground = Brush.Parse("#B7AFFA") };
         var textContent = new TextBox { AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, Height = 90, PlaceholderText = "Type text here" };
+        var editTextOnCanvas = new Button { Content = "Edit on canvas" };
         var fontInput = new TextBox { PlaceholderText = "Font family" };
         var fontSize = new NumericUpDown { Minimum = 6, Maximum = 300, Increment = 1, FormatString = "0.#" };
         var textColor = new Button { Content = "Text color…" };
@@ -757,6 +776,7 @@ public sealed class MainWindow : Window
         var sizeLabel = new TextBlock { Text = "FONT SIZE", FontSize = 10, Foreground = Brush.Parse("#9FA8BC") };
         objectPanel.Children.Add(objectTitle);
         objectPanel.Children.Add(contentLabel);
+        objectPanel.Children.Add(editTextOnCanvas);
         objectPanel.Children.Add(textContent);
         objectPanel.Children.Add(familyLabel);
         objectPanel.Children.Add(fontInput);
@@ -781,6 +801,7 @@ public sealed class MainWindow : Window
             {
                 objectTitle.Text = item.Kind == "Text" ? "TEXT OBJECT" : "IMAGE OBJECT";
                 textContent.IsVisible = fontInput.IsVisible = fontSize.IsVisible = textColor.IsVisible = item.Kind == "Text";
+                editTextOnCanvas.IsVisible = item.Kind == "Text";
                 contentLabel.IsVisible = familyLabel.IsVisible = sizeLabel.IsVisible = item.Kind == "Text";
                 textContent.Text = item.Text;
                 fontInput.Text = item.FontFamily;
@@ -800,6 +821,7 @@ public sealed class MainWindow : Window
             canvas.UpdateSelectedObject(item with { Text = textContent.Text ?? "", FontFamily = family });
         };
         textContent.LostFocus += (_, _) => commitObjectInputs();
+        editTextOnCanvas.Click += (_, _) => canvas.RequestSelectedTextEdit();
         fontInput.LostFocus += (_, _) => commitObjectInputs();
         fontSize.ValueChanged += (_, _) => { if (!updatingObjectPanel && canvas.SelectedObject is { Kind: "Text" } item && fontSize.Value is { } size) canvas.UpdateSelectedObject(item with { FontSize = (double)size }); };
         objectWidth.ValueChanged += (_, _) => { if (!updatingObjectPanel && canvas.SelectedObject is { } item && objectWidth.Value is { } value) canvas.UpdateSelectedObject(item with { Width = Math.Min((double)value, 1280 - item.X) }); };
@@ -863,6 +885,48 @@ public sealed class MainWindow : Window
         stagePanel.Children.Add(canvas);
         Grid.SetRow(zoomBadge, 1);
         stagePanel.Children.Add(zoomBadge);
+        var inlineLayer = new Canvas { IsVisible = false, ClipToBounds = true };
+        var editor = new TextBox { AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, BorderThickness = new Thickness(2), BorderBrush = Brush.Parse("#6258DC") };
+        inlineTextEditor = editor;
+        inlineLayer.Children.Add(editor);
+        Grid.SetRow(inlineLayer, 1);
+        stagePanel.Children.Add(inlineLayer);
+        Guid editingTextId = Guid.Empty;
+        commitInlineText = () =>
+        {
+            if (!inlineLayer.IsVisible) return;
+            inlineLayer.IsVisible = false;
+            if (canvas.SelectedObject is { Kind: "Text" } current && current.Id == editingTextId)
+                canvas.UpdateSelectedObject(current with { Text = editor.Text ?? "" });
+            canvas.Focus();
+        };
+        cancelInlineText = () => { inlineLayer.IsVisible = false; canvas.Focus(); };
+        editor.LostFocus += (_, _) => commitInlineText?.Invoke();
+        canvas.TextEditRequested += item =>
+        {
+            commitInlineText?.Invoke();
+            var rect = canvas.ViewRectFor(item);
+            editingTextId = item.Id;
+            editor.Text = item.Text;
+            editor.Width = Math.Max(60, rect.Width);
+            editor.Height = Math.Max(35, rect.Height);
+            editor.FontFamily = new FontFamily(item.FontFamily);
+            editor.FontSize = item.FontSize * canvas.ViewScale;
+            editor.Foreground = Brush.Parse(item.Color);
+            editor.Background = Brush.Parse("#F2FFFFFF");
+            editor.RenderTransformOrigin = new RelativePoint(0.5, 0.5, RelativeUnit.Relative);
+            editor.RenderTransform = new RotateTransform(item.Rotation);
+            Canvas.SetLeft(editor, rect.X);
+            Canvas.SetTop(editor, rect.Y);
+            inlineLayer.IsVisible = true;
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (!inlineLayer.IsVisible) return;
+                editor.Focus();
+                editor.SelectAll();
+            });
+        };
+        canvas.ZoomChanged += () => commitInlineText?.Invoke();
         Grid.SetColumn(stagePanel, 4);
         workspace.Children.Add(stagePanel);
         Grid.SetColumn(historyPanel, 6);

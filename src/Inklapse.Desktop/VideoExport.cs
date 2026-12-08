@@ -102,11 +102,22 @@ public static class VideoExport
                 }
                 void DrawStroke(InkPoint[] stroke, InkStyle style)
                 {
-                    paint.Color = SKColor.Parse(style.Color).WithAlpha((byte)Math.Round(255 * style.Opacity));
-                    paint.StrokeWidth = (float)style.Width;
-                    if (stroke.Length == 1) surface.DrawCircle((float)stroke[0].X, (float)stroke[0].Y, (float)style.Width / 2, paint);
-                    for (var i = 1; i < stroke.Length; i++)
-                        surface.DrawLine((float)stroke[i-1].X, (float)stroke[i-1].Y, (float)stroke[i].X, (float)stroke[i].Y, paint);
+                    var color = SKColor.Parse(style.Color);
+                    var soft = style.Hardness < 0.99;
+                    using var path = new SKPath();
+                    path.MoveTo((float)stroke[0].X, (float)stroke[0].Y);
+                    for (var i = 1; i < stroke.Length; i++) path.LineTo((float)stroke[i].X, (float)stroke[i].Y);
+                    void Layer(double widthFactor, double opacity)
+                    {
+                        paint.Color = color.WithAlpha((byte)Math.Round(255 * style.Opacity * opacity));
+                        paint.StrokeWidth = (float)(style.Width * widthFactor);
+                        paint.Style = stroke.Length == 1 ? SKPaintStyle.Fill : SKPaintStyle.Stroke;
+                        paint.StrokeJoin = SKStrokeJoin.Round;
+                        if (stroke.Length == 1) surface.DrawCircle((float)stroke[0].X, (float)stroke[0].Y, paint.StrokeWidth / 2, paint);
+                        else surface.DrawPath(path, paint);
+                    }
+                    if (soft) { Layer(1, 0.12); Layer(0.76, 0.25); }
+                    Layer(soft ? 0.3 + 0.7 * style.Hardness : 1, soft ? 0.63 : 1);
                 }
                 surface.Restore();
                 using var image = SKImage.FromBitmap(bitmap);
