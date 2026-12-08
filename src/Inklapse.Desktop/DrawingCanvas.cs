@@ -10,6 +10,10 @@ public enum DrawingTool { Select, Pencil, Line, Rectangle, Ellipse, Eraser, Text
 /// <summary>A fixed-size drawing surface fitted to the available viewport.</summary>
 public sealed class DrawingCanvas : Control
 {
+    private static readonly Cursor ArrowCursor = new(StandardCursorType.Arrow);
+    private static readonly Cursor RotateCursor = new(StandardCursorType.Cross);
+    private static readonly Cursor ResizeCursor = new(StandardCursorType.TopLeftCorner);
+    private static readonly Cursor MoveCursor = new(StandardCursorType.SizeAll);
     private const double DocumentWidth = 1280;
     private const double DocumentHeight = 720;
     private const double PencilWidth = 3;
@@ -44,6 +48,7 @@ public sealed class DrawingCanvas : Control
     public bool IsPlaying { get; set; }
     public InkStyle CurrentStyle { get; set; } = new("#161923", 3);
     public DrawingTool Tool { get; set; } = DrawingTool.Pencil;
+    public double EraserRadius { get; set; } = 12;
     public Guid? SelectedObjectId { get; private set; }
     public CanvasObject? SelectedObject => SelectedObjectId is { } id ? objects[SelectedFrame].FirstOrDefault(item => item.Id == id) : null;
     public int ObjectCount => objects[SelectedFrame].Count;
@@ -58,10 +63,15 @@ public sealed class DrawingCanvas : Control
 
     private List<Point>? activeStroke;
     private IPointer? activePointer;
+    private IPointer? eraserPointer;
+    private Point eraserLastPoint;
+    private bool eraserChanged;
+    private Point? eraserPreview;
     private IPointer? activeObjectPointer;
     private CanvasObject? objectBeforeDrag;
     private Point objectDragStart;
     private bool resizeObject;
+    private int resizeCorner = -1;
     private bool rotateObject;
     private double zoomFactor = 1;
     private Vector panOffset;
@@ -175,6 +185,11 @@ public sealed class DrawingCanvas : Control
             {
                 DrawStrokes(context, frames[SelectedFrame], styles[SelectedFrame], page);
                 DrawObjects(context, objects[SelectedFrame], page);
+                if (Tool == DrawingTool.Eraser && eraserPreview is { } preview)
+                {
+                    var radius = EraserRadius * Scale;
+                    context.DrawEllipse(null, new Pen(Brushes.Black, 1), new Point(page.X + preview.X * Scale, page.Y + preview.Y * Scale), radius, radius);
+                }
                 if (SelectedObject is { } selected && !EditBackground)
                 {
                     var rect = ObjectRect(selected, page);
@@ -182,8 +197,12 @@ public sealed class DrawingCanvas : Control
                     {
                         var pen = new Pen(Brush.Parse("#6258DC"), 2);
                         context.DrawRectangle(null, pen, rect);
-                        context.FillRectangle(Brushes.White, new Rect(rect.Right - 6, rect.Bottom - 6, 12, 12));
-                        context.DrawRectangle(null, pen, new Rect(rect.Right - 6, rect.Bottom - 6, 12, 12));
+                        foreach (var corner in new[] { rect.TopLeft, rect.TopRight, rect.BottomRight, rect.BottomLeft })
+                        {
+                            var grip = new Rect(corner.X - 6, corner.Y - 6, 12, 12);
+                            context.FillRectangle(Brushes.White, grip);
+                            context.DrawRectangle(null, pen, grip);
+                        }
                         context.DrawLine(pen, new Point(rect.Center.X, rect.Top), new Point(rect.Center.X, rect.Top - 24));
                         context.DrawEllipse(Brushes.White, pen, new Point(rect.Center.X, rect.Top - 24), 6, 6);
                     }
@@ -202,6 +221,13 @@ public sealed class DrawingCanvas : Control
         return new Point(center.X + x * Math.Cos(angle) - y * Math.Sin(angle), center.Y + x * Math.Sin(angle) + y * Math.Cos(angle));
     }
     private static Point ObjectCenter(CanvasObject item) => new(item.X + item.Width / 2, item.Y + item.Height / 2);
+    private static int ResizeCorner(Rect rect, Point point)
+    {
+        var corners = new[] { rect.TopLeft, rect.TopRight, rect.BottomRight, rect.BottomLeft };
+        for (var i = 0; i < corners.Length; i++)
+            if (Math.Abs(point.X - corners[i].X) <= 14 && Math.Abs(point.Y - corners[i].Y) <= 14) return i;
+        return -1;
+    }
     private static bool HitsObject(CanvasObject item, Point point)
     {
         var local = RotatePoint(point, ObjectCenter(item), -item.Rotation);
@@ -279,6 +305,29 @@ public sealed class DrawingCanvas : Control
     {
         base.OnPointerPressed(e);
         var position = e.GetPosition(this);
+        if (!IsPlaying && e.GetCurrentPoint(this).Properties.IsRightButtonPressed && Page.Contains(position) && !EditBackground)
+        {
+            var point = DocumentPoint(position);
+            var image = objects[SelectedFrame].LastOrDefault(item => item.Kind == "Image" && HitsObject(item, point));
+            if (image != null)
+            {
+                SelectedObjectId = image.Id;
+                InvalidateVisual();
+                var fill = new MenuItem { Header = "Stretch image to fill frame" };
+                fill.Click += (_, _) => UpdateSelectedObject(image with { X = 0, Y = 0, Width = DocumentWidth, Height = DocumentHeight, Rotation = 0 });
+                var resetRotation = new MenuItem { Header = "Reset rotation", IsEnabled = image.Rotation != 0 };
+                resetRotation.Click += (_, _) => UpdateSelectedObject(image with { Rotation = 0 });
+                var delete = new MenuItem { Header = "Delete image" };
+                delete.Click += (_, _) => DeleteSelectedObject();
+                var menu = new ContextMenu();
+                menu.Items.Add(fill);
+                menu.Items.Add(resetRotation);
+                menu.Items.Add(delete);
+                menu.Open(this);
+                e.Handled = true;
+                return;
+            }
+        }
         if (zoomFactor > 1 && e.GetCurrentPoint(this).Properties.IsMiddleButtonPressed && panPointer == null)
         {
             panPointer = e.Pointer;
@@ -288,7 +337,7 @@ public sealed class DrawingCanvas : Control
             e.Handled = true;
             return;
         }
-        if (IsPlaying || activePointer != null || !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed || !Page.Contains(position))
+        if (IsPlaying || activePointer != null || eraserPointer != null || !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed || !Page.Contains(position))
             return;
         Focus();
 
@@ -296,9 +345,12 @@ public sealed class DrawingCanvas : Control
         LastDocumentPoint = documentPoint;
         if (Tool == DrawingTool.Eraser)
         {
-            var objectHit = !EditBackground ? objects[SelectedFrame].LastOrDefault(item => HitsObject(item, documentPoint)) : null;
-            if (objectHit != null) { SelectedObjectId = objectHit.Id; DeleteSelectedObject(); }
-            else EraseStrokeAt(documentPoint);
+            eraserPreview = documentPoint;
+            eraserPointer = e.Pointer;
+            eraserLastPoint = documentPoint;
+            eraserChanged = EraseAt(documentPoint, EraserRadius);
+            e.Pointer.Capture(this);
+            InvalidateVisual();
             e.Handled = true;
             return;
         }
@@ -307,7 +359,9 @@ public sealed class DrawingCanvas : Control
             var selected = SelectedObject;
             var rotateHandle = selected == null ? default : RotatePoint(new Point(selected.X + selected.Width / 2, selected.Y - 24 / Scale), ObjectCenter(selected), selected.Rotation);
             var onRotationHandle = selected != null && Math.Sqrt(Math.Pow(documentPoint.X - rotateHandle.X, 2) + Math.Pow(documentPoint.Y - rotateHandle.Y, 2)) <= 12 / Scale;
-            var hit = onRotationHandle ? selected : objects[SelectedFrame].LastOrDefault(item => HitsObject(item, documentPoint));
+            var selectedRect = selected == null ? default : ObjectRect(selected, Page);
+            var selectedCorner = selected == null ? -1 : ResizeCorner(selectedRect, RotatePoint(position, selectedRect.Center, -selected.Rotation));
+            var hit = onRotationHandle || selectedCorner >= 0 ? selected : objects[SelectedFrame].LastOrDefault(item => HitsObject(item, documentPoint));
             if (Tool == DrawingTool.Text && hit?.Kind != "Text") AddTextAt(documentPoint);
             else if (Tool == DrawingTool.Image && hit?.Kind != "Image") ImagePlacementRequested?.Invoke(documentPoint);
             else
@@ -320,7 +374,8 @@ public sealed class DrawingCanvas : Control
                     objectDragStart = documentPoint;
                     var rect = ObjectRect(hit, Page);
                     var localPoint = RotatePoint(position, rect.Center, -hit.Rotation);
-                    resizeObject = !onRotationHandle && Math.Abs(localPoint.X - rect.Right) <= 14 && Math.Abs(localPoint.Y - rect.Bottom) <= 14;
+                    resizeCorner = onRotationHandle ? -1 : ResizeCorner(rect, localPoint);
+                    resizeObject = resizeCorner >= 0;
                     rotateObject = onRotationHandle;
                     e.Pointer.Capture(this);
                 }
@@ -343,6 +398,25 @@ public sealed class DrawingCanvas : Control
     protected override void OnPointerMoved(PointerEventArgs e)
     {
         base.OnPointerMoved(e);
+        if (Tool == DrawingTool.Eraser && !IsPlaying)
+        {
+            eraserPreview = Page.Contains(e.GetPosition(this)) ? DocumentPoint(e.GetPosition(this)) : null;
+            InvalidateVisual();
+        }
+        else if (Tool == DrawingTool.Select && !IsPlaying && SelectedObject is { } selectedObject)
+        {
+            var pointerPosition = e.GetPosition(this);
+            var rect = ObjectRect(selectedObject, Page);
+            var local = RotatePoint(pointerPosition, rect.Center, -selectedObject.Rotation);
+            var handle = RotatePoint(new Point(selectedObject.X + selectedObject.Width / 2, selectedObject.Y - 24 / Scale), ObjectCenter(selectedObject), selectedObject.Rotation);
+            var documentPoint = DocumentPoint(pointerPosition);
+            Cursor = (documentPoint - handle).X * (documentPoint - handle).X + (documentPoint - handle).Y * (documentPoint - handle).Y <= Math.Pow(12 / Scale, 2)
+                ? RotateCursor
+                : ResizeCorner(rect, local) >= 0
+                    ? ResizeCursor
+                    : HitsObject(selectedObject, documentPoint) ? MoveCursor : ArrowCursor;
+        }
+        else if (Tool == DrawingTool.Select) Cursor = ArrowCursor;
         if (e.Pointer == panPointer)
         {
             panOffset = panStartOffset + (e.GetPosition(this) - panStart);
@@ -367,20 +441,35 @@ public sealed class DrawingCanvas : Control
             else if (resizeObject)
             {
                 var localDelta = RotatePoint(new Point(delta.X, delta.Y), new Point(0, 0), -item.Rotation);
-                var width = Math.Clamp(item.Width + localDelta.X, 10, DocumentWidth - item.X);
-                var height = Math.Clamp(item.Height + localDelta.Y, 10, DocumentHeight - item.Y);
+                var signX = resizeCorner is 1 or 2 ? 1 : -1;
+                var signY = resizeCorner is 2 or 3 ? 1 : -1;
+                var width = Math.Max(10, item.Width + signX * localDelta.X);
+                var height = Math.Max(10, item.Height + signY * localDelta.Y);
                 if (e.KeyModifiers.HasFlag(KeyModifiers.Control))
                 {
                     var ratio = Math.Abs(localDelta.X / item.Width) >= Math.Abs(localDelta.Y / item.Height) ? width / item.Width : height / item.Height;
-                    ratio = Math.Clamp(ratio, Math.Max(10 / item.Width, 10 / item.Height), Math.Min((DocumentWidth - item.X) / item.Width, (DocumentHeight - item.Y) / item.Height));
+                    ratio = Math.Max(ratio, Math.Max(10 / item.Width, 10 / item.Height));
                     width = item.Width * ratio;
                     height = item.Height * ratio;
                 }
-                proposed = item with { Width = width, Height = height };
+                width = Math.Min(width, DocumentWidth);
+                height = Math.Min(height, DocumentHeight);
+                var anchorLocal = new Point(signX > 0 ? item.X : item.X + item.Width, signY > 0 ? item.Y : item.Y + item.Height);
+                var anchor = RotatePoint(anchorLocal, ObjectCenter(item), item.Rotation);
+                var offset = RotatePoint(new Point(-signX * width / 2, -signY * height / 2), new Point(0, 0), item.Rotation);
+                var center = new Point(anchor.X - offset.X, anchor.Y - offset.Y);
+                proposed = item with { X = Math.Clamp(center.X - width / 2, 0, DocumentWidth - width), Y = Math.Clamp(center.Y - height / 2, 0, DocumentHeight - height), Width = width, Height = height };
             }
             else
                 proposed = item with { X = Math.Clamp(item.X + delta.X, 0, DocumentWidth - item.Width), Y = Math.Clamp(item.Y + delta.Y, 0, DocumentHeight - item.Height) };
             ReplaceObject(proposed);
+            InvalidateVisual();
+            e.Handled = true;
+            return;
+        }
+        if (e.Pointer == eraserPointer)
+        {
+            EraseAlong(DocumentPoint(e.GetPosition(this)));
             InvalidateVisual();
             e.Handled = true;
             return;
@@ -397,6 +486,13 @@ public sealed class DrawingCanvas : Control
         e.Handled = true;
     }
 
+    protected override void OnPointerExited(PointerEventArgs e)
+    {
+        base.OnPointerExited(e);
+        eraserPreview = null;
+        InvalidateVisual();
+    }
+
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
     {
         base.OnPointerReleased(e);
@@ -410,6 +506,14 @@ public sealed class DrawingCanvas : Control
         if (e.Pointer == activeObjectPointer)
         {
             FinishObjectDrag();
+            e.Handled = true;
+            return;
+        }
+        if (e.Pointer == eraserPointer)
+        {
+            EraseAlong(DocumentPoint(e.GetPosition(this)));
+            FinishEraser();
+            Changed();
             e.Handled = true;
             return;
         }
@@ -437,6 +541,7 @@ public sealed class DrawingCanvas : Control
 
     private void FinishStroke()
     {
+        FinishEraser();
         var pointer = activePointer;
         var hadStroke = activeStroke != null;
         activePointer = null;
@@ -455,6 +560,7 @@ public sealed class DrawingCanvas : Control
             history.Record(rotateObject ? "Rotate object" : resizeObject ? "Resize object" : "Move object", Capture());
         objectBeforeDrag = null;
         rotateObject = false;
+        resizeCorner = -1;
         pointer.Capture(null);
         Changed();
     }
@@ -586,33 +692,77 @@ public sealed class DrawingCanvas : Control
         Changed();
     }
 
-    private void EraseStrokeAt(Point point)
+    private void EraseAlong(Point point)
     {
+        var radius = EraserRadius;
+        var steps = Math.Max(1, (int)Math.Ceiling(Math.Sqrt(DistanceSquared(point, eraserLastPoint)) / Math.Max(1, radius / 2)));
+        for (var step = 1; step <= steps; step++)
+            eraserChanged |= EraseAt(Lerp(eraserLastPoint, point, (double)step / steps), radius);
+        eraserLastPoint = point;
+    }
+
+    private static double DistanceSquared(Point a, Point b) => (a.X - b.X) * (a.X - b.X) + (a.Y - b.Y) * (a.Y - b.Y);
+    private static Point Lerp(Point a, Point b, double t) => new(a.X + (b.X - a.X) * t, a.Y + (b.Y - a.Y) * t);
+
+    private bool EraseAt(Point center, double radius)
+    {
+        var changed = false;
+        var radiusSquared = radius * radius;
         var content = strokes;
         for (var i = content.Count - 1; i >= 0; i--)
         {
             var stroke = content[i];
-            var radius = Math.Max(12, currentStyles[i].Width / 2);
-            var hit = stroke.Any(p => Math.Sqrt(Math.Pow(p.X - point.X, 2) + Math.Pow(p.Y - point.Y, 2)) <= radius);
-            for (var j = 1; j < stroke.Count && !hit; j++)
+            var near = stroke.Count == 1 && DistanceSquared(stroke[0], center) <= radiusSquared;
+            for (var j = 1; j < stroke.Count && !near; j++)
             {
                 var a = stroke[j - 1];
-                var b = stroke[j];
-                var segment = b - a;
+                var segment = stroke[j] - a;
                 var lengthSquared = segment.X * segment.X + segment.Y * segment.Y;
-                var t = lengthSquared == 0 ? 0 : Math.Clamp(((point.X - a.X) * segment.X + (point.Y - a.Y) * segment.Y) / lengthSquared, 0, 1);
-                var nearest = new Point(a.X + segment.X * t, a.Y + segment.Y * t);
-                hit = Math.Sqrt(Math.Pow(nearest.X - point.X, 2) + Math.Pow(nearest.Y - point.Y, 2)) <= radius;
+                var t = lengthSquared == 0 ? 0 : Math.Clamp(((center - a).X * segment.X + (center - a).Y * segment.Y) / lengthSquared, 0, 1);
+                near = DistanceSquared(Lerp(a, stroke[j], t), center) <= radiusSquared;
             }
-            if (!hit) continue;
-            FinishStroke();
+            if (!near) continue;
+
+            var pieces = new List<List<Point>>();
+            var visible = new List<Point>();
+            var removed = false;
+            for (var j = 0; j < stroke.Count; j++)
+            {
+                var a = j == 0 ? stroke[0] : stroke[j - 1];
+                var delta = stroke[j] - a;
+                var steps = j == 0 ? 1 : Math.Max(1, (int)Math.Ceiling(Math.Sqrt(delta.X * delta.X + delta.Y * delta.Y) / Math.Max(1, radius / 3)));
+                for (var step = j == 0 ? 0 : 1; step <= steps; step++)
+                {
+                    var sample = Lerp(a, stroke[j], (double)step / steps);
+                    if (DistanceSquared(sample, center) <= radiusSquared)
+                    {
+                        removed = true;
+                        if (visible.Count > 0) { pieces.Add(visible); visible = new List<Point>(); }
+                    }
+                    else if (visible.Count == 0 || visible[^1] != sample) visible.Add(sample);
+                }
+            }
+            if (!removed) continue;
+            if (visible.Count > 0) pieces.Add(visible);
+            var style = currentStyles[i];
             content.RemoveAt(i);
             currentStyles.RemoveAt(i);
+            content.InsertRange(i, pieces);
+            currentStyles.InsertRange(i, Enumerable.Repeat(style, pieces.Count));
             strokeGeometryCache.Remove(stroke);
-            history.Record("Erase stroke", Capture());
-            Changed();
-            return;
+            changed = true;
         }
+        return changed;
+    }
+
+    private void FinishEraser()
+    {
+        var pointer = eraserPointer;
+        if (pointer == null) return;
+        eraserPointer = null;
+        if (eraserChanged) history.Record($"Erase brush · Frame {SelectedFrame + 1}", Capture());
+        eraserChanged = false;
+        pointer.Capture(null);
     }
     public void SelectFrame(int index)
     {
@@ -662,7 +812,7 @@ public sealed class DrawingCanvas : Control
     }
 
     public object DocumentState => history.Current;
-    public bool HasActiveStroke => activeStroke != null || activeObjectPointer != null;
+    public bool HasActiveStroke => activeStroke != null || eraserPointer != null || activeObjectPointer != null;
 
     public void SetSelectedFrameDuration(int duration)
     {

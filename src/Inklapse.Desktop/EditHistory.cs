@@ -3,7 +3,7 @@
 /// <summary>Linear edit history. Recorded states must not be mutated.</summary>
 public sealed class EditHistory<T>
 {
-    private const int MaximumEntries = 201;
+    private const int MaximumEntries = 100;
     private readonly List<(string Label, T State)> entries;
     public EditHistory(T initialState) => entries = new() { ("New drawing", initialState) };
     public int Position { get; private set; }

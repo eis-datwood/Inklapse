@@ -100,7 +100,7 @@ public sealed class MainWindow : Window
                 Content = new ToolGlyph { Tool = tool, Width = 26, Height = 26 },
                 Height = 39, Margin = new Thickness(2), Padding = new Thickness(3)
             };
-            ToolTip.SetTip(button, tool.ToString());
+            ToolTip.SetTip(button, tool == DrawingTool.Eraser ? "Drag to erase ink; set its size in the brush controls" : tool.ToString());
             button.Click += (_, _) => SelectTool(tool);
             toolButtons.Add(tool, button);
             toolGrid.Children.Add(button);
@@ -108,8 +108,8 @@ public sealed class MainWindow : Window
         SelectTool(DrawingTool.Pencil);
         var brushSize = new NumericUpDown { Minimum = 0.5m, Maximum = 100, Increment = 0.5m, Value = 3, FormatString = "0.#" };
         var opacity = new NumericUpDown { Minimum = 1, Maximum = 100, Increment = 5, Value = 100, FormatString = "0" };
-        var palette = new[] { "#161923", "#E6526B", "#F4A340", "#F6D85D", "#48B89C", "#538AED", "#A67AF5", "#FFFFFF" };
-        var colorSwatches = new UniformGrid { Columns = 4, Rows = 2, Margin = new Thickness(4) };
+        var palette = new[] { "#161923", "#E6526B", "#F4A340", "#F6D85D", "#48B89C", "#538AED", "#A67AF5", "#FFFFFF", "#8B5A3C", "#F3A6C8" };
+        var colorSwatches = new UniformGrid { Columns = 4, Rows = 3, Margin = new Thickness(4) };
         var savedColors = SavedColors.Load();
         var savedColorSwatches = new WrapPanel { Margin = new Thickness(4) };
         var activeColor = new Border { Width = 38, Height = 38, CornerRadius = new CornerRadius(5), Background = Brush.Parse(palette[0]) };
@@ -729,6 +729,19 @@ public sealed class MainWindow : Window
         var brushFlyout = new Flyout { Content = brushFlyoutPanel, Placement = PlacementMode.Right };
         FlyoutBase.SetAttachedFlyout(brushButton, brushFlyout);
         brushButton.Click += (_, _) => FlyoutBase.ShowAttachedFlyout(brushButton);
+        var eraserRadius = new NumericUpDown { Minimum = 1, Maximum = 100, Increment = 1, Value = 12, FormatString = "0" };
+        eraserRadius.ValueChanged += (_, _) => { canvas.EraserRadius = (double)(eraserRadius.Value ?? 12); canvas.InvalidateVisual(); };
+        var eraserButton = toolButtons[DrawingTool.Eraser];
+        FlyoutBase.SetAttachedFlyout(eraserButton, new Flyout
+        {
+            Placement = PlacementMode.Right,
+            Content = new StackPanel { Width = 190, Margin = new Thickness(10), Spacing = 8, Children =
+            {
+                new TextBlock { Text = "ERASER RADIUS (px)", FontSize = 11, Foreground = Brush.Parse("#B7AFFA") },
+                eraserRadius
+            } }
+        });
+        eraserButton.Click += (_, _) => FlyoutBase.ShowAttachedFlyout(eraserButton);
         var objectPanel = new StackPanel { Margin = new Thickness(8, 16, 8, 8), Spacing = 6, IsVisible = false };
         var objectTitle = new TextBlock { Text = "SELECTED OBJECT", FontSize = 11, FontWeight = FontWeight.SemiBold, Foreground = Brush.Parse("#B7AFFA") };
         var textContent = new TextBox { AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, Height = 90, PlaceholderText = "Type text here" };
