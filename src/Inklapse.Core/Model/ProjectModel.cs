@@ -13,6 +13,10 @@ public static class ObjectKinds
     public const string Text = "Text";
     public const string Image = "Image";
     public const string Gradient = "Gradient";
+    /// <summary>A paint-bucket fill: a transparent PNG with the filled area, drawn beneath the strokes.</summary>
+    public const string Fill = "Fill";
+    /// <summary>One eraser drag. It hides what the layer's first <c>EraseAfterStrokes</c> strokes drew under it, without changing those strokes.</summary>
+    public const string Erase = "Erase";
 }
 
 /// <summary>
@@ -21,7 +25,8 @@ public static class ObjectKinds
 /// </summary>
 public sealed record CanvasObject(Guid Id, string Kind, double X, double Y, double Width, double Height, string? Text = null,
     string FontFamily = "Arial", double FontSize = 48, string Color = "#161923", string? PngBase64 = null, double Rotation = 0, string EndColor = "#FFFFFF",
-    string GradientType = "Linear", string? GradientStops = null);
+    string GradientType = "Linear", string? GradientStops = null,
+    double EraseRadius = 0, double EraseHardness = 1, string? ErasePoints = null, int EraseAfterStrokes = 0);
 
 /// <summary>The on-disk project format. Optional arrays are parallel to <c>Frames</c> when present.</summary>
 public sealed record ProjectFile(int Version, int Width, int Height, double Fps, InkPoint[][][] Frames,

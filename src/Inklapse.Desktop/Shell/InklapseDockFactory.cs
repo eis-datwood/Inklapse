@@ -13,6 +13,7 @@ internal sealed class InklapseDockFactory(Func<PixelPoint> getMainWindowPosition
         ("Tools", "Tools", 50, 620),
         ("Timeline", "Timeline", 950, 350),
         ("History", "History", 310, 620),
+        ("Brush", "Brush", 680, 720),
     };
 
     public override IDockWindow? CreateWindowFrom(IDockable dockable)

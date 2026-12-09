@@ -24,6 +24,7 @@ public sealed partial class MainWindow
     private bool HandlePanelKeys(KeyEventArgs e)
     {
         if (Is(e, Key.F5)) ShowBrushSettings();
+        else if (Is(e, Key.OemComma, Primary)) SettingsWindow.ShowOrActivate(this);
         else if (Is(e, Key.Enter, KeyModifiers.Alt) && canvas.SelectedObject != null) inspector.Show();
         else return false;
         e.Handled = true;

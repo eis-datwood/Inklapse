@@ -42,6 +42,27 @@ public static class VideoExport
         }
     }
 
+    /// <summary>
+    /// Renders one frame's lines at the project's size and reports which pixels are drawn (not transparent). Fills and gradient
+    /// objects are left out, so the paint bucket can flood the area they cover.
+    /// </summary>
+    public static bool[] RenderLineMask(ProjectFile project, int frameIndex, bool backgroundOnly)
+    {
+        using var bitmap = new SKBitmap(project.Width, project.Height);
+        using var surface = new SKCanvas(bitmap);
+        using var paint = new SKPaint { IsAntialias = true, StrokeCap = SKStrokeCap.Round };
+        var images = new Dictionary<Guid, SKBitmap>();
+        try
+        {
+            new FrameRenderer(project, surface, paint, images, linesOnly: true).DrawLines(frameIndex, backgroundOnly);
+            return bitmap.Pixels.Select(pixel => pixel.Alpha >= 24).ToArray();
+        }
+        finally
+        {
+            foreach (var image in images.Values) image.Dispose();
+        }
+    }
+
     public static async Task Export(ProjectFile project, string path, bool webm, int width, int crf, string encoder)
     {
         ProjectStorage.Validate(project);
@@ -109,8 +130,16 @@ public static class VideoExport
     // ---- Frame rendering ----
 
     /// <summary>Draws one timeline tick (background, then every active frame's strokes and objects) onto a Skia canvas.</summary>
-    private sealed class FrameRenderer(ProjectFile project, SKCanvas surface, SKPaint paint, Dictionary<Guid, SKBitmap> images)
+    private sealed class FrameRenderer(ProjectFile project, SKCanvas surface, SKPaint paint, Dictionary<Guid, SKBitmap> images, bool linesOnly = false)
     {
+        /// <summary>Draws just the lines (strokes, text, images) of one frame on a transparent surface, for the paint bucket.</summary>
+        public void DrawLines(int frameIndex, bool backgroundOnly)
+        {
+            surface.Clear(SKColors.Transparent);
+            DrawBackground();
+            if (!backgroundOnly) DrawFrame(frameIndex);
+        }
+
         public void DrawTick(int tick, FrameExposure[] clips, int outputWidth)
         {
             surface.Clear(SKColors.White);
@@ -122,35 +151,63 @@ public static class VideoExport
             surface.Restore();
         }
 
+        /// <summary>Paint-bucket fills sit beneath the strokes of their layer.</summary>
+        private void DrawFills(IEnumerable<CanvasObject>? items)
+        {
+            if (linesOnly || items == null) return;
+            foreach (var item in items.Where(item => item.Kind == ObjectKinds.Fill)) DrawObject(item);
+        }
+
         private void DrawBackground()
         {
+            DrawFills(project.BackgroundObjects);
             if (project.Background != null)
-                for (var backgroundIndex = 0; backgroundIndex < project.Background.Length; backgroundIndex++)
-                    DrawStroke(project.Background[backgroundIndex], project.BackgroundStyles![backgroundIndex]);
+                DrawStrokesErased(project.Background, index => project.BackgroundStyles![index], project.BackgroundObjects);
             if (project.BackgroundObjects != null)
-                foreach (var item in project.BackgroundObjects) DrawObject(item);
+                foreach (var item in project.BackgroundObjects.Where(item => item.Kind is not (ObjectKinds.Fill or ObjectKinds.Erase))) DrawObject(item);
         }
 
         private void DrawFrame(int frameIndex)
         {
-            for (var strokeIndex = 0; strokeIndex < project.Frames[frameIndex].Length; strokeIndex++)
-            {
-                var stroke = project.Frames[frameIndex][strokeIndex];
-                var style = project.StrokeStyles?[frameIndex][strokeIndex] ?? new InkStyle("#161923", 3);
-                DrawStroke(stroke, style);
-            }
+            DrawFills(project.FrameObjects?[frameIndex]);
+            DrawStrokesErased(project.Frames[frameIndex], index => project.StrokeStyles?[frameIndex][index] ?? new InkStyle("#161923", 3), project.FrameObjects?[frameIndex]);
             if (project.FrameObjects != null)
-                foreach (var item in project.FrameObjects[frameIndex]) DrawObject(item);
+                foreach (var item in project.FrameObjects[frameIndex].Where(item => item.Kind is not (ObjectKinds.Fill or ObjectKinds.Erase))) DrawObject(item);
+        }
+
+        /// <summary>
+        /// Draws a layer's strokes. Eraser marks are applied in the order they were made: each one cuts away only the strokes
+        /// that existed at the time, so strokes drawn after an erase stay visible.
+        /// </summary>
+        private void DrawStrokesErased(InkPoint[][] strokes, Func<int, InkStyle> styleOf, IEnumerable<CanvasObject>? items)
+        {
+            var marks = (items ?? Enumerable.Empty<CanvasObject>()).Where(item => item.Kind == ObjectKinds.Erase)
+                .OrderBy(mark => ErasePath.StrokesAffected(mark.EraseAfterStrokes, strokes.Length)).ToList();
+            if (marks.Count == 0)
+            {
+                for (var index = 0; index < strokes.Length; index++) DrawStroke(strokes[index], styleOf(index));
+                return;
+            }
+            surface.SaveLayer();
+            var next = 0;
+            for (var index = 0; index < strokes.Length; index++)
+            {
+                while (next < marks.Count && ErasePath.StrokesAffected(marks[next].EraseAfterStrokes, strokes.Length) <= index) EraseRenderer.Apply(surface, marks[next++]);
+                DrawStroke(strokes[index], styleOf(index));
+            }
+            while (next < marks.Count) EraseRenderer.Apply(surface, marks[next++]);
+            surface.Restore();
         }
 
         // ---- Objects (image / text / gradient) ----
 
         private void DrawObject(CanvasObject item)
         {
+            if (linesOnly && item.Kind == ObjectKinds.Gradient) return;
             var rect = new SKRect((float)item.X, (float)item.Y, (float)(item.X + item.Width), (float)(item.Y + item.Height));
             surface.Save();
             surface.RotateDegrees((float)item.Rotation, rect.MidX, rect.MidY);
-            if (item.Kind == "Image" && item.PngBase64 != null) DrawImageObject(item, rect);
+            if (item.Kind is ObjectKinds.Image or ObjectKinds.Fill && item.PngBase64 != null) DrawImageObject(item, rect);
             else if (item.Kind == "Text") DrawTextObject(item, rect);
             else if (item.Kind == "Gradient") DrawGradientObject(item, rect);
             surface.Restore();

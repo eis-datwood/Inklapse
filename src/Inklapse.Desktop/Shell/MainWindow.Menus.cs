@@ -48,6 +48,12 @@ public sealed partial class MainWindow
         }
     };
 
+    private MenuItem? propertiesItemField;
+
+    /// <summary>Enabled only while an object is selected; refreshed with the other command states.</summary>
+    private MenuItem propertiesItem => propertiesItemField ??=
+        Item("Object _properties…", inspector.Show, new KeyGesture(Key.Enter, KeyModifiers.Alt));
+
     private MenuItem BuildEditMenu() => new()
     {
         Header = "_Edit",
@@ -56,11 +62,13 @@ public sealed partial class MainWindow
             Item("_Undo", canvas.Undo, new KeyGesture(Key.Z, Primary), undo),
             Item("_Redo", canvas.Redo, new KeyGesture(Key.Z, Primary | KeyModifiers.Shift), redo),
             new Separator(),
-            Item("Object _properties…", inspector.Show, new KeyGesture(Key.Enter, KeyModifiers.Alt)),
+            propertiesItem,
             Item("_Paste image", async () => await PasteImage(), new KeyGesture(Key.V, Primary)),
             Item("_Import image…", async () => await ImportImageAt(canvas.LastDocumentPoint)),
             new Separator(),
-            Item("_Clear frame", canvas.ClearDrawing, enabledLike: clear)
+            Item("_Clear frame", canvas.ClearDrawing, enabledLike: clear),
+            new Separator(),
+            Item("_Settings…", () => SettingsWindow.ShowOrActivate(this), new KeyGesture(Key.OemComma, Primary))
         }
     };
 

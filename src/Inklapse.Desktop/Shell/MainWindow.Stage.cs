@@ -1,3 +1,4 @@
+using Avalonia.Threading;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
@@ -20,7 +21,6 @@ public sealed partial class MainWindow
     private Border focusNavPanel = null!;
     private bool focused;
     private WindowState stateBeforeFullScreen = WindowState.Normal;
-    private bool menuRevealed;
     private GridLength[] savedColumns = Array.Empty<GridLength>();
     private double[] savedColumnMinimums = Array.Empty<double>();
     private Thickness savedCanvasMargin;
@@ -111,6 +111,9 @@ public sealed partial class MainWindow
         if (focused) EnterFocus();
         else LeaveFocus();
         canvas.Focus();
+        // Hiding the panels re-lays out the dock and can drop keyboard focus (or leave a floating tool window active),
+        // after which F12 and Escape would never reach this window. Reclaim focus once the layout has settled.
+        Dispatcher.UIThread.Post(() => { Activate(); canvas.Focus(); }, DispatcherPriority.Background);
     }
 
     private bool IsFullScreen => WindowState == WindowState.FullScreen;
@@ -132,27 +135,11 @@ public sealed partial class MainWindow
         if (IsFullScreen) WindowState = stateBeforeFullScreen;
     }
 
-    /// <summary>In full screen the menu bar hides, and reappears while the pointer rests at the top edge of the screen.</summary>
-    private void WireFullScreenMenu()
-    {
-        PropertyChanged += (_, e) =>
-        {
-            if (e.Property != WindowStateProperty) return;
-            menuRevealed = false;
-            UpdateMenuVisibility();
-        };
-        AddHandler(PointerMovedEvent, (_, e) =>
-        {
-            if (!IsFullScreen || focused) return;
-            var y = e.GetPosition(this).Y;
-            if (!menuRevealed && y <= 3) menuRevealed = true;
-            else if (menuRevealed && y > menu.Bounds.Height + 12) menuRevealed = false;
-            else return;
-            UpdateMenuVisibility();
-        }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
-    }
+    /// <summary>In full screen the menu bar stays hidden (F11 or Escape leaves full screen).</summary>
+    private void WireFullScreenMenu() =>
+        PropertyChanged += (_, e) => { if (e.Property == WindowStateProperty) UpdateMenuVisibility(); };
 
-    private void UpdateMenuVisibility() => menu.IsVisible = !focused && (!IsFullScreen || menuRevealed);
+    private void UpdateMenuVisibility() => menu.IsVisible = !focused && !IsFullScreen;
 
     private void ExitFocus()
     {
