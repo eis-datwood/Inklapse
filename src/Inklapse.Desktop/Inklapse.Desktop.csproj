@@ -3,7 +3,7 @@
     <OutputType>WinExe</OutputType>
     <TargetFramework>net10.0</TargetFramework>
     <VersionPrefix>0.1.0</VersionPrefix>
-    <VersionSuffix>preview.6</VersionSuffix>
+    <VersionSuffix>preview.7</VersionSuffix>
     <Product>Inklapse</Product>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
@@ -12,6 +12,7 @@
     <ApplicationIcon>Assets/AppIcon.ico</ApplicationIcon>
   </PropertyGroup>
   <ItemGroup>
+    <ProjectReference Include="..\Inklapse.Core\Inklapse.Core.csproj" />
     <AvaloniaResource Include="Assets/AppIcon.png" />
     <PackageReference Include="Avalonia.Desktop" Version="12.2.0" />
     <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.0" />
@@ -19,5 +20,20 @@
     <PackageReference Include="Dock.Avalonia" Version="12.2.0" />
     <PackageReference Include="Dock.Model.Avalonia" Version="12.2.0" />
     <PackageReference Include="Dock.Avalonia.Themes.Fluent" Version="12.2.0" />
+  </ItemGroup>
+  <ItemGroup>
+    <Using Include="Inklapse.Desktop.Dialogs" />
+    <Using Include="Inklapse.Desktop.Export" />
+    <Using Include="Inklapse.Desktop.Panels" />
+    <Using Include="Inklapse.Desktop.Rendering" />
+    <Using Include="Inklapse.Desktop.Shell" />
+    <Using Include="Inklapse.Desktop.Updates" />
+    <Using Include="Inklapse.Core.Updates" />
+    <Using Include="Inklapse.Desktop.Views" />
+    <Using Include="Inklapse.Core.Brushes" />
+    <Using Include="Inklapse.Core.Model" />
+    <Using Include="Inklapse.Core.Projects" />
+    <Using Include="Inklapse.Core.Timeline" />
+    <Using Include="Inklapse.Core.Tools" />
   </ItemGroup>
 </Project>
