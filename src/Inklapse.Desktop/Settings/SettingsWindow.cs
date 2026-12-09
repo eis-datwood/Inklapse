@@ -17,7 +17,8 @@ public sealed class SettingsWindow : Window
 
     private static readonly Page[] Pages =
     {
-        new("Timeline", BuildTimelinePage)
+        new("Timeline", BuildTimelinePage),
+        new("Shortcuts", ShortcutsPage.Build)
     };
 
     private readonly ContentControl content = new() { Padding = new Thickness(24) };

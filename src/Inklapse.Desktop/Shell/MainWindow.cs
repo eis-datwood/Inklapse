@@ -54,7 +54,7 @@ public sealed partial class MainWindow : Window
         WireFrameButtons();
         WireTimelineView();
         WireBrushAndColors();
-        dock = new DockWorkspace(() => Position, toolboxScroll, workspace, historyPanel, timelinePanel);
+        dock = new DockWorkspace(() => new WindowFrame(new PixelRect(Position, PixelSize.FromSize(ClientSize, RenderScaling)), RenderScaling), toolboxScroll, workspace, historyPanel, timelinePanel);
         menu = BuildMenu();
         topBar = BuildTopBar();
         Content = BuildRoot();
@@ -121,7 +121,7 @@ public sealed partial class MainWindow : Window
         Children =
         {
             new Image { Source = new Avalonia.Media.Imaging.Bitmap(AssetLoader.Open(AppIconUri)), Width = 24, Height = 24 },
-            new TextBlock { Text = "inklapse", FontSize = 24, FontWeight = FontWeight.Bold, Foreground = Brush.Parse("#B7AFFA"), VerticalAlignment = VerticalAlignment.Center },
+            new TextBlock { Text = "Inklapse", FontSize = 24, FontWeight = FontWeight.Bold, Foreground = Brush.Parse("#B7AFFA"), VerticalAlignment = VerticalAlignment.Center },
             documentName, openButton, saveButton, saveAsButton, undo, redo, clear
         }
     };

@@ -14,16 +14,29 @@ public sealed partial class MainWindow
         Items = { BuildFileMenu(), BuildEditMenu(), BuildAnimationMenu(), BuildViewMenu(), BuildHelpMenu() }
     };
 
-    private static MenuItem Item(string header, Action action, KeyGesture? gesture = null, Button? enabledLike = null)
+    private readonly List<(MenuItem Item, string ActionId)> shortcutItems = new();
+
+    /// <summary>A menu entry. When it has a shortcut action it shows the user's current key, and follows changes to it.</summary>
+    private MenuItem Item(string header, Action action, string? shortcutId = null, Button? enabledLike = null)
     {
-        var item = new MenuItem { Header = header, InputGesture = gesture };
+        var item = new MenuItem { Header = header };
+        if (shortcutId != null)
+        {
+            item.InputGesture = ShortcutService.MenuGesture(shortcutId);
+            shortcutItems.Add((item, shortcutId));
+        }
         item.Click += (_, _) => action();
         if (enabledLike != null) item.Bind(IsEnabledProperty, enabledLike.GetObservable(IsEnabledProperty));
         return item;
     }
 
+    private void RefreshMenuGestures()
+    {
+        foreach (var (item, id) in shortcutItems) item.InputGesture = ShortcutService.MenuGesture(id);
+    }
+
     /// <summary>A menu entry that toggles a checkbox and shows its state with a check mark.</summary>
-    private static MenuItem CheckItem(string header, CheckBox source)
+    private MenuItem CheckItem(string header, CheckBox source)
     {
         var item = Item(header, () => source.IsChecked = source.IsChecked != true);
         var mark = new CheckBox { IsChecked = source.IsChecked, IsHitTestVisible = false, Focusable = false };
@@ -37,13 +50,13 @@ public sealed partial class MainWindow
         Header = "_File",
         Items =
         {
-            Item("_New animation", async () => await FileAction(NewProject), new KeyGesture(Key.N, Primary)),
-            Item("_Open…", async () => await FileAction(OpenProject), new KeyGesture(Key.O, Primary)),
+            Item("_New animation", async () => await FileAction(NewProject), "file.new"),
+            Item("_Open…", async () => await FileAction(OpenProject), "file.open"),
             new Separator(),
-            Item("_Save", async () => await FileAction(async () => { await SaveProject(false); }), new KeyGesture(Key.S, Primary)),
-            Item("Save _as…", async () => await FileAction(async () => { await SaveProject(true); }), new KeyGesture(Key.S, Primary | KeyModifiers.Shift)),
+            Item("_Save", async () => await FileAction(async () => { await SaveProject(false); }), "file.save"),
+            Item("Save _as…", async () => await FileAction(async () => { await SaveProject(true); }), "file.saveAs"),
             new Separator(),
-            Item("_Export video…", async () => await FileAction(async () => await ExportDialog.Show(this, canvas.ExportProject(CurrentFps), currentPath))),
+            Item("_Export animation…", async () => await FileAction(async () => await ExportDialog.Show(this, canvas.ExportProject(CurrentFps), currentPath)), "file.export"),
             Item("E_xit", Close)
         }
     };
@@ -52,30 +65,30 @@ public sealed partial class MainWindow
 
     /// <summary>Enabled only while an object is selected; refreshed with the other command states.</summary>
     private MenuItem propertiesItem => propertiesItemField ??=
-        Item("Object _properties…", inspector.Show, new KeyGesture(Key.Enter, KeyModifiers.Alt));
+        Item("Object _properties…", inspector.Show, "edit.properties");
 
     private MenuItem BuildEditMenu() => new()
     {
         Header = "_Edit",
         Items =
         {
-            Item("_Undo", canvas.Undo, new KeyGesture(Key.Z, Primary), undo),
-            Item("_Redo", canvas.Redo, new KeyGesture(Key.Z, Primary | KeyModifiers.Shift), redo),
+            Item("_Undo", Undo, "edit.undo", undo),
+            Item("_Redo", Redo, "edit.redo", redo),
             new Separator(),
             propertiesItem,
-            Item("_Paste image", async () => await PasteImage(), new KeyGesture(Key.V, Primary)),
+            Item("_Paste image", async () => await PasteImage(), "edit.paste"),
             Item("_Import image…", async () => await ImportImageAt(canvas.LastDocumentPoint)),
             new Separator(),
             Item("_Clear frame", canvas.ClearDrawing, enabledLike: clear),
             new Separator(),
-            Item("_Settings…", () => SettingsWindow.ShowOrActivate(this), new KeyGesture(Key.OemComma, Primary))
+            Item("_Settings…", () => SettingsWindow.ShowOrActivate(this), "edit.settings")
         }
     };
 
     private MenuItem BuildAnimationMenu()
     {
-        var previous = Item("_Previous frame", () => { StopPlayback(); canvas.SelectFrame(canvas.SelectedFrame - 1); });
-        var next = Item("_Next frame", () => { StopPlayback(); canvas.SelectFrame(canvas.SelectedFrame + 1); });
+        var previous = Item("_Previous frame", PreviousFrame, "anim.previous");
+        var next = Item("_Next frame", NextFrame, "anim.next");
         void UpdateFrameItems()
         {
             previous.IsEnabled = canvas.SelectedFrame > 0;
@@ -88,10 +101,10 @@ public sealed partial class MainWindow
             Header = "_Animation",
             Items =
             {
-                Item("_Play / Stop", playback.Toggle), previous, next, new Separator(),
-                Item("_Add blank frame", () => { StopPlayback(); canvas.AddFrame(false); }, enabledLike: addFrame),
-                Item("D_uplicate frame", () => { StopPlayback(); canvas.AddFrame(true); }, enabledLike: duplicateFrame),
-                Item("_Delete frame", () => { StopPlayback(); canvas.DeleteFrame(); }, enabledLike: deleteFrame),
+                Item("_Play / Stop", playback.Toggle, "anim.play"), previous, next, new Separator(),
+                Item("_Insert new frame", InsertFrame, ShortcutCatalog.InsertFrame, addFrame),
+                Item("D_uplicate frame", DuplicateFrame, "anim.duplicate", duplicateFrame),
+                Item("_Delete frame", RemoveFrame, "anim.delete", deleteFrame),
                 new Separator(),
                 Item("Extend all rows to end (once)", () => { StopPlayback(); canvas.ExtendAllRowsToEndOnce(); })
             }
@@ -105,12 +118,12 @@ public sealed partial class MainWindow
         {
             CheckItem("_Onion skin", onion),
             CheckItem("Edit _background", backgroundMode),
-            Item("_History panel", dock.ToggleHistory),
+            Item("_History panel", dock.ToggleHistory, "view.history"),
             Item("_Reset panel layout", () => { dock.ResetLayout(); canvas.Focus(); }),
-            Item("_Brush settings…", ShowBrushSettings, new KeyGesture(Key.F5)),
-            Item("_Fit canvas", canvas.ResetZoom),
-            Item("F_ull screen", ToggleFullScreen, new KeyGesture(Key.F11)),
-            Item("_Focused editing", ToggleFocus, new KeyGesture(Key.F12))
+            Item("_Brush settings…", ShowBrushSettings, "view.brush"),
+            Item("_Fit canvas", canvas.ResetZoom, "view.fit"),
+            Item("F_ull screen", ToggleFullScreen, "view.fullscreen"),
+            Item("_Focused editing", ToggleFocus, "view.focus")
         }
     };
 

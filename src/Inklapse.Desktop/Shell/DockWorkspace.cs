@@ -22,6 +22,8 @@ internal sealed class DockWorkspace
     // The Brush panel reflows below ~560 px wide, but its slider rows still need about this much room.
     private const double BrushMinWidth = 320;
     private const double BrushMinHeight = 380;
+    private const double BrushWindowWidth = 680;
+    private const double BrushWindowHeight = 720;
     private const double HistoryMinWidth = 180;
     private const double TimelineMinHeight = 150;
 
@@ -41,9 +43,9 @@ internal sealed class DockWorkspace
     private bool historyWasHidden;
     private bool timelineWasHidden;
 
-    public DockWorkspace(Func<Avalonia.PixelPoint> windowPosition, Control tools, Control canvasArea, Control historyContent, Control timelineContent)
+    public DockWorkspace(Func<WindowFrame> windowFrame, Control tools, Control canvasArea, Control historyContent, Control timelineContent)
     {
-        factory = new InklapseDockFactory(windowPosition);
+        factory = new InklapseDockFactory(windowFrame);
         factory.HostWindowLocator = new Dictionary<string, Func<IHostWindow?>> { [nameof(IDockWindow)] = NewHostWindow };
         factory.DefaultHostWindowLocator = NewHostWindow;
 
@@ -111,6 +113,7 @@ internal sealed class DockWorkspace
             if (brush.Owner != null) brush.Owner = null;
             factory.AddDockable(historyDock, brush);
             factory.FloatDockable(brush);
+            if (root.Windows?.LastOrDefault() is { } floating) factory.Center(floating, BrushWindowWidth, BrushWindowHeight);
             ApplyBrushMinimums();
             return;
         }

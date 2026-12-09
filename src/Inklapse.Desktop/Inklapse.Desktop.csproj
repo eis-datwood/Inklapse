@@ -29,6 +29,8 @@
     <Using Include="Inklapse.Desktop.Shell" />
     <Using Include="Inklapse.Desktop.Settings" />
     <Using Include="Inklapse.Core.Settings" />
+    <Using Include="Inklapse.Core.Shortcuts" />
+    <Using Include="Inklapse.Desktop.Shortcuts" />
     <Using Include="Inklapse.Desktop.Updates" />
     <Using Include="Inklapse.Core.Updates" />
     <Using Include="Inklapse.Desktop.Views" />

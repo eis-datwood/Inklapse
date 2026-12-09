@@ -7,6 +7,11 @@ namespace Inklapse.Desktop.Export;
 public static class VideoExport
 {
     public static int DeliveryFrameRate(double animationFps) => animationFps > 30 ? 60 : 30;
+
+    /// <summary>GIF viewers handle fast GIFs badly, so a GIF plays at the animation's own speed, but never faster than this.</summary>
+    public const double MaxGifFrameRate = 25;
+
+    public static double GifFrameRate(double animationFps) => Math.Min(animationFps, MaxGifFrameRate);
     public static string BundledEncoderPath => Path.Combine(AppContext.BaseDirectory, "tools", OperatingSystem.IsWindows() ? "ffmpeg.exe" : "ffmpeg");
     public static string ResolveEncoder()
     {
@@ -63,12 +68,15 @@ public static class VideoExport
         }
     }
 
-    public static async Task Export(ProjectFile project, string path, bool webm, int width, int crf, string encoder)
+    public static Task Export(ProjectFile project, string path, bool webm, int width, int crf, string encoder) =>
+        Export(project, path, webm ? ExportFormat.WebM : ExportFormat.Mp4, width, crf, encoder);
+
+    public static async Task Export(ProjectFile project, string path, ExportFormat format, int width, int crf, string encoder)
     {
         ProjectStorage.Validate(project);
         var height = width * 9 / 16;
-        var temp = path + "." + Guid.NewGuid().ToString("N") + (webm ? ".webm" : ".mp4");
-        var info = BuildEncoderStartInfo(project, encoder, webm, crf, temp);
+        var temp = path + "." + Guid.NewGuid().ToString("N") + "." + ExportFormats.Extension(format);
+        var info = BuildEncoderStartInfo(project, encoder, format, crf, temp);
         using var process = Process.Start(info) ?? throw new IOException("Could not start FFmpeg.");
         var errors = process.StandardError.ReadToEndAsync();
         var images = new Dictionary<Guid, SKBitmap>();
@@ -92,9 +100,11 @@ public static class VideoExport
     // ---- FFmpeg process setup ----
 
     /// <summary>Builds the ffmpeg command line: PNG frames in on stdin, H.264 (mp4) or VP9 (webm) out to <paramref name="output"/>.</summary>
-    private static ProcessStartInfo BuildEncoderStartInfo(ProjectFile project, string encoder, bool webm, int crf, string output)
+    private static ProcessStartInfo BuildEncoderStartInfo(ProjectFile project, string encoder, ExportFormat format, int crf, string output)
     {
         var info = new ProcessStartInfo(encoder) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardError = true };
+        if (format == ExportFormat.Gif) return AddGifArguments(info, project, output);
+        var webm = format == ExportFormat.WebM;
         var inputFrameRate = project.Fps.ToString(CultureInfo.InvariantCulture);
         var deliveryFrameRate = DeliveryFrameRate(project.Fps).ToString(CultureInfo.InvariantCulture);
         foreach (var arg in new[] { "-y", "-loglevel", "error", "-f", "image2pipe", "-vcodec", "png", "-framerate", inputFrameRate, "-i", "pipe:0", "-vf", "fps=" + deliveryFrameRate, "-an", "-c:v", webm ? "libvpx-vp9" : "libx264", "-crf", crf.ToString(CultureInfo.InvariantCulture), "-pix_fmt", "yuv420p", "-r", deliveryFrameRate, "-fps_mode", "cfr", "-g", (DeliveryFrameRate(project.Fps) * 2).ToString(CultureInfo.InvariantCulture) })
@@ -106,6 +116,20 @@ public static class VideoExport
                 info.ArgumentList.Add(arg);
         }
         info.ArgumentList.Add(output);
+        return info;
+    }
+
+    /// <summary>
+    /// An animated GIF that loops forever. GIFs hold only 256 colours, so ffmpeg first builds the best palette for this
+    /// animation (palettegen over every pixel, so large unchanging backgrounds keep their colours), then uses it (paletteuse) with light ordered dithering.
+    /// </summary>
+    private static ProcessStartInfo AddGifArguments(ProcessStartInfo info, ProjectFile project, string output)
+    {
+        var rate = GifFrameRate(project.Fps).ToString(CultureInfo.InvariantCulture);
+        var filter = $"fps={rate},split[a][b];[a]palettegen=stats_mode=full[palette];[b][palette]paletteuse=dither=bayer:bayer_scale=5:diff_mode=rectangle";
+        foreach (var arg in new[] { "-y", "-loglevel", "error", "-f", "image2pipe", "-vcodec", "png", "-framerate", project.Fps.ToString(CultureInfo.InvariantCulture), "-i", "pipe:0",
+                                    "-an", "-vf", filter, "-loop", "0", "-f", "gif", output })
+            info.ArgumentList.Add(arg);
         return info;
     }
 

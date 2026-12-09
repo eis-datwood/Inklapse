@@ -5,7 +5,6 @@ namespace Inklapse.Desktop.Shell;
 /// <summary>Update checks: once quietly at startup (release builds) and on demand from Help → Check for updates.</summary>
 public sealed partial class MainWindow
 {
-    private const string InstallChoice = "Download and install";
     private bool updateInProgress;
 
     private void ScheduleStartupUpdateCheck()
@@ -49,12 +48,9 @@ public sealed partial class MainWindow
 
     private async Task OfferUpdate(UpdateService service, UpdateInfo update)
     {
-        var notes = update.Notes.Length > 500 ? update.Notes[..500] + "…" : update.Notes;
-        var choice = await EditorDialog.Show(this, "Update available",
-            $"Inklapse {update.Version} is available. You have {UpdateService.CurrentVersion}.\n\n{notes}\n\nInstalling closes Inklapse and runs the installer.",
-            "Later", "View release", InstallChoice);
-        if (choice == "View release" && update.PageUrl.StartsWith("https://github.com/", StringComparison.Ordinal)) UpdateService.OpenReleasePage(update.PageUrl);
-        if (choice != InstallChoice || !await ConfirmDiscard()) return;
+        var choice = await UpdateDialog.Show(this, update, UpdateService.CurrentVersion);
+        if (choice == UpdateDialog.ViewRelease && update.PageUrl.StartsWith("https://github.com/", StringComparison.Ordinal)) UpdateService.OpenReleasePage(update.PageUrl);
+        if (choice != UpdateDialog.Install || !await ConfirmDiscard()) return;
 
         var path = await DownloadInstaller(service, update);
         if (path == null) return;

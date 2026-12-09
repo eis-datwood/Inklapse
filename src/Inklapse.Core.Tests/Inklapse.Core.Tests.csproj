@@ -13,6 +13,7 @@
   <ItemGroup>
     <Using Include="Xunit" />
     <Using Include="Inklapse.Core.Settings" />
+    <Using Include="Inklapse.Core.Shortcuts" />
     <ProjectReference Include="..\Inklapse.Core\Inklapse.Core.csproj" />
   </ItemGroup>
   <ItemGroup>

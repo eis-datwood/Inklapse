@@ -15,6 +15,21 @@
 
 Inklapse is an early preview of a cross-platform animation editor. The current release is a Windows MSI. The app runs on .NET 10 with Avalonia; macOS and Linux packages are planned.
 
+## See it in action
+
+Each animation below is an editable `.inklapse` project in the [`samples`](samples) folder next to its GIF: open one in Inklapse, change anything, export your own.
+
+<div align="center">
+  <img src="samples/cosmic-mandala.gif" alt="A rainbow mandala of seven nested polygons builds up, spins, and glows against a starfield" width="640">
+</div>
+
+**Cosmic mandala**: seven nested polygons that build ring by ring and counter-rotate, each ring flood-filled by the Paint Bucket in a drifting spectrum colour, with soft airbrush glow, orbiting Custom Shape sparkles, a brush-engine starfield, a radial gradient sky and a title card.
+
+| | |
+| --- | --- |
+| ![Bouncing ball](samples/bouncing-ball.gif) **Bouncing ball**: squash and stretch, held frames, soft shadows, Paint Bucket fills. | ![Sunrise](samples/sunrise.gif) **Sunrise**: gradient sky, Custom Shape sun, filled hills, twinkling stars, birds and text. |
+| ![Brushes and eraser](samples/brushes-and-eraser.gif) **Brushes and eraser**: chalk, scatter, airbrush and splatter tips, then a hard and a feathered eraser sweep. | ![Shapes and gradients](samples/shapes-and-gradients.gif) **Shapes and gradients**: linear, radial, angle and reflected gradients beside a morphing Polygon. |
+
 ## What you can do
 
 - Draw with a Photoshop-style **Brush**: tip shapes, shape dynamics, scattering, color dynamics, transfer, texture, noise, dual brush, build-up and smoothing, with presets and a live preview. The Brush panel (**F5**) is dockable: float it or dock it beside the canvas. Also a hard **Pencil**, **Color Replacement** and **Mixer Brush**.
@@ -23,8 +38,8 @@ Inklapse is an early preview of a cross-platform animation editor. The current r
 - Select with the Move tool and rectangular, elliptical, row and column marquees. Pick colors with the Eyedropper, pan with the Hand tool, zoom with the Zoom tool.
 - Arrange frame exposures in a stacked timeline. Drag blocks to move them, drag their edges to change duration, and use onion skin while drawing.
 - Put artwork on a persistent background, manage foreground and background colors with saved swatches, and undo or redo up to 100 edits.
-- Save editable `.inklapse` projects and export MP4/H.264 or WebM/VP9 video. The Windows MSI includes FFmpeg, so no separate encoder install is needed.
-- Open **Edit → Settings** (**Ctrl+,**) for preferences, saved per user in `%AppData%\Inklapse\settings.json`; for now it can show the background in timeline frame previews.
+- Save editable `.inklapse` projects and export MP4/H.264, WebM/VP9 video or a looping **animated GIF** (480 to 1280 px wide, with a palette built for your animation). The Windows MSI includes FFmpeg, so no separate encoder install is needed.
+- Open **Edit → Settings** (**Ctrl+,**) for preferences, saved per user in `%AppData%\Inklapse\settings.json`: show the background in timeline frame previews, and **Shortcuts**, where every command (tools, file, edit, animation, view) can be given a different key, cleared, or reset. Escape is the only fixed key.
 - Dock or float the toolbox, canvas, history, timeline and brush panels. Use **F11** for full screen and **F12** for a focused, distraction-free drawing view.
 
 ## Install and update
@@ -37,9 +52,9 @@ Inklapse checks GitHub for a newer release a few seconds after it starts, and **
 
 1. Choose a tool from the left toolbox, or press its key: **V** Move, **M** Marquee, **B** Brush, **E** Eraser, **G** Gradient, **T** Text, **U** Shapes, **I** Eyedropper, **H** Hand, **Z** Zoom. Right-click a tool, or click the active one, to open its hidden tools. The bar under the menu shows the active tool's settings. Click the overlapping color squares to manage foreground and background colors; **X** swaps them and **D** resets them. **F5** opens the full Brush panel.
 2. Draw on the canvas. Add or duplicate frames in the timeline, then drag exposure blocks or their edges to set when artwork appears. Click the background row to edit artwork visible on every frame.
-3. Play the animation, save it as an `.inklapse` project, or choose **File → Export video**. New projects start at 3 FPS; you can change FPS in the editor.
+3. Play the animation, save it as an `.inklapse` project, or choose **File → Export animation** (MP4, WebM or GIF). New projects start at 3 FPS; you can change FPS in the editor.
 
-Use **Ctrl+Z** to undo and **Ctrl+Y** or **Ctrl+Shift+Z** to redo (use **Cmd** on macOS). **F11** toggles full screen, **F12** toggles focused editing, and **Escape** leaves focused editing. **Ctrl+mouse wheel** zooms the canvas or timeline under the pointer. **Alt+Enter** or a right-click on a selected object opens its properties.
+Use **Ctrl+Z** to undo and **Ctrl+Y** or **Ctrl+Shift+Z** to redo (use **Cmd** on macOS). **F7** inserts a new frame, **F11** toggles full screen, **F12** toggles focused editing, and **Escape** leaves focused editing. **Ctrl+mouse wheel** zooms the canvas or timeline under the pointer. **Alt+Enter** or a right-click on a selected object opens its properties.
 
 If a floating panel goes missing or the layout becomes awkward, choose **View → Reset panel layout** to restore the default arrangement.
 

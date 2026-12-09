@@ -134,7 +134,7 @@ public sealed partial class MainWindow
     }
 
     /// <summary>Redraws the timeline when a setting that affects it (such as frame-preview contents) changes.</summary>
-    private void WireTimelineSettings() => SettingsService.Changed += () => { timelineView.Invalidate(); UpdateStatus(); };
+    private void WireTimelineSettings() => SettingsService.Changed += () => { timelineView.Invalidate(); UpdateStatus(); RefreshMenuGestures(); RefreshToolTips(); };
 
     private void UpdateStatus()
     {
