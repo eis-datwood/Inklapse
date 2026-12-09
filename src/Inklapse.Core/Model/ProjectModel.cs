@@ -17,6 +17,29 @@ public static class ObjectKinds
     public const string Fill = "Fill";
     /// <summary>One eraser drag. It hides what the layer's first <c>EraseAfterStrokes</c> strokes drew under it, without changing those strokes.</summary>
     public const string Erase = "Erase";
+    /// <summary>
+    /// One mask-painting drag. A layer's mask starts fully visible; <c>Hide</c> marks cut the layer away under the path and
+    /// <c>MaskReveal</c> marks bring it back, in the order they were made. It reuses the eraser fields for its path and brush.
+    /// </summary>
+    public const string Mask = "Mask";
+
+    /// <summary>Eraser and mask marks are invisible bookkeeping, not things drawn or selected.</summary>
+    public static bool IsMark(string kind) => kind is Erase or Mask;
+
+    /// <summary>A <c>StackAfter</c> that keeps an object in front of every stroke, however many are drawn later.</summary>
+    public const int InFront = int.MaxValue;
+
+    /// <summary>
+    /// Where an object sits among its layer's strokes: the number of strokes drawn beneath it (0 = behind them all, the stroke count =
+    /// in front of them all). Gradients and images sit just above the strokes that existed when they were added, so strokes drawn
+    /// later go on top of them, as in a layer stack. Fills are always behind (they are painted into outlines), and text in front.
+    /// </summary>
+    public static int StackPosition(CanvasObject item, int strokeCount) => item.Kind switch
+    {
+        Fill => 0,
+        Gradient or Image => Math.Clamp(item.StackAfter ?? 0, 0, strokeCount),
+        _ => strokeCount
+    };
 }
 
 /// <summary>
@@ -26,10 +49,22 @@ public static class ObjectKinds
 public sealed record CanvasObject(Guid Id, string Kind, double X, double Y, double Width, double Height, string? Text = null,
     string FontFamily = "Arial", double FontSize = 48, string Color = "#161923", string? PngBase64 = null, double Rotation = 0, string EndColor = "#FFFFFF",
     string GradientType = "Linear", string? GradientStops = null,
-    double EraseRadius = 0, double EraseHardness = 1, string? ErasePoints = null, int EraseAfterStrokes = 0);
+    double EraseRadius = 0, double EraseHardness = 1, string? ErasePoints = null, int EraseAfterStrokes = 0, int? StackAfter = null, bool MaskReveal = false);
 
-/// <summary>The on-disk project format. Optional arrays are parallel to <c>Frames</c> when present.</summary>
+/// <summary>What one layer holds on one frame (or, for a shared layer, on every frame): strokes with their styles, and objects.</summary>
+public sealed record LayerContent(InkPoint[][] Strokes, InkStyle[] Styles, CanvasObject[] Objects);
+
+/// <summary>
+/// A layer of the drawing, listed bottom to top. A <c>Shared</c> layer has one <see cref="LayerContent"/> that shows on every frame (the old
+/// "background"); any other layer has one <see cref="LayerContent"/> per frame.
+/// </summary>
+public sealed record ProjectLayer(string Name, bool Visible, bool Locked, double Opacity, bool Shared, LayerContent[] Content, string BlendMode = "Normal");
+
+/// <summary>
+/// The on-disk project format. Version 1 keeps one drawing per frame in <c>Frames</c> plus a background; version 2 keeps everything in
+/// <c>Layers</c> and uses <c>Frames</c> only for its length (one empty entry per frame). Optional arrays are parallel to <c>Frames</c> when present.
+/// </summary>
 public sealed record ProjectFile(int Version, int Width, int Height, double Fps, InkPoint[][][] Frames,
     int[]? FrameDurations = null, InkStyle[][]? StrokeStyles = null, InkPoint[][]? Background = null, InkStyle[]? BackgroundStyles = null,
     int[]? FrameStarts = null, FrameExposure[]? ExtraExposures = null, CanvasObject[][]? FrameObjects = null,
-    CanvasObject[]? BackgroundObjects = null, bool[]? ExtendToEnd = null);
+    CanvasObject[]? BackgroundObjects = null, bool[]? ExtendToEnd = null, ProjectLayer[]? Layers = null);

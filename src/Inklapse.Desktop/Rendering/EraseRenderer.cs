@@ -11,17 +11,18 @@ public static class EraseRenderer
     // A hardness at or above this is drawn as a plain, crisp circle sweep.
     private const double CrispHardness = 0.995;
 
-    public static void Apply(SKCanvas canvas, CanvasObject erase)
+    /// <summary>Removes what the canvas holds under the mark. With <paramref name="reveal"/> it instead paints opaque white (used to bring a layer mask back).</summary>
+    public static void Apply(SKCanvas canvas, CanvasObject erase, bool reveal = false)
     {
         if (ErasePath.Parse(erase.ErasePoints) is not { } points) return;
-        if (erase.EraseHardness >= CrispHardness) Crisp(canvas, points, (float)erase.EraseRadius);
-        else Feathered(canvas, points, (float)erase.EraseRadius, (float)erase.EraseHardness);
+        if (erase.EraseHardness >= CrispHardness) Crisp(canvas, points, (float)erase.EraseRadius, reveal);
+        else Feathered(canvas, points, (float)erase.EraseRadius, (float)erase.EraseHardness, reveal);
     }
 
     /// <summary>A hard edge: a round-capped line as wide as the eraser. The edge follows the eraser circle exactly.</summary>
-    private static void Crisp(SKCanvas canvas, (double X, double Y)[] points, float radius)
+    private static void Crisp(SKCanvas canvas, (double X, double Y)[] points, float radius, bool reveal)
     {
-        using var paint = new SKPaint { IsAntialias = true, Color = SKColors.Black, BlendMode = SKBlendMode.DstOut };
+        using var paint = new SKPaint { IsAntialias = true, Color = reveal ? SKColors.White : SKColors.Black, BlendMode = reveal ? SKBlendMode.SrcOver : SKBlendMode.DstOut };
         if (points.Length == 1)
         {
             canvas.DrawCircle((float)points[0].X, (float)points[0].Y, radius, paint);
@@ -38,28 +39,29 @@ public static class EraseRenderer
     }
 
     /// <summary>A soft edge: overlapping round dabs that are fully erasing inside <c>hardness × radius</c> and fade out to the rim.</summary>
-    private static void Feathered(SKCanvas canvas, (double X, double Y)[] points, float radius, float hardness)
+    private static void Feathered(SKCanvas canvas, (double X, double Y)[] points, float radius, float hardness, bool reveal)
     {
         var spacing = Math.Max(1f, radius * 0.15f);
-        var colors = new[] { SKColors.Black, SKColors.Black, SKColors.Black.WithAlpha(0) };
+        var ink = reveal ? SKColors.White : SKColors.Black;
+        var colors = new[] { ink, ink, ink.WithAlpha(0) };
         var stops = new[] { 0f, Math.Clamp(hardness, 0f, 0.99f), 1f };
         var previous = new SKPoint((float)points[0].X, (float)points[0].Y);
-        Dab(canvas, previous, radius, colors, stops);
+        Dab(canvas, previous, radius, colors, stops, reveal);
         for (var i = 1; i < points.Length; i++)
         {
             var next = new SKPoint((float)points[i].X, (float)points[i].Y);
             var length = SKPoint.Distance(previous, next);
             var steps = Math.Max(1, (int)Math.Ceiling(length / spacing));
             for (var step = 1; step <= steps; step++)
-                Dab(canvas, new SKPoint(previous.X + (next.X - previous.X) * step / steps, previous.Y + (next.Y - previous.Y) * step / steps), radius, colors, stops);
+                Dab(canvas, new SKPoint(previous.X + (next.X - previous.X) * step / steps, previous.Y + (next.Y - previous.Y) * step / steps), radius, colors, stops, reveal);
             previous = next;
         }
     }
 
-    private static void Dab(SKCanvas canvas, SKPoint center, float radius, SKColor[] colors, float[] stops)
+    private static void Dab(SKCanvas canvas, SKPoint center, float radius, SKColor[] colors, float[] stops, bool reveal)
     {
         using var shader = SKShader.CreateRadialGradient(center, radius, colors, stops, SKShaderTileMode.Clamp);
-        using var paint = new SKPaint { IsAntialias = true, Shader = shader, BlendMode = SKBlendMode.DstOut };
+        using var paint = new SKPaint { IsAntialias = true, Shader = shader, BlendMode = reveal ? SKBlendMode.SrcOver : SKBlendMode.DstOut };
         canvas.DrawCircle(center, radius, paint);
     }
 }

@@ -28,6 +28,9 @@ public sealed class ObjectInspector
     private readonly NumericUpDown width = Field(10, ProjectValidator.SupportedWidth, 1);
     private readonly NumericUpDown height = Field(10, ProjectValidator.SupportedHeight, 1);
     private readonly NumericUpDown rotation = Field(-360, 360, 5);
+    private static readonly string[] StackingChoices = { "Behind all strokes", "Above the strokes drawn so far", "In front of all strokes" };
+    private readonly ComboBox stacking = new() { ItemsSource = StackingChoices, HorizontalAlignment = HorizontalAlignment.Stretch };
+    private readonly TextBlock stackingLabel = new() { Text = "STACKING", FontSize = 14, Foreground = Brush.Parse("#9FA8BC") };
     private readonly Button delete = new() { Content = "Delete object" };
     private readonly List<Control> textOnlyControls = new();
     private readonly List<string> fontNames = FontManager.Current.SystemFonts.Select(f => f.Name).Distinct()
@@ -86,7 +89,7 @@ public sealed class ObjectInspector
         foreach (var control in new Control[]
         {
             title, contentLabel, editOnCanvas, textContent, familyLabel, fontInput, sizeLabel, fontSize, primaryColor, endColor,
-            Label("WIDTH"), width, Label("HEIGHT"), height, Label("ROTATION  (degrees)"), rotation, delete
+            stackingLabel, stacking, Label("WIDTH"), width, Label("HEIGHT"), height, Label("ROTATION  (degrees)"), rotation, delete
         })
             panel.Children.Add(control);
     }
@@ -100,6 +103,8 @@ public sealed class ObjectInspector
         fontSize.ValueChanged += (_, _) => Change(item => item.Kind == ObjectKinds.Text && fontSize.Value is not null, item => item with { FontSize = (double)fontSize.Value! });
         width.ValueChanged += (_, _) => Change(_ => width.Value is not null, item => item with { Width = Math.Min((double)width.Value!, ProjectValidator.SupportedWidth - item.X) });
         height.ValueChanged += (_, _) => Change(_ => height.Value is not null, item => item with { Height = Math.Min((double)height.Value!, ProjectValidator.SupportedHeight - item.Y) });
+        stacking.SelectionChanged += (_, _) => Change(item => item.Kind is ObjectKinds.Gradient or ObjectKinds.Image && stacking.SelectedIndex >= 0,
+            item => item with { StackAfter = stacking.SelectedIndex switch { 0 => 0, 1 => canvas.StrokeCount, _ => ObjectKinds.InFront } });
         rotation.ValueChanged += (_, _) => Change(_ => rotation.Value is not null, item => item with { Rotation = (double)rotation.Value! });
         primaryColor.Click += async (_, _) =>
         {
@@ -136,6 +141,8 @@ public sealed class ObjectInspector
         foreach (var control in textOnlyControls) control.IsVisible = isText;
         primaryColor.IsVisible = item.Kind is ObjectKinds.Text or ObjectKinds.Gradient;
         endColor.IsVisible = item.Kind == ObjectKinds.Gradient;
+        stacking.IsVisible = stackingLabel.IsVisible = item.Kind is ObjectKinds.Gradient or ObjectKinds.Image;
+        stacking.SelectedIndex = item.StackAfter switch { null or <= 0 => 0, ObjectKinds.InFront => 2, _ => 1 };
 
         textContent.Text = item.Text;
         if (!fontNames.Contains(item.FontFamily)) fontNames.Add(item.FontFamily);

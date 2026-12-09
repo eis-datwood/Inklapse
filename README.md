@@ -15,16 +15,38 @@
 
 Inklapse is an early preview of a cross-platform animation editor. The current release is a Windows MSI. The app runs on .NET 10 with Avalonia; macOS and Linux packages are planned.
 
+## See it in action
+
+Each animation below is an editable `.inklapse` project in the [`samples`](samples) folder next to its GIF: open one in Inklapse, change anything, export your own.
+
+**New: layers, masks and blend modes**
+
+| | |
+| --- | --- |
+| ![Spotlight](samples/spotlight-layers.gif) **Spotlight** (layers): a masked darkness layer with a soft hole that follows the light, and a Screen-blended glow over a shared stage. | ![Day to night](samples/day-to-night-masks.gif) **Day to night** (masks): a circle mask opens onto the night layer, under a Multiply vignette and an Overlay colour grade. |
+
+<div align="center">
+  <img src="samples/cosmic-mandala.gif" alt="A rainbow mandala of seven nested polygons builds up, spins, and glows against a starfield" width="640">
+</div>
+
+**Cosmic mandala**: seven nested polygons that build ring by ring and counter-rotate, each ring flood-filled by the Paint Bucket in a drifting spectrum colour, with soft airbrush glow, orbiting Custom Shape sparkles, a brush-engine starfield, a radial gradient sky and a title card.
+
+| | |
+| --- | --- |
+| ![Bouncing ball](samples/bouncing-ball.gif) **Bouncing ball**: squash and stretch, held frames, soft shadows, Paint Bucket fills. | ![Sunrise](samples/sunrise.gif) **Sunrise**: gradient sky, Custom Shape sun, filled hills, twinkling stars, birds and text. |
+| ![Brushes and eraser](samples/brushes-and-eraser.gif) **Brushes and eraser**: chalk, scatter, airbrush and splatter tips, then a hard and a feathered eraser sweep. | ![Shapes and gradients](samples/shapes-and-gradients.gif) **Shapes and gradients**: linear, radial, angle and reflected gradients beside a morphing Polygon. |
+
 ## What you can do
 
 - Draw with a Photoshop-style **Brush**: tip shapes, shape dynamics, scattering, color dynamics, transfer, texture, noise, dual brush, build-up and smoothing, with presets and a live preview. The Brush panel (**F5**) is dockable: float it or dock it beside the canvas. Also a hard **Pencil**, **Color Replacement** and **Mixer Brush**.
 - Erase with the **Eraser**, **Background Eraser** (removes one color) and **Magic Eraser** (removes an object or one continuous stroke). The Eraser leaves your strokes intact and hides what it passes over with a mask, so its edge is clean (hardness feathers it); undo brings the stroke back. Right-click the canvas with an eraser to change its size and hardness.
-- Add shapes (rectangle, rounded rectangle, ellipse, line, **Polygon** with corner radius and star mode, **Custom Shape** with a picker of 14 shapes), editable text, images, and **gradients** (linear, radial, angle, reflected, with presets). The **Paint Bucket** flood-fills the enclosed area under your click, beneath your line art (with adjustable gap closing); Alt+click recolours a stroke or object instead, and the Magic Eraser removes a fill.
+- Add shapes (rectangle, rounded rectangle, ellipse, line, **Polygon** with corner radius and star mode, **Custom Shape** with a picker of 14 shapes), editable text, images, and **gradients** (linear, radial, angle, reflected, with presets). Gradients and images stack like layers: they cover the strokes you had drawn when you added them, and anything you draw afterwards goes on top. Change that per object under **Stacking** in its properties. The **Paint Bucket** flood-fills the enclosed area under your click, beneath your line art (with adjustable gap closing); Alt+click recolours a stroke or object instead, and the Magic Eraser removes a fill.
 - Select with the Move tool and rectangular, elliptical, row and column marquees. Pick colors with the Eyedropper, pan with the Hand tool, zoom with the Zoom tool.
 - Arrange frame exposures in a stacked timeline. Drag blocks to move them, drag their edges to change duration, and use onion skin while drawing.
+- Work in **layers** (Layers panel, next to History): add, duplicate, drag to reorder, rename (double-click), hide, lock, fade and **blend** them (Multiply, Screen, Overlay and more). Give a layer a **mask** to hide parts of it without erasing: tick *Paint on mask*, then the Pencil reveals and the Eraser hides, or use *Hide all* / *Show all*. A layer has its own drawing on every frame; a **shared** layer (marked ∞, like the old background) shows one drawing on every frame. Old projects open with their background as a shared layer.
 - Put artwork on a persistent background, manage foreground and background colors with saved swatches, and undo or redo up to 100 edits.
-- Save editable `.inklapse` projects and export MP4/H.264 or WebM/VP9 video. The Windows MSI includes FFmpeg, so no separate encoder install is needed.
-- Open **Edit → Settings** (**Ctrl+,**) for preferences, saved per user in `%AppData%\Inklapse\settings.json`; for now it can show the background in timeline frame previews.
+- Save editable `.inklapse` projects and export MP4/H.264, WebM/VP9 video or a looping **animated GIF** (480 to 1280 px wide, with a palette built for your animation). The Windows MSI includes FFmpeg, so no separate encoder install is needed.
+- Open **Edit → Settings** (**Ctrl+,**) for preferences, saved per user in `%AppData%\Inklapse\settings.json`: show the background in timeline frame previews, and **Shortcuts**, where every command (tools, file, edit, animation, view) can be given a different key, cleared, or reset. Escape is the only fixed key.
 - Dock or float the toolbox, canvas, history, timeline and brush panels. Use **F11** for full screen and **F12** for a focused, distraction-free drawing view.
 
 ## Install and update
@@ -37,9 +59,9 @@ Inklapse checks GitHub for a newer release a few seconds after it starts, and **
 
 1. Choose a tool from the left toolbox, or press its key: **V** Move, **M** Marquee, **B** Brush, **E** Eraser, **G** Gradient, **T** Text, **U** Shapes, **I** Eyedropper, **H** Hand, **Z** Zoom. Right-click a tool, or click the active one, to open its hidden tools. The bar under the menu shows the active tool's settings. Click the overlapping color squares to manage foreground and background colors; **X** swaps them and **D** resets them. **F5** opens the full Brush panel.
 2. Draw on the canvas. Add or duplicate frames in the timeline, then drag exposure blocks or their edges to set when artwork appears. Click the background row to edit artwork visible on every frame.
-3. Play the animation, save it as an `.inklapse` project, or choose **File → Export video**. New projects start at 3 FPS; you can change FPS in the editor.
+3. Play the animation, save it as an `.inklapse` project, or choose **File → Export animation** (MP4, WebM or GIF). New projects start at 3 FPS; you can change FPS in the editor.
 
-Use **Ctrl+Z** to undo and **Ctrl+Y** or **Ctrl+Shift+Z** to redo (use **Cmd** on macOS). **F11** toggles full screen, **F12** toggles focused editing, and **Escape** leaves focused editing. **Ctrl+mouse wheel** zooms the canvas or timeline under the pointer. **Alt+Enter** or a right-click on a selected object opens its properties.
+Use **Ctrl+Z** to undo and **Ctrl+Y** or **Ctrl+Shift+Z** to redo (use **Cmd** on macOS). **F7** inserts a new frame, **F11** toggles full screen, **F12** toggles focused editing, and **Escape** leaves focused editing. **Ctrl+mouse wheel** zooms the canvas or timeline under the pointer. **Alt+Enter** or a right-click on a selected object opens its properties.
 
 If a floating panel goes missing or the layout becomes awkward, choose **View → Reset panel layout** to restore the default arrangement.
 
@@ -72,14 +94,14 @@ Create a `feature/feature-name` branch and open a pull request against `main`. K
 
 Releases are made by hand from a tagged commit on `main`, and only when requested. The app version comes from `VersionPrefix` and `VersionSuffix` in [`Inklapse.Desktop.csproj`](src/Inklapse.Desktop/Inklapse.Desktop.csproj); the MSI version is derived from it (`preview.N` becomes the MSI build number, so each preview must increase `N`).
 
-1. On a branch, bump `VersionSuffix` (for example `preview.8`), run `dotnet test Inklapse.sln`, and merge to `main`.
-2. Tag the merge commit and push the tag: `git tag v0.1.0-preview.8` then `git push origin v0.1.0-preview.8`.
+1. On a branch, bump `VersionSuffix` (for example `preview.9`), run `dotnet test Inklapse.sln`, and merge to `main`.
+2. Tag the merge commit and push the tag: `git tag v0.1.0-preview.9` then `git push origin v0.1.0-preview.9`.
 3. Run the **Windows build** workflow from the Actions tab (it is manual to conserve Actions minutes). It builds, tests, fetches the pinned FFmpeg, packages the self-contained app and produces `Inklapse-<version>-win-x64.msi` as a one-day artifact. Download it.
-4. Compute its checksum: `Get-FileHash Inklapse-0.1.0-preview.8-win-x64.msi -Algorithm SHA256`.
+4. Compute its checksum: `Get-FileHash Inklapse-0.1.0-preview.9-win-x64.msi -Algorithm SHA256`.
 5. Create the release, attaching the MSI (and, if FFmpeg changed, the source-materials files):
 
    ```powershell
-   gh release create v0.1.0-preview.8 "Inklapse-0.1.0-preview.8-win-x64.msi" --prerelease `
+   gh release create v0.1.0-preview.9 "Inklapse-0.1.0-preview.9-win-x64.msi" --prerelease `
      --title "Inklapse 0.1.0 Preview 8" --notes-file notes.md
    ```
 

@@ -1,0 +1,203 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.VisualTree;
+
+namespace Inklapse.Desktop.Panels;
+
+/// <summary>
+/// The Layers panel: the stack from top to bottom, with a visibility box, a name, and a lock for each layer; buttons to add, duplicate,
+/// delete and reorder; and the opacity of the selected layer. A layer marked "shared" shows the same drawing on every frame.
+/// </summary>
+public sealed class LayersPanel : UserControl
+{
+    private const string ActiveColor = "#4B4F7A";
+    private const string SharedMark = "∞";
+
+    private readonly DrawingCanvas canvas;
+    private readonly StackPanel list = new() { Spacing = 2 };
+    private readonly Slider opacity = new() { Minimum = 0, Maximum = 100, Width = 150, VerticalAlignment = VerticalAlignment.Center };
+    private readonly TextBlock opacityValue = new() { Width = 44, VerticalAlignment = VerticalAlignment.Center, FontSize = 14 };
+    private readonly ComboBox blend = new() { Width = 170, FontSize = 14 };
+    private readonly CheckBox paintMask = new() { Content = "Paint on mask", FontSize = 14 };
+    private readonly List<Border> rows = new();
+    private string structure = "";
+    private bool refreshing;
+
+    public LayersPanel(DrawingCanvas canvas)
+    {
+        this.canvas = canvas;
+        Background = Brush.Parse("#252A35");
+        Content = BuildLayout();
+        opacity.ValueChanged += (_, _) =>
+        {
+            if (refreshing) return;
+            opacityValue.Text = $"{opacity.Value:0}%";
+            canvas.SetLayerOpacity(canvas.ActiveLayer, opacity.Value / 100, commit: false);
+        };
+        // One undo step per drag, recorded when the slider is let go.
+        opacity.AddHandler(PointerReleasedEvent, (_, _) => canvas.SetLayerOpacity(canvas.ActiveLayer, opacity.Value / 100, commit: true),
+            Avalonia.Interactivity.RoutingStrategies.Tunnel | Avalonia.Interactivity.RoutingStrategies.Bubble, handledEventsToo: true);
+        foreach (var mode in BlendModes.All) blend.Items.Add(BlendModes.Display(mode));
+        blend.SelectionChanged += (_, _) =>
+        {
+            if (!refreshing && blend.SelectedIndex >= 0) canvas.SetLayerBlend(canvas.ActiveLayer, BlendModes.All[blend.SelectedIndex]);
+        };
+        paintMask.IsCheckedChanged += (_, _) => canvas.EditingMask = paintMask.IsChecked == true;
+        canvas.DrawingChanged += Refresh;
+        Refresh();
+    }
+
+    private Control BuildLayout()
+    {
+        var toolbar = new WrapPanel { Margin = new Thickness(6, 6, 6, 2) };
+        toolbar.Children.Add(Tool("New", "Add a layer above the selected one", () => canvas.AddLayer(shared: false)));
+        toolbar.Children.Add(Tool($"New {SharedMark}", "Add a shared layer: one drawing that shows on every frame, like a background", () => canvas.AddLayer(shared: true)));
+        toolbar.Children.Add(Tool("Copy", "Duplicate the selected layer", () => canvas.DuplicateLayer(canvas.ActiveLayer)));
+        toolbar.Children.Add(Tool("▲", "Move the selected layer up", () => canvas.MoveLayer(canvas.ActiveLayer, +1)));
+        toolbar.Children.Add(Tool("▼", "Move the selected layer down", () => canvas.MoveLayer(canvas.ActiveLayer, -1)));
+        toolbar.Children.Add(Tool("Delete", "Delete the selected layer", () => canvas.DeleteLayer(canvas.ActiveLayer)));
+
+        var fade = new StackPanel
+        {
+            Orientation = Orientation.Horizontal, Spacing = 8, Margin = new Thickness(8, 4),
+            Children = { new TextBlock { Text = "Opacity", FontSize = 14, VerticalAlignment = VerticalAlignment.Center }, opacity, opacityValue }
+        };
+        var blendRow = new StackPanel
+        {
+            Orientation = Orientation.Horizontal, Spacing = 8, Margin = new Thickness(8, 4),
+            Children = { new TextBlock { Text = "Blend", FontSize = 14, VerticalAlignment = VerticalAlignment.Center, Width = 44 }, blend }
+        };
+        ToolTip.SetTip(blend, "How this layer combines with the layers beneath it");
+        ToolTip.SetTip(paintMask, "While on, the Pencil reveals and the Eraser hides this layer through its mask, instead of drawing and erasing");
+        var maskRow = new WrapPanel { Margin = new Thickness(8, 2, 8, 6) };
+        maskRow.Children.Add(paintMask);
+        maskRow.Children.Add(Tool("Hide all", "Hide the whole layer, then paint back the parts to show", () => { canvas.FillMask(false); }));
+        maskRow.Children.Add(Tool("Show all", "Show the whole layer through its mask", () => { canvas.FillMask(true); }));
+        maskRow.Children.Add(Tool("Delete mask", "Remove this layer's mask on this frame", canvas.DeleteMask));
+        var controls = new StackPanel { Children = { fade, blendRow, maskRow } };
+        var layout = new DockPanel();
+        DockPanel.SetDock(toolbar, Avalonia.Controls.Dock.Top);
+        DockPanel.SetDock(controls, Avalonia.Controls.Dock.Bottom);
+        layout.Children.Add(toolbar);
+        layout.Children.Add(controls);
+        layout.Children.Add(new ScrollViewer { Content = list, Padding = new Thickness(6, 2) });
+        return layout;
+    }
+
+    private static Button Tool(string text, string tip, Action action)
+    {
+        var button = new Button { Content = text, FontSize = 14, Padding = new Thickness(8, 3), Margin = new Thickness(0, 0, 4, 4) };
+        ToolTip.SetTip(button, tip);
+        button.Click += (_, _) => action();
+        return button;
+    }
+
+    /// <summary>Rebuilds the rows only when a layer was added, removed, renamed, shown, hidden, locked or faded; selecting just moves the highlight.</summary>
+    private void Refresh()
+    {
+        var layers = canvas.Layers;
+        var current = string.Join('|', layers.Select(layer => $"{layer.Name}/{layer.Visible}/{layer.Locked}/{layer.Opacity:0.###}/{layer.Shared}/{layer.BlendMode}/{layer.HasMask}"));
+        if (current != structure)
+        {
+            structure = current;
+            Rebuild(layers);
+        }
+        refreshing = true;
+        for (var i = 0; i < rows.Count; i++) rows[i].Background = Brush.Parse(rows[i].Tag as int? == canvas.ActiveLayer ? ActiveColor : "#2D3342");
+        if (canvas.ActiveLayer < layers.Count)
+        {
+            opacity.Value = layers[canvas.ActiveLayer].Opacity * 100;
+            opacityValue.Text = $"{opacity.Value:0}%";
+            blend.SelectedIndex = Math.Max(0, BlendModes.All.ToList().IndexOf(layers[canvas.ActiveLayer].BlendMode));
+        }
+        refreshing = false;
+    }
+
+    private void Rebuild(IReadOnlyList<DrawingCanvas.LayerView> layers)
+    {
+        list.Children.Clear();
+        rows.Clear();
+        for (var index = layers.Count - 1; index >= 0; index--)
+        {
+            var row = BuildRow(index, layers[index]);
+            rows.Add(row);
+            list.Children.Add(row);
+        }
+    }
+
+    private Border BuildRow(int index, DrawingCanvas.LayerView layer)
+    {
+        var visible = new CheckBox { IsChecked = layer.Visible, MinWidth = 0, Margin = new Thickness(2, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+        ToolTip.SetTip(visible, "Show or hide this layer");
+        visible.IsCheckedChanged += (_, _) => canvas.SetLayerVisible(index, visible.IsChecked == true);
+
+        var name = new TextBox
+        {
+            Text = layer.Name, Background = Brushes.Transparent, BorderThickness = new Thickness(0), FontSize = 15, MinHeight = 30,
+            VerticalContentAlignment = VerticalAlignment.Center, IsReadOnly = true, IsHitTestVisible = false, Focusable = false, Foreground = layer.Visible ? Brushes.White : Brush.Parse("#8B93A5")
+        };
+        void EndEdit()
+        {
+            name.IsReadOnly = true; name.IsHitTestVisible = false; name.Focusable = false;
+        }
+        name.LostFocus += (_, _) => { if (!name.IsReadOnly) { EndEdit(); canvas.RenameLayer(index, name.Text ?? ""); } };
+        name.KeyDown += (_, e) => { if (e.Key is Key.Enter or Key.Escape) { if (e.Key == Key.Escape) name.Text = layer.Name; canvas.Focus(); e.Handled = true; } };
+
+        var shared = new TextBlock
+        {
+            Text = (layer.Shared ? SharedMark : "") + (layer.HasMask ? " ▣" : ""), FontSize = 18, Margin = new Thickness(4, 0), VerticalAlignment = VerticalAlignment.Center,
+            IsVisible = layer.Shared || layer.HasMask,
+            Foreground = Brush.Parse("#B7AFFA")
+        };
+        ToolTip.SetTip(shared, "∞ shared: shows the same drawing on every frame.  ▣ has a mask.");
+
+        var locked = new CheckBox { Content = "🔒", IsChecked = layer.Locked, MinWidth = 0, Margin = new Thickness(0, 0, 2, 0), VerticalAlignment = VerticalAlignment.Center };
+        ToolTip.SetTip(locked, "Lock this layer so it cannot be drawn on");
+        locked.IsCheckedChanged += (_, _) => canvas.SetLayerLocked(index, locked.IsChecked == true);
+
+        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto,Auto") };
+        foreach (var (control, column) in new (Control, int)[] { (visible, 0), (name, 1), (shared, 2), (locked, 3) })
+        {
+            Grid.SetColumn(control, column);
+            grid.Children.Add(control);
+        }
+        var row = new Border { Child = grid, Tag = index, CornerRadius = new CornerRadius(4), Padding = new Thickness(2) };
+        row.AddHandler(PointerPressedEvent, (_, _) => { if (canvas.ActiveLayer != index) canvas.SetActiveLayer(index); },
+            Avalonia.Interactivity.RoutingStrategies.Tunnel, handledEventsToo: true);
+        Point? dragStart = null;
+        var dragging = false;
+        row.PointerPressed += (_, e) => { if (e.GetCurrentPoint(row).Properties.IsLeftButtonPressed && e.Source is not CheckBox) dragStart = e.GetPosition(list); };
+        row.PointerMoved += (_, e) =>
+        {
+            if (dragStart is not { } start || name.IsHitTestVisible) return;
+            if (!dragging && Math.Abs(e.GetPosition(list).Y - start.Y) < 8) return;
+            if (!dragging) { dragging = true; e.Pointer.Capture(row); row.Opacity = 0.6; }
+            var y = e.GetPosition(list).Y;
+            foreach (var other in rows) other.BorderThickness = new Thickness(0);
+            var over = rows.FirstOrDefault(other => y >= other.Bounds.Top && y < other.Bounds.Bottom);
+            if (over != null && over != row) over.BorderBrush = Brush.Parse("#B7AFFA");
+            if (over != null && over != row) over.BorderThickness = new Thickness(0, y < over.Bounds.Center.Y ? 2 : 0, 0, y < over.Bounds.Center.Y ? 0 : 2);
+        };
+        row.PointerReleased += (_, e) =>
+        {
+            var wasDragging = dragging;
+            dragStart = null; dragging = false; row.Opacity = 1;
+            foreach (var other in rows) other.BorderThickness = new Thickness(0);
+            if (!wasDragging) return;
+            e.Pointer.Capture(null);
+            var y = e.GetPosition(list).Y;
+            var over = rows.FirstOrDefault(other => y >= other.Bounds.Top && y < other.Bounds.Bottom);
+            if (over?.Tag is int target && target != index) canvas.MoveLayerTo(index, target);
+        };
+        row.DoubleTapped += (_, e) =>
+        {
+            if (e.Source is CheckBox || (e.Source as Visual)?.FindAncestorOfType<CheckBox>() != null) return;
+            name.IsReadOnly = false; name.IsHitTestVisible = true; name.Focusable = true;
+            name.Focus(); name.SelectAll();
+        };
+        return row;
+    }
+}

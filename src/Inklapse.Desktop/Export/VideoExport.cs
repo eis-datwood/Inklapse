@@ -7,6 +7,11 @@ namespace Inklapse.Desktop.Export;
 public static class VideoExport
 {
     public static int DeliveryFrameRate(double animationFps) => animationFps > 30 ? 60 : 30;
+
+    /// <summary>GIF viewers handle fast GIFs badly, so a GIF plays at the animation's own speed, but never faster than this.</summary>
+    public const double MaxGifFrameRate = 25;
+
+    public static double GifFrameRate(double animationFps) => Math.Min(animationFps, MaxGifFrameRate);
     public static string BundledEncoderPath => Path.Combine(AppContext.BaseDirectory, "tools", OperatingSystem.IsWindows() ? "ffmpeg.exe" : "ffmpeg");
     public static string ResolveEncoder()
     {
@@ -46,7 +51,7 @@ public static class VideoExport
     /// Renders one frame's lines at the project's size and reports which pixels are drawn (not transparent). Fills and gradient
     /// objects are left out, so the paint bucket can flood the area they cover.
     /// </summary>
-    public static bool[] RenderLineMask(ProjectFile project, int frameIndex, bool backgroundOnly)
+    public static bool[] RenderLineMask(ProjectFile project, int frameIndex)
     {
         using var bitmap = new SKBitmap(project.Width, project.Height);
         using var surface = new SKCanvas(bitmap);
@@ -54,7 +59,7 @@ public static class VideoExport
         var images = new Dictionary<Guid, SKBitmap>();
         try
         {
-            new FrameRenderer(project, surface, paint, images, linesOnly: true).DrawLines(frameIndex, backgroundOnly);
+            new FrameRenderer(project, surface, paint, images, linesOnly: true).DrawLines(frameIndex);
             return bitmap.Pixels.Select(pixel => pixel.Alpha >= 24).ToArray();
         }
         finally
@@ -63,12 +68,37 @@ public static class VideoExport
         }
     }
 
-    public static async Task Export(ProjectFile project, string path, bool webm, int width, int crf, string encoder)
+    private static readonly Dictionary<Guid, SKBitmap> layerImages = new();
+
+    /// <summary>
+    /// Draws one layer on its own onto a transparent canvas scaled to fit the page, with its opacity and mask applied but not its blend
+    /// mode (the screen applies that when it lays the picture over the page).
+    /// </summary>
+    public static void DrawLayerOnly(SKCanvas canvas, ProjectLayer layer, int width, int height, IReadOnlyList<int> frames, float scale, bool ignoreMask)
+    {
+        if (layerImages.Count > 64) { foreach (var image in layerImages.Values) image.Dispose(); layerImages.Clear(); }
+        var content = ignoreMask
+            ? layer.Content.Select(part => part with { Objects = part.Objects.Where(item => item.Kind != ObjectKinds.Mask).ToArray() }).ToArray()
+            : layer.Content;
+        var single = layer with { BlendMode = BlendModes.Normal, Content = content, Visible = true };
+        var project = new ProjectFile(ProjectLayers.CurrentVersion, width, height, 1, Array.Empty<InkPoint[][]>(), Layers: new[] { single });
+        using var paint = new SKPaint { IsAntialias = true, StrokeCap = SKStrokeCap.Round };
+        canvas.Clear(SKColors.Transparent);
+        canvas.Save();
+        canvas.Scale(scale);
+        new FrameRenderer(project, canvas, paint, layerImages).DrawSingleLayer(frames);
+        canvas.Restore();
+    }
+
+    public static Task Export(ProjectFile project, string path, bool webm, int width, int crf, string encoder) =>
+        Export(project, path, webm ? ExportFormat.WebM : ExportFormat.Mp4, width, crf, encoder);
+
+    public static async Task Export(ProjectFile project, string path, ExportFormat format, int width, int crf, string encoder)
     {
         ProjectStorage.Validate(project);
         var height = width * 9 / 16;
-        var temp = path + "." + Guid.NewGuid().ToString("N") + (webm ? ".webm" : ".mp4");
-        var info = BuildEncoderStartInfo(project, encoder, webm, crf, temp);
+        var temp = path + "." + Guid.NewGuid().ToString("N") + "." + ExportFormats.Extension(format);
+        var info = BuildEncoderStartInfo(project, encoder, format, crf, temp);
         using var process = Process.Start(info) ?? throw new IOException("Could not start FFmpeg.");
         var errors = process.StandardError.ReadToEndAsync();
         var images = new Dictionary<Guid, SKBitmap>();
@@ -92,9 +122,11 @@ public static class VideoExport
     // ---- FFmpeg process setup ----
 
     /// <summary>Builds the ffmpeg command line: PNG frames in on stdin, H.264 (mp4) or VP9 (webm) out to <paramref name="output"/>.</summary>
-    private static ProcessStartInfo BuildEncoderStartInfo(ProjectFile project, string encoder, bool webm, int crf, string output)
+    private static ProcessStartInfo BuildEncoderStartInfo(ProjectFile project, string encoder, ExportFormat format, int crf, string output)
     {
         var info = new ProcessStartInfo(encoder) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardError = true };
+        if (format == ExportFormat.Gif) return AddGifArguments(info, project, output);
+        var webm = format == ExportFormat.WebM;
         var inputFrameRate = project.Fps.ToString(CultureInfo.InvariantCulture);
         var deliveryFrameRate = DeliveryFrameRate(project.Fps).ToString(CultureInfo.InvariantCulture);
         foreach (var arg in new[] { "-y", "-loglevel", "error", "-f", "image2pipe", "-vcodec", "png", "-framerate", inputFrameRate, "-i", "pipe:0", "-vf", "fps=" + deliveryFrameRate, "-an", "-c:v", webm ? "libvpx-vp9" : "libx264", "-crf", crf.ToString(CultureInfo.InvariantCulture), "-pix_fmt", "yuv420p", "-r", deliveryFrameRate, "-fps_mode", "cfr", "-g", (DeliveryFrameRate(project.Fps) * 2).ToString(CultureInfo.InvariantCulture) })
@@ -106,6 +138,20 @@ public static class VideoExport
                 info.ArgumentList.Add(arg);
         }
         info.ArgumentList.Add(output);
+        return info;
+    }
+
+    /// <summary>
+    /// An animated GIF that loops forever. GIFs hold only 256 colours, so ffmpeg first builds the best palette for this
+    /// animation (palettegen over every pixel, so large unchanging backgrounds keep their colours), then uses it (paletteuse) with light ordered dithering.
+    /// </summary>
+    private static ProcessStartInfo AddGifArguments(ProcessStartInfo info, ProjectFile project, string output)
+    {
+        var rate = GifFrameRate(project.Fps).ToString(CultureInfo.InvariantCulture);
+        var filter = $"fps={rate},split[a][b];[a]palettegen=stats_mode=full[palette];[b][palette]paletteuse=dither=bayer:bayer_scale=5:diff_mode=rectangle";
+        foreach (var arg in new[] { "-y", "-loglevel", "error", "-f", "image2pipe", "-vcodec", "png", "-framerate", project.Fps.ToString(CultureInfo.InvariantCulture), "-i", "pipe:0",
+                                    "-an", "-vf", filter, "-loop", "0", "-f", "gif", output })
+            info.ArgumentList.Add(arg);
         return info;
     }
 
@@ -133,70 +179,91 @@ public static class VideoExport
     private sealed class FrameRenderer(ProjectFile project, SKCanvas surface, SKPaint paint, Dictionary<Guid, SKBitmap> images, bool linesOnly = false)
     {
         /// <summary>Draws just the lines (strokes, text, images) of one frame on a transparent surface, for the paint bucket.</summary>
-        public void DrawLines(int frameIndex, bool backgroundOnly)
+        public void DrawLines(int frameIndex)
         {
             surface.Clear(SKColors.Transparent);
-            DrawBackground();
-            if (!backgroundOnly) DrawFrame(frameIndex);
+            DrawLayers(new[] { frameIndex });
         }
+
+        /// <summary>Draws the project's layers over whatever the canvas already holds (the on-screen blended and masked layers use it for one layer).</summary>
+        public void DrawSingleLayer(IEnumerable<int> activeFrames) => DrawLayers(activeFrames);
 
         public void DrawTick(int tick, FrameExposure[] clips, int outputWidth)
         {
             surface.Clear(SKColors.White);
             surface.Save();
             surface.Scale((float)outputWidth / project.Width);
-            DrawBackground();
-            foreach (var frameIndex in PlaybackTiming.ActiveFramesAt(tick, clips))
-                DrawFrame(frameIndex);
+            DrawLayers(PlaybackTiming.ActiveFramesAt(tick, clips));
             surface.Restore();
         }
 
-        /// <summary>Paint-bucket fills sit beneath the strokes of their layer.</summary>
-        private void DrawFills(IEnumerable<CanvasObject>? items)
+        /// <summary>
+        /// Draws every visible layer, bottom to top. A shared layer shows its one drawing; any other layer shows the content of each
+        /// frame that is on screen. A layer's opacity fades it as a whole.
+        /// </summary>
+        private void DrawLayers(IEnumerable<int> activeFrames)
         {
-            if (linesOnly || items == null) return;
-            foreach (var item in items.Where(item => item.Kind == ObjectKinds.Fill)) DrawObject(item);
+            var frames = activeFrames.ToArray();
+            foreach (var layer in ProjectLayers.Of(project))
+            {
+                if (!layer.Visible) continue;
+                var blend = BlendMapping.ToSkia(layer.BlendMode);
+                var grouped = layer.Opacity < 0.999 || blend != SKBlendMode.SrcOver;
+                using var fade = new SKPaint { Color = new SKColor(255, 255, 255, (byte)Math.Round(255 * layer.Opacity)), BlendMode = blend };
+                if (grouped) surface.SaveLayer(fade);
+                foreach (var frame in layer.Shared ? new[] { 0 } : frames) DrawContent(layer.Content[frame]);
+                if (grouped) surface.Restore();
+            }
         }
 
-        private void DrawBackground()
+        /// <summary>Draws one drawing of a layer, cut by the layer's mask when it has one (the mask starts fully visible).</summary>
+        private void DrawContent(LayerContent content)
         {
-            DrawFills(project.BackgroundObjects);
-            if (project.Background != null)
-                DrawStrokesErased(project.Background, index => project.BackgroundStyles![index], project.BackgroundObjects);
-            if (project.BackgroundObjects != null)
-                foreach (var item in project.BackgroundObjects.Where(item => item.Kind is not (ObjectKinds.Fill or ObjectKinds.Erase))) DrawObject(item);
-        }
-
-        private void DrawFrame(int frameIndex)
-        {
-            DrawFills(project.FrameObjects?[frameIndex]);
-            DrawStrokesErased(project.Frames[frameIndex], index => project.StrokeStyles?[frameIndex][index] ?? new InkStyle("#161923", 3), project.FrameObjects?[frameIndex]);
-            if (project.FrameObjects != null)
-                foreach (var item in project.FrameObjects[frameIndex].Where(item => item.Kind is not (ObjectKinds.Fill or ObjectKinds.Erase))) DrawObject(item);
+            var masks = content.Objects.Where(item => item.Kind == ObjectKinds.Mask).ToList();
+            if (masks.Count == 0) { DrawLayer(content.Strokes, index => content.Styles[index], content.Objects); return; }
+            surface.SaveLayer();
+            DrawLayer(content.Strokes, index => content.Styles[index], content.Objects);
+            using var keep = new SKPaint { BlendMode = SKBlendMode.DstIn };
+            surface.SaveLayer(keep);
+            surface.Clear(SKColors.White);
+            foreach (var mask in masks) EraseRenderer.Apply(surface, mask, mask.MaskReveal);
+            surface.Restore();
+            surface.Restore();
         }
 
         /// <summary>
-        /// Draws a layer's strokes. Eraser marks are applied in the order they were made: each one cuts away only the strokes
-        /// that existed at the time, so strokes drawn after an erase stay visible.
+        /// Draws one layer bottom to top: objects behind everything, then the strokes with other objects slotted in where they were
+        /// added, then objects in front. Eraser marks are applied in the order they were made: each cuts away only what existed at the
+        /// time, so strokes drawn after an erase stay visible.
         /// </summary>
-        private void DrawStrokesErased(InkPoint[][] strokes, Func<int, InkStyle> styleOf, IEnumerable<CanvasObject>? items)
+        private void DrawLayer(InkPoint[][] strokes, Func<int, InkStyle> styleOf, IEnumerable<CanvasObject>? items)
         {
-            var marks = (items ?? Enumerable.Empty<CanvasObject>()).Where(item => item.Kind == ObjectKinds.Erase)
+            var all = (items ?? Enumerable.Empty<CanvasObject>()).ToList();
+            var objects = all.Where(item => !ObjectKinds.IsMark(item.Kind) && (!linesOnly || IsLine(item, strokes.Length))).ToList();
+            var marks = all.Where(item => item.Kind == ObjectKinds.Erase)
                 .OrderBy(mark => ErasePath.StrokesAffected(mark.EraseAfterStrokes, strokes.Length)).ToList();
-            if (marks.Count == 0)
-            {
-                for (var index = 0; index < strokes.Length; index++) DrawStroke(strokes[index], styleOf(index));
-                return;
-            }
-            surface.SaveLayer();
+
+            DrawObjectsAt(objects, strokes.Length, 0);
+            if (marks.Count > 0) surface.SaveLayer();
             var next = 0;
             for (var index = 0; index < strokes.Length; index++)
             {
                 while (next < marks.Count && ErasePath.StrokesAffected(marks[next].EraseAfterStrokes, strokes.Length) <= index) EraseRenderer.Apply(surface, marks[next++]);
+                if (index > 0) DrawObjectsAt(objects, strokes.Length, index);
                 DrawStroke(strokes[index], styleOf(index));
             }
             while (next < marks.Count) EraseRenderer.Apply(surface, marks[next++]);
-            surface.Restore();
+            if (strokes.Length > 0) DrawObjectsAt(objects, strokes.Length, strokes.Length);
+            if (marks.Count > 0) surface.Restore();
+        }
+
+        /// <summary>For the paint bucket: only things that act as lines count. Fills and gradients never do, and neither do images behind the strokes.</summary>
+        private static bool IsLine(CanvasObject item, int strokeCount) =>
+            item.Kind == ObjectKinds.Text || (item.Kind == ObjectKinds.Image && ObjectKinds.StackPosition(item, strokeCount) > 0);
+
+        private void DrawObjectsAt(List<CanvasObject> objects, int strokeCount, int position)
+        {
+            foreach (var item in objects.Where(item => ObjectKinds.StackPosition(item, strokeCount) == position)) DrawObject(item);
         }
 
         // ---- Objects (image / text / gradient) ----

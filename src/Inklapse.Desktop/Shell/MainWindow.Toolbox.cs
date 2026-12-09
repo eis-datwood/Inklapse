@@ -49,10 +49,7 @@ public sealed partial class MainWindow
         toolboxScroll = new ScrollViewer { Content = toolsPanel, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
         toolboxScroll.AddHandler(KeyDownEvent, (_, e) =>
         {
-            if (e.KeyModifiers != KeyModifiers.None || e.Source is TextBox or NumericUpDown || !UseToolShortcut(e.Key)) return;
-            Activate();
-            canvas.Focus();
-            e.Handled = true;
+            RunToolboxShortcut(e);
         }, RoutingStrategies.Tunnel);
         canvas.DrawingChanged += HighlightActiveSlot;
     }
@@ -72,10 +69,22 @@ public sealed partial class MainWindow
         var info = ToolCatalog.Info(tool);
         var button = new Button { Content = SlotGlyph(tool, tool), Height = 36, Width = 38, Margin = new Thickness(1), HorizontalContentAlignment = HorizontalAlignment.Center };
         button.Classes.Add("tool");
-        ToolTip.SetTip(button, $"{info.FlyoutName}{(info.Shortcut == "" ? "" : $" ({info.Shortcut})")}" +
-            (tool == DrawingTool.Marquee ? " · drag a rectangle; Delete removes enclosed items" : ""));
+        ToolTip.SetTip(button, SlotTip(tool));
         button.Click += (_, _) => { SelectTool(tool); Activate(); canvas.Focus(); };
         return button;
+    }
+
+    private static string SlotTip(DrawingTool tool)
+    {
+        var info = ToolCatalog.Info(tool);
+        var key = ShortcutTip(info);
+        return $"{info.FlyoutName}{(key == "" ? "" : $" ({key})")}" + (tool == DrawingTool.Marquee ? " · drag a rectangle; Delete removes enclosed items" : "");
+    }
+
+    /// <summary>Tooltips show the key bound right now, so they follow changes made in Settings.</summary>
+    private void RefreshToolTips()
+    {
+        foreach (var (tool, button) in toolButtons) ToolTip.SetTip(button, SlotTip(tool));
     }
 
     private static ToolGlyph SlotGlyph(DrawingTool slot, DrawingTool shown) =>
@@ -125,7 +134,7 @@ public sealed partial class MainWindow
         });
         row.Children.Add(InColumn(new ToolGlyph { Tool = info.Tool, Width = 24, Height = 24, VerticalAlignment = VerticalAlignment.Center }, 1));
         row.Children.Add(InColumn(RowText(info.FlyoutName, new Thickness(6, 0, 12, 0)), 2));
-        row.Children.Add(InColumn(RowText(info.Shortcut, new Thickness(0, 0, 8, 0)), 3));
+        row.Children.Add(InColumn(RowText(ShortcutTip(info), new Thickness(0, 0, 8, 0)), 3));
         var button = new Button { Content = row, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch };
         button.Classes.Add("psrow");
         button.Click += (_, _) => { owner.Hide(); SelectTool(info.Tool); Activate(); canvas.Focus(); };
@@ -172,15 +181,8 @@ public sealed partial class MainWindow
         };
     }
 
-    /// <summary>Selects a tool from its shortcut letter, or resets/swaps colours with D and X. Returns false for other keys.</summary>
-    private bool UseToolShortcut(Key key)
-    {
-        var tool = key is >= Key.A and <= Key.Z ? ToolCatalog.FromShortcut((char)('A' + (key - Key.A))) : null;
-        if (tool is { } selected) { SelectTool(selected); canvas.Focus(); return true; }
-        if (key == Key.D) { colors.Reset(); return true; }
-        if (key == Key.X) { colors.Swap(); return true; }
-        return false;
-    }
+    /// <summary>The key currently bound to the slot a tool lives in, for tooltips and flyout rows.</summary>
+    private static string ShortcutTip(ToolInfo info) => ShortcutService.Display(ShortcutCatalog.ToolId(ToolCatalog.GroupOf(info.Tool)));
 
     /// <summary>Connects the options bar, colour panel and Brush window to the canvas's current brush.</summary>
     private void WireBrushAndColors()

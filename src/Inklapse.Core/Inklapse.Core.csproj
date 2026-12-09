@@ -9,6 +9,7 @@
     <Using Include="Inklapse.Core.Brushes" />
     <Using Include="Inklapse.Core.Model" />
     <Using Include="Inklapse.Core.Projects" />
+    <Using Include="Inklapse.Core.Shortcuts" />
     <Using Include="Inklapse.Core.Timeline" />
     <Using Include="Inklapse.Core.Tools" />
   </ItemGroup>
