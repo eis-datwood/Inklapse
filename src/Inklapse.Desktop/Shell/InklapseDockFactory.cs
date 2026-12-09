@@ -16,6 +16,7 @@ internal sealed class InklapseDockFactory(Func<WindowFrame> getMainWindowFrame) 
         ("Tools", "Tools", 50, 620),
         ("Timeline", "Timeline", 950, 350),
         ("History", "History", 310, 620),
+        ("Layers", "Layers", 330, 520),
         ("Brush", "Brush", 680, 720),
     };
 

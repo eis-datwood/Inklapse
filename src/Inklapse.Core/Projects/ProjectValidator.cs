@@ -22,6 +22,11 @@ public static class ProjectValidator
     {
         ValidateHeader(project);
         ValidateTimeline(project);
+        if (project.Layers != null)
+        {
+            ValidateLayers(project);
+            return;
+        }
         ValidateObjects(project);
         ValidateStyles(project);
         ValidateStrokes(project);
@@ -29,7 +34,7 @@ public static class ProjectValidator
 
     private static void ValidateHeader(ProjectFile project)
     {
-        if (project.Version != 1) throw Invalid("This project version is not supported.");
+        if (project.Version != (project.Layers == null ? 1 : ProjectLayers.CurrentVersion)) throw Invalid("This project version is not supported.");
         if (project.Width != SupportedWidth || project.Height != SupportedHeight) throw Invalid("This version supports 1280 × 720 projects.");
         if (!double.IsFinite(project.Fps) || project.Fps < 1 || project.Fps > 60 || project.Frames == null || project.Frames.Length is < 1 or > MaxFrames)
             throw Invalid("Invalid frame count or playback speed.");
@@ -62,21 +67,74 @@ public static class ProjectValidator
         long imageBytes = 0;
         var ids = new HashSet<Guid>();
         foreach (var item in (perFrame?.SelectMany(items => items) ?? Enumerable.Empty<CanvasObject>()).Concat(background))
+            imageBytes += ValidateObject(item, project, ids, imageBytes);
+    }
+
+    /// <summary>Checks one object (identity, bounds and its kind-specific payload) and returns the image bytes it adds to the project's budget.</summary>
+    private static long ValidateObject(CanvasObject? item, ProjectFile project, HashSet<Guid> ids, long imageBytesSoFar)
+    {
+        if (item == null || item.Id == Guid.Empty || !ids.Add(item.Id) || !HasValidBounds(item, project))
+            throw Invalid("Invalid object bounds or identity.");
+        switch (item.Kind)
         {
-            if (item == null || item.Id == Guid.Empty || !ids.Add(item.Id) || !HasValidBounds(item, project))
-                throw Invalid("Invalid object bounds or identity.");
-            switch (item.Kind)
-            {
-                case ObjectKinds.Text: ValidateText(item); break;
-                case ObjectKinds.Gradient: ValidateGradient(item); break;
-                case ObjectKinds.Erase: ValidateErase(item); break;
-                default: imageBytes += ValidateImage(item, imageBytes); break;
-            }
+            case ObjectKinds.Text: ValidateText(item); return 0;
+            case ObjectKinds.Gradient: ValidateGradient(item); return 0;
+            case ObjectKinds.Erase: ValidateErase(item, 500); return 0;
+            case ObjectKinds.Mask: ValidateErase(item, 2000); return 0;
+            default: return ValidateImage(item, imageBytesSoFar);
         }
     }
 
+    // ---- Layers (version 2) ----
+
+    private const int MaxLayers = 64;
+
+    private static void ValidateLayers(ProjectFile project)
+    {
+        var layers = project.Layers!;
+        if (layers.Length is < 1 or > MaxLayers || project.Frames.Any(frame => frame == null || frame.Length != 0) ||
+            project.StrokeStyles != null || project.Background != null || project.BackgroundStyles != null ||
+            project.FrameObjects != null || project.BackgroundObjects != null)
+            throw Invalid("Invalid layers.");
+
+        var totals = new LayerTotals();
+        var ids = new HashSet<Guid>();
+        foreach (var layer in layers)
+        {
+            if (layer?.Name == null || layer.Name.Length > 100 || !double.IsFinite(layer.Opacity) || layer.Opacity is < 0 or > 1 || !BlendModes.IsValid(layer.BlendMode) ||
+                layer.Content == null || layer.Content.Length != (layer.Shared ? 1 : project.Frames.Length))
+                throw Invalid("Invalid layer.");
+            foreach (var content in layer.Content) ValidateContent(content, project, ids, totals);
+        }
+    }
+
+    /// <summary>Running totals across every layer, so the whole project stays within its size budgets.</summary>
+    private sealed class LayerTotals
+    {
+        public long Points;
+        public long ImageBytes;
+        public int Objects;
+    }
+
+    private static void ValidateContent(LayerContent? content, ProjectFile project, HashSet<Guid> ids, LayerTotals totals)
+    {
+        if (content?.Strokes == null || content.Styles == null || content.Objects == null || content.Styles.Length != content.Strokes.Length)
+            throw Invalid("Invalid layer content.");
+        if (content.Styles.Any(style => !IsValidStyle(style) || !BrushOptionsValidator.IsValid(style.Brush))) throw Invalid("Invalid brush styles.");
+        foreach (var stroke in content.Strokes)
+        {
+            if (stroke == null || stroke.Length == 0) throw Invalid("Invalid stroke.");
+            totals.Points += stroke.Length;
+            if (totals.Points > MaxPoints) throw Invalid("Project exceeds the supported point limit.");
+            if (stroke.Any(point => !IsInsideCanvas(point, project))) throw Invalid("Invalid drawing coordinates.");
+        }
+        totals.Objects += content.Objects.Length;
+        if (totals.Objects > MaxObjects) throw Invalid("Invalid frame objects.");
+        foreach (var item in content.Objects) totals.ImageBytes += ValidateObject(item, project, ids, totals.ImageBytes);
+    }
+
     private static bool HasValidBounds(CanvasObject item, ProjectFile project) =>
-        item.Kind is ObjectKinds.Text or ObjectKinds.Image or ObjectKinds.Gradient or ObjectKinds.Fill or ObjectKinds.Erase &&
+        item.Kind is ObjectKinds.Text or ObjectKinds.Image or ObjectKinds.Gradient or ObjectKinds.Fill or ObjectKinds.Erase or ObjectKinds.Mask &&
         double.IsFinite(item.X) && double.IsFinite(item.Y) && double.IsFinite(item.Width) && double.IsFinite(item.Height) &&
         double.IsFinite(item.Rotation) && Math.Abs(item.Rotation) <= 36000 &&
         item.X >= 0 && item.Y >= 0 && item.Width >= 10 && item.Height >= 10 &&
@@ -89,9 +147,9 @@ public static class ProjectValidator
             throw Invalid("Invalid text object.");
     }
 
-    private static void ValidateErase(CanvasObject item)
+    private static void ValidateErase(CanvasObject item, double maxRadius)
     {
-        if (!double.IsFinite(item.EraseRadius) || item.EraseRadius is < 0.5 or > 500 ||
+        if (!double.IsFinite(item.EraseRadius) || item.EraseRadius < 0.5 || item.EraseRadius > maxRadius ||
             !double.IsFinite(item.EraseHardness) || item.EraseHardness is < 0 or > 1 ||
             item.EraseAfterStrokes < 0 || ErasePath.Parse(item.ErasePoints) == null)
             throw Invalid("Invalid eraser mark.");

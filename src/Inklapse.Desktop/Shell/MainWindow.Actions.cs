@@ -70,6 +70,7 @@ public sealed partial class MainWindow
         AddSync("view.fullscreen", ToggleFullScreen);
         AddSync("view.focus", ToggleFocus);
         AddSync("view.fit", canvas.ResetZoom);
+        AddSync("view.layers", dock.ToggleLayers);
         AddSync("view.history", dock.ToggleHistory);
     }
 

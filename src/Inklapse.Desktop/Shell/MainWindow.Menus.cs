@@ -118,6 +118,7 @@ public sealed partial class MainWindow
         {
             CheckItem("_Onion skin", onion),
             CheckItem("Edit _background", backgroundMode),
+            Item("_Layers panel", dock.ToggleLayers, "view.layers"),
             Item("_History panel", dock.ToggleHistory, "view.history"),
             Item("_Reset panel layout", () => { dock.ResetLayout(); canvas.Focus(); }),
             Item("_Brush settings…", ShowBrushSettings, "view.brush"),

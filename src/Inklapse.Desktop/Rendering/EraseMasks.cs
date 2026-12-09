@@ -44,6 +44,19 @@ public static class EraseMasks
         drawStrokes(start, strokeCount);
     }
 
+    /// <summary>
+    /// Fades everything drawn until the result is disposed as one piece, which is how a layer's opacity works (overlapping strokes in a
+    /// half-transparent layer do not show through each other). Opaque layers cost nothing.
+    /// </summary>
+    public static IDisposable FadeGroup(DrawingContext context, double opacity, Rect bounds) =>
+        opacity >= 0.999 ? NoFade.Instance : context.PushOpacityMask(new SolidColorBrush(Colors.White, opacity), bounds);
+
+    private sealed class NoFade : IDisposable
+    {
+        public static readonly NoFade Instance = new();
+        public void Dispose() { }
+    }
+
     private static WriteableBitmap MaskFor(List<CanvasObject> erases, int width)
     {
         var key = width + "|" + string.Join(',', erases.Select(e => e.Id.ToString("N")));

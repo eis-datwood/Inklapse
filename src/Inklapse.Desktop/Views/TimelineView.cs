@@ -544,12 +544,28 @@ public sealed class TimelineView : Grid
             base.OnDetachedFromVisualTree(e);
         }
 
+        private readonly LayerRasters rasters = new();
+
         public override void Render(DrawingContext context)
         {
             base.Render(context);
             context.FillRectangle(Brushes.White, Bounds);
-            if (showBackground) DrawLayer(context, project.Background ?? Array.Empty<InkPoint[]>(), project.BackgroundStyles ?? Array.Empty<InkStyle>(), project.BackgroundObjects);
-            DrawLayer(context, project.Frames[frameIndex], project.StrokeStyles![frameIndex], project.FrameObjects?[frameIndex]);
+            var number = 0;
+            foreach (var layer in ProjectLayers.Of(project))
+            {
+                number++;
+                if (!layer.Visible || (layer.Shared && !showBackground)) continue;
+                if (LayerRasters.Needed(layer, new[] { frameIndex }))
+                {
+                    var width = (int)Math.Clamp(Math.Ceiling(Bounds.Width * 2), 32, 640);
+                    var picture = rasters.Get(number.ToString(), 0, width, width * 9 / 16, () => layer, new[] { frameIndex }, false);
+                    using (context.PushRenderOptions(new RenderOptions { BitmapBlendingMode = BlendMapping.ToAvalonia(layer.BlendMode) }))
+                        context.DrawImage(picture, new Rect(picture.Size), new Rect(Bounds.Size));
+                    continue;
+                }
+                var content = ProjectLayers.ContentAt(layer, frameIndex);
+                using (EraseMasks.FadeGroup(context, layer.Opacity, new Rect(Bounds.Size))) DrawLayer(context, content.Strokes, content.Styles, content.Objects);
+            }
         }
 
         private void DrawItemsAt(DrawingContext context, List<CanvasObject> items, int strokeCount, int position)
@@ -593,7 +609,7 @@ public sealed class TimelineView : Grid
         private void DrawLayer(DrawingContext context, InkPoint[][] strokes, InkStyle[] styles, IEnumerable<CanvasObject>? items)
         {
             var all = (items ?? Array.Empty<CanvasObject>()).ToList();
-            var objects = all.Where(item => item.Kind != ObjectKinds.Erase).ToList();
+            var objects = all.Where(item => !ObjectKinds.IsMark(item.Kind)).ToList();
             var positions = ObjectStacking.Positions(objects, strokes.Length);
             DrawItemsAt(context, objects, strokes.Length, 0);
             EraseMasks.DrawLayer(context, all, strokes.Length, new Rect(Bounds.Size), 160, (start, end) =>

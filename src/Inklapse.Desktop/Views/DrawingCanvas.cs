@@ -17,29 +17,101 @@ public sealed class DrawingCanvas : Control
     private const double DocumentWidth = 1280;
     private const double DocumentHeight = 720;
     private const double PencilWidth = 3;
-    private sealed record Snapshot(List<List<List<Point>>> Frames, List<List<InkStyle>> Styles, List<List<CanvasObject>> Objects, List<int> Durations, List<int> Starts, List<FrameExposure> ExtraExposures, int Selected, int SelectedExposure, List<List<Point>> Background, List<InkStyle> BackgroundStyles, List<CanvasObject> BackgroundObjects, List<bool> ExtendToEnd);
-    private List<List<List<Point>>> frames = new() { new() };
-    private List<List<InkStyle>> styles = new() { new() };
-    private List<List<CanvasObject>> objects = new() { new() };
+    private sealed record Snapshot(List<CanvasLayer> Layers, int ActiveLayer, List<int> Durations, List<int> Starts, List<FrameExposure> ExtraExposures,
+        int Selected, int SelectedExposure, List<bool> ExtendToEnd);
+
+    /// <summary>
+    /// One layer of the drawing. A shared layer has a single drawing shown on every frame; any other layer keeps a drawing
+    /// per frame, in the same order as the timeline's frames.
+    /// </summary>
+    private sealed class CanvasLayer(string name, bool shared)
+    {
+        public string Name { get; set; } = name;
+        public bool Visible { get; set; } = true;
+        public bool Locked { get; set; }
+        public double Opacity { get; set; } = 1;
+        public string BlendMode { get; set; } = BlendModes.Normal;
+        public bool Shared { get; } = shared;
+        public List<List<List<Point>>> Strokes { get; set; } = new();
+        public List<List<InkStyle>> Styles { get; set; } = new();
+        public List<List<CanvasObject>> Objects { get; set; } = new();
+
+        /// <summary>Which of this layer's drawings a frame shows: always the only one for a shared layer.</summary>
+        public int Slot(int frame) => Shared ? 0 : frame;
+
+        public static CanvasLayer Blank(string name, bool shared, int frameCount)
+        {
+            var layer = new CanvasLayer(name, shared);
+            for (var i = 0; i < (shared ? 1 : frameCount); i++) layer.InsertSlot(i, new(), new(), new());
+            return layer;
+        }
+
+        public void InsertSlot(int index, List<List<Point>> strokes, List<InkStyle> styles, List<CanvasObject> objects)
+        {
+            Strokes.Insert(index, strokes);
+            Styles.Insert(index, styles);
+            Objects.Insert(index, objects);
+        }
+
+        public void RemoveSlot(int index)
+        {
+            Strokes.RemoveAt(index);
+            Styles.RemoveAt(index);
+            Objects.RemoveAt(index);
+        }
+
+        public void MoveSlot(int from, int to)
+        {
+            var (strokes, styles, objects) = (Strokes[from], Styles[from], Objects[from]);
+            RemoveSlot(from);
+            InsertSlot(to, strokes, styles, objects);
+        }
+
+        /// <summary>An independent copy (the strokes themselves are never edited after they are finished, so they are shared).</summary>
+        public CanvasLayer Clone() => new(Name, Shared)
+        {
+            Visible = Visible, Locked = Locked, Opacity = Opacity, BlendMode = BlendMode,
+            Strokes = Strokes.Select(slot => new List<List<Point>>(slot)).ToList(),
+            Styles = Styles.Select(slot => new List<InkStyle>(slot)).ToList(),
+            Objects = Objects.Select(slot => new List<CanvasObject>(slot)).ToList()
+        };
+    }
+
+    /// <summary>What the layers panel shows about a layer.</summary>
+    public readonly record struct LayerView(string Name, bool Visible, bool Locked, double Opacity, bool Shared, string BlendMode, bool HasMask);
+
+    private List<CanvasLayer> layers = new() { CanvasLayer.Blank(ProjectLayers.BackgroundName, true, 1), CanvasLayer.Blank(ProjectLayers.FirstLayerName, false, 1) };
+    private int activeLayer = 1;
+    private int lastDrawingLayer = 1;
     private List<int> durations = new() { 1 };
     private List<int> starts = new() { 0 };
     private List<FrameExposure> extraExposures = new();
-    private List<List<Point>> background = new();
-    private List<InkStyle> backgroundStyles = new();
-    private List<CanvasObject> backgroundObjects = new();
     private List<bool> extendToEnd = new() { false };
-    private bool editBackground;
+    private CanvasLayer Active => layers[activeLayer];
+    private int Slot => Active.Slot(SelectedFrame);
+
+    /// <summary>True while a shared layer (the background, visible on every frame) is the one being edited.</summary>
     public bool EditBackground
     {
-        get => editBackground;
-        set { if (editBackground == value) return; editBackground = value; SelectedObjectId = null; marqueeSelection = null; InvalidateVisual(); }
+        get => Active.Shared;
+        set
+        {
+            if (value == Active.Shared) return;
+            if (value)
+            {
+                var shared = layers.FindIndex(layer => layer.Shared);
+                if (shared < 0) { layers.Insert(0, CanvasLayer.Blank(ProjectLayers.BackgroundName, true, FrameCount)); activeLayer++; lastDrawingLayer++; shared = 0; }
+                SetActiveLayer(shared);
+            }
+            else SetActiveLayer(layers.Count > lastDrawingLayer && !layers[lastDrawingLayer].Shared ? lastDrawingLayer : Math.Max(0, layers.FindIndex(layer => !layer.Shared)));
+        }
     }
-    private List<List<Point>> strokes { get => EditBackground ? background : frames[SelectedFrame]; set { if (EditBackground) background = value; else frames[SelectedFrame] = value; } }
-    private List<InkStyle> currentStyles { get => EditBackground ? backgroundStyles : styles[SelectedFrame]; set { if (EditBackground) backgroundStyles = value; else styles[SelectedFrame] = value; } }
-    private List<CanvasObject> currentObjects => EditBackground ? backgroundObjects : objects[SelectedFrame];
+    private List<List<Point>> strokes { get => Active.Strokes[Slot]; set => Active.Strokes[Slot] = value; }
+    private List<InkStyle> currentStyles { get => Active.Styles[Slot]; set => Active.Styles[Slot] = value; }
+    private List<CanvasObject> currentObjects => Active.Objects[Slot];
     public int SelectedFrame { get; private set; }
     public int SelectedExposure { get; private set; }
-    public int FrameCount => frames.Count;
+    public int FrameCount => durations.Count;
     public int ExposureCount => FrameCount + extraExposures.Count;
     public bool CanDeleteSelectedExposure => extraExposures.Any(clip => clip.Frame == SelectedFrame);
     public int SelectedFrameDuration => GetExposure(SelectedExposure).Duration;
@@ -84,8 +156,9 @@ public sealed class DrawingCanvas : Control
     private IPointer? gradientPointer;
     public bool HasMarqueeSelection => marqueeSelection.HasValue;
     public void ClearMarqueeSelection() { marqueeSelection = null; InvalidateVisual(); }
-    private Snapshot Capture() => new(frames.Select(f => new List<List<Point>>(f)).ToList(), styles.Select(s => new List<InkStyle>(s)).ToList(), objects.Select(items => new List<CanvasObject>(items)).ToList(), new List<int>(durations), new List<int>(starts), new List<FrameExposure>(extraExposures), SelectedFrame, SelectedExposure, new List<List<Point>>(background), new List<InkStyle>(backgroundStyles), new List<CanvasObject>(backgroundObjects), new List<bool>(extendToEnd));
-    private EditHistory<Snapshot> history = new(new(new() { new() }, new() { new() }, new() { new() }, new() { 1 }, new() { 0 }, new(), 0, 0, new(), new(), new(), new() { false }));
+    private Snapshot Capture() => new(layers.Select(layer => layer.Clone()).ToList(), activeLayer, new List<int>(durations), new List<int>(starts),
+        new List<FrameExposure>(extraExposures), SelectedFrame, SelectedExposure, new List<bool>(extendToEnd));
+    private EditHistory<Snapshot> history = null!;
 
     private FrameExposure GetExposure(int id) => EffectiveExposures[id];
 
@@ -135,13 +208,14 @@ public sealed class DrawingCanvas : Control
     public bool CanRedo => activeStroke == null && history.CanRedo;
     public string[] HistoryLabels => history.Labels;
     public int HistoryPosition => history.Position;
-    public bool HasDrawing => strokes.Count > 0 || currentObjects.Any(item => item.Kind != ObjectKinds.Erase);
+    public bool HasDrawing => strokes.Count > 0 || currentObjects.Any(item => !ObjectKinds.IsMark(item.Kind));
     public int StrokeCount => strokes.Count;
 
     public DrawingCanvas()
     {
         ClipToBounds = true;
         Focusable = true;
+        history = new EditHistory<Snapshot>(Capture());
     }
 
     private double Scale => Math.Max(0.0001, Math.Min(Bounds.Width / DocumentWidth, Bounds.Height / DocumentHeight)) * zoomFactor;
@@ -205,33 +279,9 @@ public sealed class DrawingCanvas : Control
         context.FillRectangle(Brushes.White, page);
         using (context.PushClip(page))
         {
-            DrawLayer(context, background, backgroundStyles, backgroundObjects, page);
-            if (OnionSkin && !IsPlaying && !EditBackground)
+            DrawLayers(context, page);
+            if (!IsPlaying)
             {
-                if (SelectedFrame > 0)
-                {
-                    DrawStrokes(context, frames[SelectedFrame - 1], styles[SelectedFrame - 1], page, new SolidColorBrush(Color.FromArgb(70, 220, 50, 70)));
-                    using (context.PushOpacity(0.25)) DrawObjects(context, objects[SelectedFrame - 1], page);
-                }
-                if (SelectedFrame + 1 < frames.Count)
-                {
-                    DrawStrokes(context, frames[SelectedFrame + 1], styles[SelectedFrame + 1], page, new SolidColorBrush(Color.FromArgb(70, 40, 110, 230)));
-                    using (context.PushOpacity(0.25)) DrawObjects(context, objects[SelectedFrame + 1], page);
-                }
-            }
-            if (IsPlaying)
-            {
-                foreach (var frame in PlaybackTiming.ActiveFramesAt(PlaybackTick, Exposures))
-                {
-                    DrawLayer(context, frames[frame], styles[frame], objects[frame], page);
-                }
-            }
-            else
-            {
-                if (!EditBackground)
-                {
-                    DrawLayer(context, frames[SelectedFrame], styles[SelectedFrame], objects[SelectedFrame], page);
-                }
                 if (Tool is DrawingTool.Eraser or DrawingTool.BackgroundEraser && eraserPreview is { } preview)
                 {
                     var radius = EraserRadius * Scale;
@@ -305,9 +355,102 @@ public sealed class DrawingCanvas : Control
     }
     private static bool HitsObject(CanvasObject item, Point point)
     {
-        if (item.Kind is ObjectKinds.Fill or ObjectKinds.Erase) return false; // fills are not selectable (the Magic Eraser removes them); eraser marks are invisible
+        if (item.Kind == ObjectKinds.Fill || ObjectKinds.IsMark(item.Kind)) return false; // fills are not selectable (the Magic Eraser removes them); eraser marks are invisible
         var local = RotatePoint(point, ObjectCenter(item), -item.Rotation);
         return new Rect(item.X, item.Y, item.Width, item.Height).Contains(local);
+    }
+
+    /// <summary>Draws every visible layer bottom to top; onion-skin ghosts of the neighbouring frames go just above the shared layers beneath the first drawing layer.</summary>
+    private void DrawLayers(DrawingContext context, Rect page)
+    {
+        var onionDrawn = false;
+        var activeFrames = IsPlaying ? PlaybackTiming.ActiveFramesAt(PlaybackTick, Exposures).ToArray() : new[] { SelectedFrame };
+        for (var layerIndex = 0; layerIndex < layers.Count; layerIndex++)
+        {
+            var layer = layers[layerIndex];
+            if (!layer.Visible) continue;
+            if (!layer.Shared && !onionDrawn)
+            {
+                onionDrawn = true;
+                if (OnionSkin && !IsPlaying && !EditBackground) DrawOnionSkin(context, page);
+            }
+            if (layer.BlendMode != BlendModes.Normal || NeedsMask(layer, activeFrames))
+            {
+                DrawPicture(context, page, layer, layerIndex, activeFrames);
+                continue;
+            }
+            using (EraseMasks.FadeGroup(context, layer.Opacity, page))
+                foreach (var frame in layer.Shared ? new[] { 0 } : activeFrames)
+                    DrawLayer(context, layer.Strokes[frame], layer.Styles[frame], layer.Objects[frame], page);
+        }
+    }
+
+    private readonly LayerRasters rasters = new();
+
+    private static bool NeedsMask(CanvasLayer layer, int[] frames) =>
+        (layer.Shared ? new[] { 0 } : frames).Any(frame => layer.Objects[frame].Any(item => item.Kind == ObjectKinds.Mask));
+
+    /// <summary>
+    /// A layer that blends with what is beneath it, or has a mask, is drawn as a picture: made once, remade only when the layer's
+    /// content, its fade or the zoom changes.
+    /// </summary>
+    private void DrawPicture(DrawingContext context, Rect page, CanvasLayer layer, int layerIndex, int[] frames)
+    {
+        var width = (int)Math.Clamp(Math.Ceiling(DocumentWidth * Scale / 320) * 320, 640, 2560);
+        var height = (int)(width * DocumentHeight / DocumentWidth);
+        var shown = layer.Shared ? new[] { 0 } : frames;
+        var key = PictureKey(layer, shown, width);
+        ProjectLayer Build() => ToProjectLayer(layer, shown.ToHashSet());
+        if (EditingMask && layerIndex == activeLayer && NeedsMask(layer, frames))
+        {
+            var ghost = rasters.Get("ghost" + layerIndex, key, width, height, Build, shown, ignoreMask: true);
+            using (context.PushOpacity(0.3)) context.DrawImage(ghost, new Rect(ghost.Size), page);
+        }
+        var picture = rasters.Get("layer" + layerIndex, key, width, height, Build, shown, ignoreMask: false);
+        using (context.PushRenderOptions(new RenderOptions { BitmapBlendingMode = BlendMapping.ToAvalonia(layer.BlendMode) }))
+            context.DrawImage(picture, new Rect(picture.Size), page);
+    }
+
+    /// <summary>A cheap fingerprint of everything that changes how a layer looks, so its picture is remade only when needed.</summary>
+    private static int PictureKey(CanvasLayer layer, int[] frames, int width)
+    {
+        var hash = new HashCode();
+        hash.Add(width);
+        hash.Add(layer.Opacity);
+        foreach (var frame in frames)
+        {
+            var drawn = layer.Strokes[frame];
+            hash.Add(frame);
+            hash.Add(drawn.Count);
+            if (drawn.Count > 0) { hash.Add(drawn[^1].Count); hash.Add(drawn[^1][^1]); }
+            foreach (var style in layer.Styles[frame]) hash.Add(style);
+            foreach (var item in layer.Objects[frame])
+            {
+                hash.Add(item.Id); hash.Add(item.X); hash.Add(item.Y); hash.Add(item.Width); hash.Add(item.Height); hash.Add(item.Rotation);
+                hash.Add(item.Text); hash.Add(item.FontSize); hash.Add(item.Color); hash.Add(item.EndColor); hash.Add(item.GradientStops);
+                hash.Add(item.StackAfter); hash.Add(item.EraseAfterStrokes); hash.Add(item.EraseRadius); hash.Add(item.EraseHardness);
+                hash.Add(item.ErasePoints?.Length); hash.Add(item.MaskReveal); hash.Add(item.PngBase64?.Length);
+            }
+        }
+        return hash.ToHashCode();
+    }
+
+    /// <summary>The previous frame in red and the next in blue, behind the current frame's layers.</summary>
+    private void DrawOnionSkin(DrawingContext context, Rect page)
+    {
+        foreach (var layer in layers.Where(layer => layer.Visible && !layer.Shared))
+        {
+            if (SelectedFrame > 0)
+            {
+                DrawStrokes(context, layer.Strokes[SelectedFrame - 1], layer.Styles[SelectedFrame - 1], page, new SolidColorBrush(Color.FromArgb(70, 220, 50, 70)));
+                using (context.PushOpacity(0.25)) DrawObjects(context, layer.Objects[SelectedFrame - 1], page);
+            }
+            if (SelectedFrame + 1 < FrameCount)
+            {
+                DrawStrokes(context, layer.Strokes[SelectedFrame + 1], layer.Styles[SelectedFrame + 1], page, new SolidColorBrush(Color.FromArgb(70, 40, 110, 230)));
+                using (context.PushOpacity(0.25)) DrawObjects(context, layer.Objects[SelectedFrame + 1], page);
+            }
+        }
     }
 
     /// <summary>
@@ -318,7 +461,7 @@ public sealed class DrawingCanvas : Control
     {
         foreach (var item in items)
         {
-            if (item.Kind == ObjectKinds.Erase) continue;
+            if (ObjectKinds.IsMark(item.Kind)) continue;
             if (position is { } at ? ObjectKinds.StackPosition(item, strokeCount) != at : item.Kind == ObjectKinds.Fill) continue;
             var rect = ObjectRect(item, page);
             using var transform = context.PushTransform(ObjectTransform(item, rect));
@@ -439,6 +582,7 @@ public sealed class DrawingCanvas : Control
         if (TryShowImageMenu(e, position, properties) || TryStartPan(e, position, properties)) return;
         if (IsPlaying || activePointer != null || eraserPointer != null || !properties.IsLeftButtonPressed || !Page.Contains(position))
             return;
+        if (LayerBlocksEditing()) return;
         Focus();
 
         var documentPoint = DocumentPoint(position);
@@ -446,6 +590,11 @@ public sealed class DrawingCanvas : Control
         if (!PressWithTool(e, position, documentPoint)) StartStroke(e, documentPoint);
         e.Handled = true;
     }
+
+    /// <summary>A hidden or locked layer cannot be drawn on; tools that only look, pan or select a region still work.</summary>
+    private bool LayerBlocksEditing() =>
+        (Active.Locked || !Active.Visible) &&
+        Tool is not (DrawingTool.Hand or DrawingTool.Zoom or DrawingTool.Eyedropper or DrawingTool.Marquee or DrawingTool.EllipticalMarquee or DrawingTool.RowMarquee or DrawingTool.ColumnMarquee);
 
     /// <summary>Right-clicking an image offers fill, reset rotation and delete.</summary>
     private bool TryShowImageMenu(PointerPressedEventArgs e, Point position, PointerPointProperties properties)
@@ -494,6 +643,11 @@ public sealed class DrawingCanvas : Control
     /// <summary>Starts whatever the active tool does on press. Returns false for the drawing tools, which start a stroke instead.</summary>
     private bool PressWithTool(PointerPressedEventArgs e, Point position, Point documentPoint)
     {
+        if (EditingMask && Tool is DrawingTool.Pencil or DrawingTool.HardPencil)
+        {
+            StartEraser(e, documentPoint, reveal: true);
+            return true;
+        }
         switch (Tool)
         {
             case DrawingTool.Hand:
@@ -564,14 +718,24 @@ public sealed class DrawingCanvas : Control
         InvalidateVisual();
     }
 
-    private void StartEraser(PointerPressedEventArgs e, Point documentPoint)
+    /// <summary>When on, the Pencil reveals and the Eraser hides the active layer through its mask, instead of drawing and erasing.</summary>
+    public bool EditingMask { get; set; }
+
+    public bool ActiveLayerHasMask => currentObjects.Any(item => item.Kind == ObjectKinds.Mask);
+
+    private bool eraseIsMask;
+    private bool eraseReveal;
+
+    private void StartEraser(PointerPressedEventArgs e, Point documentPoint, bool reveal = false)
     {
+        eraseIsMask = EditingMask && Tool != DrawingTool.BackgroundEraser;
+        eraseReveal = reveal;
         eraserPreview = documentPoint;
         eraserPointer = e.Pointer;
         eraserLastPoint = documentPoint;
         // The Background Eraser only removes strokes of the colour it starts on.
         eraseOnlyColor = Tool == DrawingTool.BackgroundEraser ? SampleColor(documentPoint) ?? "" : null;
-        if (Tool == DrawingTool.Eraser) BeginEraseMark(documentPoint);
+        if (Tool == DrawingTool.Eraser || reveal) BeginEraseMark(documentPoint);
         else eraserChanged = EraseAt(documentPoint, EraserRadius);
         e.Pointer.Capture(this);
         InvalidateVisual();
@@ -933,7 +1097,7 @@ public sealed class DrawingCanvas : Control
     private void FloodFillAt(Point point)
     {
         var project = ExportProject(1);
-        var lines = VideoExport.RenderLineMask(project, SelectedFrame, EditBackground);
+        var lines = VideoExport.RenderLineMask(project, SelectedFrame);
         var region = FloodFill.Fill(lines, project.Width, project.Height, (int)point.X, (int)point.Y, FillGapClosing);
         if (region == null) return;
         var fill = FillImage.Create(region, CurrentStyle, project.Width, project.Height);
@@ -1107,13 +1271,10 @@ public sealed class DrawingCanvas : Control
         FinishStroke();
         history.MoveTo(position);
         strokeGeometryCache.Clear(); stampCache.Clear();
-        frames = history.Current.Frames.Select(f => new List<List<Point>>(f)).ToList();
-        styles = history.Current.Styles.Select(s => new List<InkStyle>(s)).ToList();
-        objects = history.Current.Objects.Select(items => new List<CanvasObject>(items)).ToList();
+        layers = history.Current.Layers.Select(layer => layer.Clone()).ToList();
+        activeLayer = Math.Clamp(history.Current.ActiveLayer, 0, layers.Count - 1);
+        if (!Active.Shared) lastDrawingLayer = activeLayer;
         SelectedObjectId = null;
-        background = new List<List<Point>>(history.Current.Background);
-        backgroundStyles = new List<InkStyle>(history.Current.BackgroundStyles);
-        backgroundObjects = new List<CanvasObject>(history.Current.BackgroundObjects);
         extendToEnd = new List<bool>(history.Current.ExtendToEnd);
         durations = new List<int>(history.Current.Durations);
         starts = new List<int>(history.Current.Starts);
@@ -1132,10 +1293,9 @@ public sealed class DrawingCanvas : Control
         strokes = new();
         currentStyles = new();
         strokeGeometryCache.Clear(); stampCache.Clear();
-        if (EditBackground) backgroundObjects = new();
-        else objects[SelectedFrame] = new();
+        Active.Objects[Slot] = new();
         SelectedObjectId = null;
-        history.Record(EditBackground ? "Clear background" : $"Clear · Frame {SelectedFrame + 1}", Capture());
+        history.Record(EditBackground ? $"Clear · {Active.Name}" : $"Clear · {Active.Name} · Frame {SelectedFrame + 1}", Capture());
         Changed();
     }
 
@@ -1230,8 +1390,29 @@ public sealed class DrawingCanvas : Control
         eraserChanged = true;
     }
 
-    private CanvasObject BuildEraseMark(Guid id) => new(id, ObjectKinds.Erase, 0, 0, DocumentWidth, DocumentHeight,
-        EraseRadius: EraserRadius, EraseHardness: EraserHardness, ErasePoints: ErasePath.Encode(erasePoints.Select(p => (p.X, p.Y))), EraseAfterStrokes: eraseMarkAfterStrokes);
+    private CanvasObject BuildEraseMark(Guid id) => new(id, eraseIsMask ? ObjectKinds.Mask : ObjectKinds.Erase, 0, 0, DocumentWidth, DocumentHeight,
+        EraseRadius: EraserRadius, EraseHardness: EraserHardness, ErasePoints: ErasePath.Encode(erasePoints.Select(p => (p.X, p.Y))),
+        EraseAfterStrokes: eraseIsMask ? 0 : eraseMarkAfterStrokes, MaskReveal: eraseIsMask && eraseReveal);
+
+    /// <summary>Hides (or reveals) the whole active layer through its mask in one step.</summary>
+    public void FillMask(bool reveal)
+    {
+        FinishStroke();
+        var points = ErasePath.Encode(new[] { (DocumentWidth / 2, DocumentHeight / 2) });
+        currentObjects.Add(new CanvasObject(Guid.NewGuid(), ObjectKinds.Mask, 0, 0, DocumentWidth, DocumentHeight,
+            EraseRadius: 1500, EraseHardness: 1, ErasePoints: points, MaskReveal: reveal));
+        history.Record(reveal ? "Reveal whole layer" : "Hide whole layer", Capture());
+        Changed();
+    }
+
+    /// <summary>Removes the active layer's mask on this frame (everything shows again).</summary>
+    public void DeleteMask()
+    {
+        FinishStroke();
+        if (currentObjects.RemoveAll(item => item.Kind == ObjectKinds.Mask) == 0) return;
+        history.Record("Delete layer mask", Capture());
+        Changed();
+    }
 
     private void ExtendEraseMark(Point point)
     {
@@ -1362,7 +1543,7 @@ public sealed class DrawingCanvas : Control
         var pointer = eraserPointer;
         if (pointer == null) return;
         eraserPointer = null;
-        if (eraserChanged) history.Record($"Erase brush · Frame {SelectedFrame + 1}", Capture());
+        if (eraserChanged) history.Record(eraseIsMask ? $"Paint layer mask · Frame {SelectedFrame + 1}" : $"Erase brush · Frame {SelectedFrame + 1}", Capture());
         eraserChanged = false;
         eraseMarkId = null;
         eraseOnlyColor = null;
@@ -1384,10 +1565,11 @@ public sealed class DrawingCanvas : Control
     {
         FinishStroke();
         var selectedClip = GetExposure(SelectedExposure);
-        var content = duplicate ? new List<List<Point>>(frames[SelectedFrame]) : new();
-        frames.Insert(SelectedFrame + 1, content);
-        styles.Insert(SelectedFrame + 1, duplicate ? new List<InkStyle>(styles[SelectedFrame]) : new());
-        objects.Insert(SelectedFrame + 1, duplicate ? objects[SelectedFrame].Select(item => item with { Id = Guid.NewGuid() }).ToList() : new());
+        foreach (var layer in layers.Where(layer => !layer.Shared))
+            layer.InsertSlot(SelectedFrame + 1,
+                duplicate ? new List<List<Point>>(layer.Strokes[SelectedFrame]) : new(),
+                duplicate ? new List<InkStyle>(layer.Styles[SelectedFrame]) : new(),
+                duplicate ? layer.Objects[SelectedFrame].Select(item => item with { Id = Guid.NewGuid() }).ToList() : new());
         durations.Insert(SelectedFrame + 1, duplicate ? Math.Min(selectedClip.Duration, 1000) : 1);
         starts.Insert(SelectedFrame + 1, selectedClip.Start + selectedClip.Duration);
         extendToEnd.Insert(SelectedFrame + 1, false);
@@ -1404,9 +1586,7 @@ public sealed class DrawingCanvas : Control
     {
         FinishStroke();
         if (FrameCount == 1) return;
-        frames.RemoveAt(SelectedFrame);
-        styles.RemoveAt(SelectedFrame);
-        objects.RemoveAt(SelectedFrame);
+        foreach (var layer in layers.Where(layer => !layer.Shared)) layer.RemoveSlot(SelectedFrame);
         durations.RemoveAt(SelectedFrame);
         starts.RemoveAt(SelectedFrame);
         extendToEnd.RemoveAt(SelectedFrame);
@@ -1523,21 +1703,13 @@ public sealed class DrawingCanvas : Control
     {
         if (from < 0 || from >= FrameCount || to < 0 || to >= FrameCount || from == to) return;
         FinishStroke();
-        var frame = frames[from];
-        var frameStyles = styles[from];
         var duration = durations[from];
         var start = starts[from];
         var pinned = extendToEnd[from];
-        frames.RemoveAt(from);
-        styles.RemoveAt(from);
-        var frameObjects = objects[from];
-        objects.RemoveAt(from);
         durations.RemoveAt(from);
         starts.RemoveAt(from);
         extendToEnd.RemoveAt(from);
-        frames.Insert(to, frame);
-        styles.Insert(to, frameStyles);
-        objects.Insert(to, frameObjects);
+        foreach (var layer in layers.Where(layer => !layer.Shared)) layer.MoveSlot(from, to);
         durations.Insert(to, duration);
         starts.Insert(to, start);
         extendToEnd.Insert(to, pinned);
@@ -1599,28 +1771,36 @@ public sealed class DrawingCanvas : Control
     {
         FinishObjectDrag();
         FinishStroke();
-        return new ProjectFile(1, 1280, 720, fps,
-            frames.Select(f => f.Select(s => s.Select(p => new InkPoint(p.X, p.Y)).ToArray()).ToArray()).ToArray(), FrameDurations,
-            styles.Select(s => s.ToArray()).ToArray(),
-            background.Select(s => s.Select(p => new InkPoint(p.X, p.Y)).ToArray()).ToArray(), backgroundStyles.ToArray(), FrameStarts, extraExposures.ToArray(), objects.Select(items => items.ToArray()).ToArray(), backgroundObjects.ToArray(), extendToEnd.ToArray());
+        return new ProjectFile(ProjectLayers.CurrentVersion, 1280, 720, fps, Enumerable.Range(0, FrameCount).Select(_ => Array.Empty<InkPoint[]>()).ToArray(),
+            FrameDurations, FrameStarts: FrameStarts, ExtraExposures: extraExposures.ToArray(), ExtendToEnd: extendToEnd.ToArray(),
+            Layers: layers.Select(layer => ToProjectLayer(layer)).ToArray());
     }
+
+    private static ProjectLayer ToProjectLayer(CanvasLayer layer, ISet<int>? onlyFrames = null) => new(layer.Name, layer.Visible, layer.Locked, layer.Opacity, layer.Shared,
+        layer.Strokes.Select<List<List<Point>>, LayerContent>((slot, i) => onlyFrames != null && !onlyFrames.Contains(i)
+            ? new LayerContent(Array.Empty<InkPoint[]>(), Array.Empty<InkStyle>(), Array.Empty<CanvasObject>())
+            : new LayerContent(slot.Select(stroke => stroke.Select(p => new InkPoint(p.X, p.Y)).ToArray()).ToArray(), layer.Styles[i].ToArray(), layer.Objects[i].ToArray())).ToArray(),
+        layer.BlendMode);
+
+    private static CanvasLayer FromProjectLayer(ProjectLayer layer) => new(layer.Name, layer.Shared)
+    {
+        Visible = layer.Visible, Locked = layer.Locked, Opacity = layer.Opacity, BlendMode = layer.BlendMode,
+        Strokes = layer.Content.Select(content => content.Strokes.Select(stroke => stroke.Select(p => new Point(p.X, p.Y)).ToList()).ToList()).ToList(),
+        Styles = layer.Content.Select(content => content.Styles.ToList()).ToList(),
+        Objects = layer.Content.Select(content => content.Objects.ToList()).ToList()
+    };
 
     public void LoadProject(ProjectFile project)
     {
         ProjectStorage.Validate(project);
-        var loaded = project.Frames.Select(f => f.Select(s => s.Select(p => new Point(p.X, p.Y)).ToList()).ToList()).ToList();
         FinishStroke();
-        frames = loaded;
-        styles = project.StrokeStyles?.Select(s => s.ToList()).ToList() ?? loaded.Select(f => f.Select(_ => new InkStyle("#161923", 3)).ToList()).ToList();
-        objects = project.FrameObjects?.Select(items => items.ToList()).ToList() ?? loaded.Select(_ => new List<CanvasObject>()).ToList();
-        background = project.Background?.Select(s => s.Select(p => new Point(p.X, p.Y)).ToList()).ToList() ?? new();
-        backgroundStyles = project.BackgroundStyles?.ToList() ?? new();
-        backgroundObjects = project.BackgroundObjects?.ToList() ?? new();
-        EditBackground = false;
-        durations = project.FrameDurations?.ToList() ?? Enumerable.Repeat(1, loaded.Count).ToList();
+        layers = ProjectLayers.Of(project).Select(FromProjectLayer).ToList();
+        activeLayer = Math.Max(0, layers.FindIndex(layer => !layer.Shared));
+        lastDrawingLayer = activeLayer;
+        durations = project.FrameDurations?.ToList() ?? Enumerable.Repeat(1, project.Frames.Length).ToList();
         starts = project.FrameStarts?.ToList() ?? PlaybackTiming.SequentialStarts(durations).ToList();
         extraExposures = project.ExtraExposures?.ToList() ?? new();
-        extendToEnd = project.ExtendToEnd?.ToList() ?? Enumerable.Repeat(false, loaded.Count).ToList();
+        extendToEnd = project.ExtendToEnd?.ToList() ?? Enumerable.Repeat(false, project.Frames.Length).ToList();
         SelectedFrame = 0;
         SelectedExposure = 0;
         SelectedObjectId = null;
@@ -1631,6 +1811,132 @@ public sealed class DrawingCanvas : Control
         strokeGeometryCache.Clear(); stampCache.Clear();
         PlaybackFrameIndex = 0;
         history = new EditHistory<Snapshot>(Capture());
+        Changed();
+    }
+
+    // ---- Layers ----
+
+    public IReadOnlyList<LayerView> Layers => layers.Select(layer => new LayerView(layer.Name, layer.Visible, layer.Locked, layer.Opacity, layer.Shared, layer.BlendMode,
+        layer.Objects.Any(slot => slot.Any(item => item.Kind == ObjectKinds.Mask)))).ToList();
+    public int ActiveLayer => activeLayer;
+
+    /// <summary>Makes a layer the one drawn on. Selection does not carry over to another layer.</summary>
+    public void SetActiveLayer(int index)
+    {
+        if (index < 0 || index >= layers.Count) return;
+        FinishStroke();
+        activeLayer = index;
+        if (!Active.Shared) lastDrawingLayer = index;
+        SelectedObjectId = null;
+        marqueeSelection = null;
+        Changed();
+    }
+
+    /// <summary>Adds an empty layer just above the active one and makes it active. A shared layer shows on every frame, like a background.</summary>
+    public void AddLayer(bool shared)
+    {
+        FinishStroke();
+        var name = shared ? $"Shared {layers.Count(layer => layer.Shared) + 1}" : $"Layer {layers.Count(layer => !layer.Shared) + 1}";
+        layers.Insert(activeLayer + 1, CanvasLayer.Blank(name, shared, FrameCount));
+        activeLayer++;
+        if (!Active.Shared) lastDrawingLayer = activeLayer;
+        CommitLayerEdit("Add layer");
+    }
+
+    public void DuplicateLayer(int index)
+    {
+        if (index < 0 || index >= layers.Count) return;
+        FinishStroke();
+        var copy = layers[index].Clone();
+        copy.Name += " copy";
+        // Objects need ids of their own, so selecting or erasing in one layer never touches the other.
+        copy.Objects = copy.Objects.Select(slot => slot.Select(item => item with { Id = Guid.NewGuid() }).ToList()).ToList();
+        layers.Insert(index + 1, copy);
+        activeLayer = index + 1;
+        if (!Active.Shared) lastDrawingLayer = activeLayer;
+        CommitLayerEdit("Duplicate layer");
+    }
+
+    public void DeleteLayer(int index)
+    {
+        if (layers.Count <= 1 || index < 0 || index >= layers.Count) return;
+        FinishStroke();
+        layers.RemoveAt(index);
+        activeLayer = Math.Clamp(activeLayer > index || activeLayer == layers.Count ? activeLayer - 1 : activeLayer, 0, layers.Count - 1);
+        if (!Active.Shared) lastDrawingLayer = activeLayer;
+        CommitLayerEdit("Delete layer");
+    }
+
+    /// <summary>Moves a layer up (+1) or down (-1) the stack.</summary>
+    public void MoveLayer(int index, int direction)
+    {
+        var target = index + direction;
+        if (index < 0 || index >= layers.Count || target < 0 || target >= layers.Count) return;
+        FinishStroke();
+        (layers[index], layers[target]) = (layers[target], layers[index]);
+        if (activeLayer == index) activeLayer = target;
+        else if (activeLayer == target) activeLayer = index;
+        if (!Active.Shared) lastDrawingLayer = activeLayer;
+        CommitLayerEdit("Move layer");
+    }
+
+    /// <summary>Moves a layer to a new place in the stack (used by drag and drop); the selected layer stays selected.</summary>
+    public void MoveLayerTo(int from, int to)
+    {
+        if (from < 0 || from >= layers.Count || to < 0 || to >= layers.Count || from == to) return;
+        FinishStroke();
+        var selected = Active;
+        var moved = layers[from];
+        layers.RemoveAt(from);
+        layers.Insert(to, moved);
+        activeLayer = layers.IndexOf(selected);
+        if (!Active.Shared) lastDrawingLayer = activeLayer;
+        CommitLayerEdit("Move layer");
+    }
+
+    public void RenameLayer(int index, string name)
+    {
+        name = name.Trim();
+        if (index < 0 || index >= layers.Count || name.Length == 0 || name.Length > 100 || layers[index].Name == name) return;
+        layers[index].Name = name;
+        CommitLayerEdit("Rename layer");
+    }
+
+    public void SetLayerVisible(int index, bool visible)
+    {
+        if (index < 0 || index >= layers.Count || layers[index].Visible == visible) return;
+        FinishStroke();
+        layers[index].Visible = visible;
+        CommitLayerEdit(visible ? "Show layer" : "Hide layer");
+    }
+
+    public void SetLayerLocked(int index, bool locked)
+    {
+        if (index < 0 || index >= layers.Count || layers[index].Locked == locked) return;
+        layers[index].Locked = locked;
+        CommitLayerEdit(locked ? "Lock layer" : "Unlock layer");
+    }
+
+    /// <summary>Sets a layer's opacity (0 to 1). While dragging a slider pass <paramref name="commit"/> false, then true on release, to record one undo step.</summary>
+    public void SetLayerOpacity(int index, double opacity, bool commit)
+    {
+        if (index < 0 || index >= layers.Count) return;
+        layers[index].Opacity = Math.Clamp(opacity, 0, 1);
+        if (commit) CommitLayerEdit("Layer opacity");
+        else InvalidateVisual();
+    }
+
+    public void SetLayerBlend(int index, string blend)
+    {
+        if (index < 0 || index >= layers.Count || !BlendModes.IsValid(blend) || layers[index].BlendMode == blend) return;
+        FinishStroke();
+        layers[index].BlendMode = blend;
+        CommitLayerEdit("Layer blend mode");
+    }
+
+    private void CommitLayerEdit(string label)
+    {
+        history.Record(label, Capture());
         Changed();
     }
 

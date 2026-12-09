@@ -19,6 +19,12 @@ Inklapse is an early preview of a cross-platform animation editor. The current r
 
 Each animation below is an editable `.inklapse` project in the [`samples`](samples) folder next to its GIF: open one in Inklapse, change anything, export your own.
 
+**New: layers, masks and blend modes**
+
+| | |
+| --- | --- |
+| ![Spotlight](samples/spotlight-layers.gif) **Spotlight** (layers): a masked darkness layer with a soft hole that follows the light, and a Screen-blended glow over a shared stage. | ![Day to night](samples/day-to-night-masks.gif) **Day to night** (masks): a circle mask opens onto the night layer, under a Multiply vignette and an Overlay colour grade. |
+
 <div align="center">
   <img src="samples/cosmic-mandala.gif" alt="A rainbow mandala of seven nested polygons builds up, spins, and glows against a starfield" width="640">
 </div>
@@ -37,6 +43,7 @@ Each animation below is an editable `.inklapse` project in the [`samples`](sampl
 - Add shapes (rectangle, rounded rectangle, ellipse, line, **Polygon** with corner radius and star mode, **Custom Shape** with a picker of 14 shapes), editable text, images, and **gradients** (linear, radial, angle, reflected, with presets). Gradients and images stack like layers: they cover the strokes you had drawn when you added them, and anything you draw afterwards goes on top. Change that per object under **Stacking** in its properties. The **Paint Bucket** flood-fills the enclosed area under your click, beneath your line art (with adjustable gap closing); Alt+click recolours a stroke or object instead, and the Magic Eraser removes a fill.
 - Select with the Move tool and rectangular, elliptical, row and column marquees. Pick colors with the Eyedropper, pan with the Hand tool, zoom with the Zoom tool.
 - Arrange frame exposures in a stacked timeline. Drag blocks to move them, drag their edges to change duration, and use onion skin while drawing.
+- Work in **layers** (Layers panel, next to History): add, duplicate, drag to reorder, rename (double-click), hide, lock, fade and **blend** them (Multiply, Screen, Overlay and more). Give a layer a **mask** to hide parts of it without erasing: tick *Paint on mask*, then the Pencil reveals and the Eraser hides, or use *Hide all* / *Show all*. A layer has its own drawing on every frame; a **shared** layer (marked ∞, like the old background) shows one drawing on every frame. Old projects open with their background as a shared layer.
 - Put artwork on a persistent background, manage foreground and background colors with saved swatches, and undo or redo up to 100 edits.
 - Save editable `.inklapse` projects and export MP4/H.264, WebM/VP9 video or a looping **animated GIF** (480 to 1280 px wide, with a palette built for your animation). The Windows MSI includes FFmpeg, so no separate encoder install is needed.
 - Open **Edit → Settings** (**Ctrl+,**) for preferences, saved per user in `%AppData%\Inklapse\settings.json`: show the background in timeline frame previews, and **Shortcuts**, where every command (tools, file, edit, animation, view) can be given a different key, cleared, or reset. Escape is the only fixed key.
@@ -87,14 +94,14 @@ Create a `feature/feature-name` branch and open a pull request against `main`. K
 
 Releases are made by hand from a tagged commit on `main`, and only when requested. The app version comes from `VersionPrefix` and `VersionSuffix` in [`Inklapse.Desktop.csproj`](src/Inklapse.Desktop/Inklapse.Desktop.csproj); the MSI version is derived from it (`preview.N` becomes the MSI build number, so each preview must increase `N`).
 
-1. On a branch, bump `VersionSuffix` (for example `preview.8`), run `dotnet test Inklapse.sln`, and merge to `main`.
-2. Tag the merge commit and push the tag: `git tag v0.1.0-preview.8` then `git push origin v0.1.0-preview.8`.
+1. On a branch, bump `VersionSuffix` (for example `preview.9`), run `dotnet test Inklapse.sln`, and merge to `main`.
+2. Tag the merge commit and push the tag: `git tag v0.1.0-preview.9` then `git push origin v0.1.0-preview.9`.
 3. Run the **Windows build** workflow from the Actions tab (it is manual to conserve Actions minutes). It builds, tests, fetches the pinned FFmpeg, packages the self-contained app and produces `Inklapse-<version>-win-x64.msi` as a one-day artifact. Download it.
-4. Compute its checksum: `Get-FileHash Inklapse-0.1.0-preview.8-win-x64.msi -Algorithm SHA256`.
+4. Compute its checksum: `Get-FileHash Inklapse-0.1.0-preview.9-win-x64.msi -Algorithm SHA256`.
 5. Create the release, attaching the MSI (and, if FFmpeg changed, the source-materials files):
 
    ```powershell
-   gh release create v0.1.0-preview.8 "Inklapse-0.1.0-preview.8-win-x64.msi" --prerelease `
+   gh release create v0.1.0-preview.9 "Inklapse-0.1.0-preview.9-win-x64.msi" --prerelease `
      --title "Inklapse 0.1.0 Preview 8" --notes-file notes.md
    ```
 

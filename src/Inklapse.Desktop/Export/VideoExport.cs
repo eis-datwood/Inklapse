@@ -51,7 +51,7 @@ public static class VideoExport
     /// Renders one frame's lines at the project's size and reports which pixels are drawn (not transparent). Fills and gradient
     /// objects are left out, so the paint bucket can flood the area they cover.
     /// </summary>
-    public static bool[] RenderLineMask(ProjectFile project, int frameIndex, bool backgroundOnly)
+    public static bool[] RenderLineMask(ProjectFile project, int frameIndex)
     {
         using var bitmap = new SKBitmap(project.Width, project.Height);
         using var surface = new SKCanvas(bitmap);
@@ -59,13 +59,35 @@ public static class VideoExport
         var images = new Dictionary<Guid, SKBitmap>();
         try
         {
-            new FrameRenderer(project, surface, paint, images, linesOnly: true).DrawLines(frameIndex, backgroundOnly);
+            new FrameRenderer(project, surface, paint, images, linesOnly: true).DrawLines(frameIndex);
             return bitmap.Pixels.Select(pixel => pixel.Alpha >= 24).ToArray();
         }
         finally
         {
             foreach (var image in images.Values) image.Dispose();
         }
+    }
+
+    private static readonly Dictionary<Guid, SKBitmap> layerImages = new();
+
+    /// <summary>
+    /// Draws one layer on its own onto a transparent canvas scaled to fit the page, with its opacity and mask applied but not its blend
+    /// mode (the screen applies that when it lays the picture over the page).
+    /// </summary>
+    public static void DrawLayerOnly(SKCanvas canvas, ProjectLayer layer, int width, int height, IReadOnlyList<int> frames, float scale, bool ignoreMask)
+    {
+        if (layerImages.Count > 64) { foreach (var image in layerImages.Values) image.Dispose(); layerImages.Clear(); }
+        var content = ignoreMask
+            ? layer.Content.Select(part => part with { Objects = part.Objects.Where(item => item.Kind != ObjectKinds.Mask).ToArray() }).ToArray()
+            : layer.Content;
+        var single = layer with { BlendMode = BlendModes.Normal, Content = content, Visible = true };
+        var project = new ProjectFile(ProjectLayers.CurrentVersion, width, height, 1, Array.Empty<InkPoint[][]>(), Layers: new[] { single });
+        using var paint = new SKPaint { IsAntialias = true, StrokeCap = SKStrokeCap.Round };
+        canvas.Clear(SKColors.Transparent);
+        canvas.Save();
+        canvas.Scale(scale);
+        new FrameRenderer(project, canvas, paint, layerImages).DrawSingleLayer(frames);
+        canvas.Restore();
     }
 
     public static Task Export(ProjectFile project, string path, bool webm, int width, int crf, string encoder) =>
@@ -157,29 +179,57 @@ public static class VideoExport
     private sealed class FrameRenderer(ProjectFile project, SKCanvas surface, SKPaint paint, Dictionary<Guid, SKBitmap> images, bool linesOnly = false)
     {
         /// <summary>Draws just the lines (strokes, text, images) of one frame on a transparent surface, for the paint bucket.</summary>
-        public void DrawLines(int frameIndex, bool backgroundOnly)
+        public void DrawLines(int frameIndex)
         {
             surface.Clear(SKColors.Transparent);
-            DrawBackground();
-            if (!backgroundOnly) DrawFrame(frameIndex);
+            DrawLayers(new[] { frameIndex });
         }
+
+        /// <summary>Draws the project's layers over whatever the canvas already holds (the on-screen blended and masked layers use it for one layer).</summary>
+        public void DrawSingleLayer(IEnumerable<int> activeFrames) => DrawLayers(activeFrames);
 
         public void DrawTick(int tick, FrameExposure[] clips, int outputWidth)
         {
             surface.Clear(SKColors.White);
             surface.Save();
             surface.Scale((float)outputWidth / project.Width);
-            DrawBackground();
-            foreach (var frameIndex in PlaybackTiming.ActiveFramesAt(tick, clips))
-                DrawFrame(frameIndex);
+            DrawLayers(PlaybackTiming.ActiveFramesAt(tick, clips));
             surface.Restore();
         }
 
-        private void DrawBackground() =>
-            DrawLayer(project.Background ?? Array.Empty<InkPoint[]>(), index => project.BackgroundStyles![index], project.BackgroundObjects);
+        /// <summary>
+        /// Draws every visible layer, bottom to top. A shared layer shows its one drawing; any other layer shows the content of each
+        /// frame that is on screen. A layer's opacity fades it as a whole.
+        /// </summary>
+        private void DrawLayers(IEnumerable<int> activeFrames)
+        {
+            var frames = activeFrames.ToArray();
+            foreach (var layer in ProjectLayers.Of(project))
+            {
+                if (!layer.Visible) continue;
+                var blend = BlendMapping.ToSkia(layer.BlendMode);
+                var grouped = layer.Opacity < 0.999 || blend != SKBlendMode.SrcOver;
+                using var fade = new SKPaint { Color = new SKColor(255, 255, 255, (byte)Math.Round(255 * layer.Opacity)), BlendMode = blend };
+                if (grouped) surface.SaveLayer(fade);
+                foreach (var frame in layer.Shared ? new[] { 0 } : frames) DrawContent(layer.Content[frame]);
+                if (grouped) surface.Restore();
+            }
+        }
 
-        private void DrawFrame(int frameIndex) =>
-            DrawLayer(project.Frames[frameIndex], index => project.StrokeStyles?[frameIndex][index] ?? new InkStyle("#161923", 3), project.FrameObjects?[frameIndex]);
+        /// <summary>Draws one drawing of a layer, cut by the layer's mask when it has one (the mask starts fully visible).</summary>
+        private void DrawContent(LayerContent content)
+        {
+            var masks = content.Objects.Where(item => item.Kind == ObjectKinds.Mask).ToList();
+            if (masks.Count == 0) { DrawLayer(content.Strokes, index => content.Styles[index], content.Objects); return; }
+            surface.SaveLayer();
+            DrawLayer(content.Strokes, index => content.Styles[index], content.Objects);
+            using var keep = new SKPaint { BlendMode = SKBlendMode.DstIn };
+            surface.SaveLayer(keep);
+            surface.Clear(SKColors.White);
+            foreach (var mask in masks) EraseRenderer.Apply(surface, mask, mask.MaskReveal);
+            surface.Restore();
+            surface.Restore();
+        }
 
         /// <summary>
         /// Draws one layer bottom to top: objects behind everything, then the strokes with other objects slotted in where they were
@@ -189,7 +239,7 @@ public static class VideoExport
         private void DrawLayer(InkPoint[][] strokes, Func<int, InkStyle> styleOf, IEnumerable<CanvasObject>? items)
         {
             var all = (items ?? Enumerable.Empty<CanvasObject>()).ToList();
-            var objects = all.Where(item => item.Kind != ObjectKinds.Erase && (!linesOnly || IsLine(item, strokes.Length))).ToList();
+            var objects = all.Where(item => !ObjectKinds.IsMark(item.Kind) && (!linesOnly || IsLine(item, strokes.Length))).ToList();
             var marks = all.Where(item => item.Kind == ObjectKinds.Erase)
                 .OrderBy(mark => ErasePath.StrokesAffected(mark.EraseAfterStrokes, strokes.Length)).ToList();
 

@@ -141,11 +141,12 @@ public sealed partial class MainWindow
         documentName.Text = (currentPath == null ? "Untitled animation" : Path.GetFileName(currentPath)) + (IsDirty() ? "  •" : "");
         Title = documentName.Text + " — Inklapse" + BuildLabel;
         RefreshHistoryList();
+        if (backgroundMode.IsChecked != canvas.EditBackground) backgroundMode.IsChecked = canvas.EditBackground;
         timelineView.Update(canvas, CurrentFps);
         RefreshHold();
         RefreshCommandStates();
         focusFrameCounter.Text = $"FRAME {canvas.SelectedFrame + 1} / {canvas.FrameCount}";
-        status.Text = $"1280 × 720 • {(canvas.EditBackground ? "Editing background" : $"Frame {canvas.SelectedFrame + 1}/{canvas.FrameCount}")} • " +
+        status.Text = $"1280 × 720 • {canvas.Layers[canvas.ActiveLayer].Name}{(canvas.Layers[canvas.ActiveLayer].Locked ? " (locked)" : canvas.Layers[canvas.ActiveLayer].Visible ? "" : " (hidden)")} · {(canvas.EditBackground ? "on every frame" : $"Frame {canvas.SelectedFrame + 1}/{canvas.FrameCount}")} • " +
             $"{canvas.ExposureCount} clips • {canvas.StrokeCount} strokes • {(IsDirty() ? "Modified" : currentPath == null ? "New project" : "Saved")}";
     }
 

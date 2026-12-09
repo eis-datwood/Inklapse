@@ -52,6 +52,7 @@ public static class ShortcutCatalog
             new("view.fullscreen", "Full screen", ViewCategory, "F11"),
             new("view.focus", "Focused editing", ViewCategory, "F12"),
             new("view.fit", "Fit canvas", ViewCategory, ""),
+            new("view.layers", "Layers panel", ViewCategory, ""),
             new("view.history", "History panel", ViewCategory, ""),
 
             new("colors.reset", "Reset colors", ColorsCategory, "D"),

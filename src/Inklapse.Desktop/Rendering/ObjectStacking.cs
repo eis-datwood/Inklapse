@@ -8,7 +8,7 @@ public static class ObjectStacking
 {
     /// <summary>The distinct stroke counts (above zero) that some object sits after, in order.</summary>
     public static IReadOnlyList<int> Positions(IEnumerable<CanvasObject> items, int strokeCount) =>
-        items.Where(item => item.Kind != ObjectKinds.Erase).Select(item => ObjectKinds.StackPosition(item, strokeCount))
+        items.Where(item => !ObjectKinds.IsMark(item.Kind)).Select(item => ObjectKinds.StackPosition(item, strokeCount))
             .Where(position => position > 0).Distinct().Order().ToList();
 
     /// <summary>
