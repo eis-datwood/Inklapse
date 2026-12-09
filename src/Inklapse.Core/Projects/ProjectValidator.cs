@@ -69,13 +69,14 @@ public static class ProjectValidator
             {
                 case ObjectKinds.Text: ValidateText(item); break;
                 case ObjectKinds.Gradient: ValidateGradient(item); break;
+                case ObjectKinds.Erase: ValidateErase(item); break;
                 default: imageBytes += ValidateImage(item, imageBytes); break;
             }
         }
     }
 
     private static bool HasValidBounds(CanvasObject item, ProjectFile project) =>
-        item.Kind is ObjectKinds.Text or ObjectKinds.Image or ObjectKinds.Gradient &&
+        item.Kind is ObjectKinds.Text or ObjectKinds.Image or ObjectKinds.Gradient or ObjectKinds.Fill or ObjectKinds.Erase &&
         double.IsFinite(item.X) && double.IsFinite(item.Y) && double.IsFinite(item.Width) && double.IsFinite(item.Height) &&
         double.IsFinite(item.Rotation) && Math.Abs(item.Rotation) <= 36000 &&
         item.X >= 0 && item.Y >= 0 && item.Width >= 10 && item.Height >= 10 &&
@@ -86,6 +87,14 @@ public static class ProjectValidator
         if (item.Text == null || item.Text.Length > 10_000 || item.FontFamily == null || item.FontFamily.Length is < 1 or > 100 ||
             !double.IsFinite(item.FontSize) || item.FontSize is < 6 or > 300 || !HexColor.IsValid(item.Color))
             throw Invalid("Invalid text object.");
+    }
+
+    private static void ValidateErase(CanvasObject item)
+    {
+        if (!double.IsFinite(item.EraseRadius) || item.EraseRadius is < 0.5 or > 500 ||
+            !double.IsFinite(item.EraseHardness) || item.EraseHardness is < 0 or > 1 ||
+            item.EraseAfterStrokes < 0 || ErasePath.Parse(item.ErasePoints) == null)
+            throw Invalid("Invalid eraser mark.");
     }
 
     private static void ValidateGradient(CanvasObject item)

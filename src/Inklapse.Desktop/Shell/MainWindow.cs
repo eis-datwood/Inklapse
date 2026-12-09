@@ -62,6 +62,7 @@ public sealed partial class MainWindow : Window
         WireFileHandling();
         WireKeyboard();
         WireFullScreenMenu();
+        WireTimelineSettings();
         ScheduleStartupUpdateCheck();
         canvas.DrawingChanged += UpdateStatus;
         Closed += (_, _) => playback.Shutdown();

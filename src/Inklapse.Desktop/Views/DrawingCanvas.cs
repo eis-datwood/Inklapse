@@ -64,6 +64,9 @@ public sealed class DrawingCanvas : Control
     public IReadOnlyList<string> ActiveGradientColors => GradientColors ?? new[] { CurrentStyle.Color, GradientEndColor };
     public DrawingTool Tool { get; set; } = DrawingTool.Pencil;
     public double EraserRadius { get; set; } = 12;
+
+    /// <summary>1 erases the whole circle cleanly; lower values shrink the erased core towards half the size.</summary>
+    public double EraserHardness { get; set; } = 1;
     public Guid? SelectedObjectId { get; private set; }
     public CanvasObject? SelectedObject => SelectedObjectId is { } id ? currentObjects.FirstOrDefault(item => item.Id == id) : null;
     public int ObjectCount => currentObjects.Count;
@@ -132,7 +135,7 @@ public sealed class DrawingCanvas : Control
     public bool CanRedo => activeStroke == null && history.CanRedo;
     public string[] HistoryLabels => history.Labels;
     public int HistoryPosition => history.Position;
-    public bool HasDrawing => strokes.Count > 0 || currentObjects.Count > 0;
+    public bool HasDrawing => strokes.Count > 0 || currentObjects.Any(item => item.Kind != ObjectKinds.Erase);
     public int StrokeCount => strokes.Count;
 
     public DrawingCanvas()
@@ -202,7 +205,8 @@ public sealed class DrawingCanvas : Control
         context.FillRectangle(Brushes.White, page);
         using (context.PushClip(page))
         {
-            DrawStrokes(context, background, backgroundStyles, page);
+            DrawObjects(context, backgroundObjects, page, fillLayer: true);
+            DrawLayer(context, background, backgroundStyles, backgroundObjects, page);
             DrawObjects(context, backgroundObjects, page);
             if (OnionSkin && !IsPlaying && !EditBackground)
             {
@@ -221,7 +225,8 @@ public sealed class DrawingCanvas : Control
             {
                 foreach (var frame in PlaybackTiming.ActiveFramesAt(PlaybackTick, Exposures))
                 {
-                    DrawStrokes(context, frames[frame], styles[frame], page);
+                    DrawObjects(context, objects[frame], page, fillLayer: true);
+                    DrawLayer(context, frames[frame], styles[frame], objects[frame], page);
                     DrawObjects(context, objects[frame], page);
                 }
             }
@@ -229,13 +234,20 @@ public sealed class DrawingCanvas : Control
             {
                 if (!EditBackground)
                 {
-                    DrawStrokes(context, frames[SelectedFrame], styles[SelectedFrame], page);
+                    DrawObjects(context, objects[SelectedFrame], page, fillLayer: true);
+                    DrawLayer(context, frames[SelectedFrame], styles[SelectedFrame], objects[SelectedFrame], page);
                     DrawObjects(context, objects[SelectedFrame], page);
                 }
                 if (Tool is DrawingTool.Eraser or DrawingTool.BackgroundEraser && eraserPreview is { } preview)
                 {
                     var radius = EraserRadius * Scale;
-                    context.DrawEllipse(null, new Pen(Brushes.Black, 1), new Point(page.X + preview.X * Scale, page.Y + preview.Y * Scale), radius, radius);
+                    var centre = new Point(page.X + preview.X * Scale, page.Y + preview.Y * Scale);
+                    context.DrawEllipse(null, new Pen(Brushes.Black, 1), centre, radius, radius);
+                    if (EraserHardness < 1)
+                    {
+                        var core = radius * EraserHardness;
+                        context.DrawEllipse(null, new Pen(Brushes.Black, 1, DashStyle.Dash), centre, core, core);
+                    }
                 }
                 if (SelectedObject is { } selected)
                 {
@@ -299,17 +311,20 @@ public sealed class DrawingCanvas : Control
     }
     private static bool HitsObject(CanvasObject item, Point point)
     {
+        if (item.Kind is ObjectKinds.Fill or ObjectKinds.Erase) return false; // fills are not selectable (the Magic Eraser removes them); eraser marks are invisible
         var local = RotatePoint(point, ObjectCenter(item), -item.Rotation);
         return new Rect(item.X, item.Y, item.Width, item.Height).Contains(local);
     }
 
-    private void DrawObjects(DrawingContext context, List<CanvasObject> items, Rect page)
+    /// <summary>Draws objects. Fills (paint bucket) are a separate layer, drawn first with <paramref name="fillLayer"/> so strokes sit on top.</summary>
+    private void DrawObjects(DrawingContext context, List<CanvasObject> items, Rect page, bool fillLayer = false)
     {
         foreach (var item in items)
         {
+            if (item.Kind == ObjectKinds.Erase || (item.Kind == ObjectKinds.Fill) != fillLayer) continue;
             var rect = ObjectRect(item, page);
             using var transform = context.PushTransform(ObjectTransform(item, rect));
-            if (item.Kind == "Image" && item.PngBase64 != null)
+            if (item.Kind is ObjectKinds.Image or ObjectKinds.Fill && item.PngBase64 != null)
             {
                 if (!imageCache.TryGetValue(item.Id, out var image))
                 {
@@ -340,6 +355,16 @@ public sealed class DrawingCanvas : Control
                 context.FillRectangle(GradientBrushes.For(item), rect);
         }
     }
+
+    private const int EraseMaskWidth = 1920;
+
+    /// <summary>Draws a layer's strokes with its eraser marks applied (see <see cref="EraseMasks"/>).</summary>
+    private void DrawLayer(DrawingContext context, List<List<Point>> content, List<InkStyle> layerStyles, List<CanvasObject> items, Rect page) =>
+        EraseMasks.DrawLayer(context, items, content.Count, page, EraseMaskWidth, (start, end) =>
+        {
+            var whole = start == 0 && end == content.Count;
+            DrawStrokes(context, whole ? content : content.GetRange(start, end - start), whole ? layerStyles : layerStyles.GetRange(start, end - start), page);
+        });
 
     private void DrawStrokes(DrawingContext context, List<List<Point>> content, List<InkStyle> strokeStyles, Rect page, IBrush? overrideBrush = null)
     {
@@ -479,7 +504,7 @@ public sealed class DrawingCanvas : Control
                 StartMarquee(e, documentPoint);
                 return true;
             case DrawingTool.PaintBucket:
-                PaintBucketFill(documentPoint);
+                PaintBucketFill(documentPoint, recolor: e.KeyModifiers.HasFlag(KeyModifiers.Alt));
                 return true;
             case DrawingTool.Gradient:
                 StartGradient(e, documentPoint);
@@ -539,7 +564,8 @@ public sealed class DrawingCanvas : Control
         eraserLastPoint = documentPoint;
         // The Background Eraser only removes strokes of the colour it starts on.
         eraseOnlyColor = Tool == DrawingTool.BackgroundEraser ? SampleColor(documentPoint) ?? "" : null;
-        eraserChanged = EraseAt(documentPoint, EraserRadius);
+        if (Tool == DrawingTool.Eraser) BeginEraseMark(documentPoint);
+        else eraserChanged = EraseAt(documentPoint, EraserRadius);
         e.Pointer.Capture(this);
         InvalidateVisual();
     }
@@ -885,11 +911,32 @@ public sealed class DrawingCanvas : Control
         Changed();
     }
 
-    /// <summary>
-    /// Fills what was clicked with the foreground colour: a text or gradient object, otherwise the nearest stroke;
-    /// on empty canvas it lays a solid page-sized fill behind everything.
-    /// </summary>
-    private void PaintBucketFill(Point point)
+    /// <summary>Gaps up to this many pixels in an outline are treated as closed by the paint bucket.</summary>
+    public int FillGapClosing { get; set; } = 2;
+
+    /// <summary>Paint bucket: fills the enclosed area under the click, or (with Alt) recolours the clicked stroke or object.</summary>
+    private void PaintBucketFill(Point point, bool recolor)
+    {
+        if (recolor) RecolorAt(point);
+        else FloodFillAt(point);
+    }
+
+    /// <summary>Renders the layer's lines, floods outwards from the click up to them, and stores the area as a fill object beneath the strokes.</summary>
+    private void FloodFillAt(Point point)
+    {
+        var project = ExportProject(1);
+        var lines = VideoExport.RenderLineMask(project, SelectedFrame, EditBackground);
+        var region = FloodFill.Fill(lines, project.Width, project.Height, (int)point.X, (int)point.Y, FillGapClosing);
+        if (region == null) return;
+        var fill = FillImage.Create(region, CurrentStyle, project.Width, project.Height);
+        currentObjects.RemoveAll(o => o.Kind == ObjectKinds.Fill && o.X == fill.X && o.Y == fill.Y && o.Width == fill.Width && o.Height == fill.Height);
+        currentObjects.Add(fill);
+        history.Record("Paint bucket · fill", Capture());
+        Changed();
+    }
+
+    /// <summary>Recolours the text or gradient object under the point, otherwise the nearest stroke.</summary>
+    private void RecolorAt(Point point)
     {
         var color = CurrentStyle.Color;
         var item = currentObjects.LastOrDefault(o => o.Kind is ObjectKinds.Text or ObjectKinds.Gradient && HitsObject(o, point));
@@ -909,9 +956,28 @@ public sealed class DrawingCanvas : Control
                 Changed();
                 return;
             }
-        currentObjects.Insert(0, new CanvasObject(Guid.NewGuid(), ObjectKinds.Gradient, 0, 0, DocumentWidth, DocumentHeight, Color: color, EndColor: color));
-        history.Record("Paint bucket · fill", Capture());
-        Changed();
+    }
+
+    /// <summary>The topmost single continuous stroke under the point (within its own width, at least 8 screen pixels), or -1.</summary>
+    private int StrokeIndexAt(Point point)
+    {
+        for (var i = strokes.Count - 1; i >= 0; i--)
+        {
+            var reach = Math.Max(8 / Scale, currentStyles[i].Width / 2);
+            var stroke = strokes[i];
+            if (stroke.Count == 1 && DistanceSquared(stroke[0], point) <= reach * reach) return i;
+            for (var j = 1; j < stroke.Count; j++)
+                if (DistanceToSegmentSquared(point, stroke[j - 1], stroke[j]) <= reach * reach) return i;
+        }
+        return -1;
+    }
+
+    private static double DistanceToSegmentSquared(Point p, Point a, Point b)
+    {
+        var segment = b - a;
+        var lengthSquared = segment.X * segment.X + segment.Y * segment.Y;
+        var t = lengthSquared == 0 ? 0 : Math.Clamp(((p - a).X * segment.X + (p - a).Y * segment.Y) / lengthSquared, 0, 1);
+        return DistanceSquared(Lerp(a, b, t), p);
     }
 
     private string? SampleColor(Point point)
@@ -1130,6 +1196,7 @@ public sealed class DrawingCanvas : Control
             if (!strokes[index].All(rect.Contains)) continue;
             strokes.RemoveAt(index);
             currentStyles.RemoveAt(index);
+            ShiftErasures(index, -1);
             removedStrokes++;
         }
         marqueeSelection = null;
@@ -1140,8 +1207,49 @@ public sealed class DrawingCanvas : Control
         Changed();
     }
 
+    private Guid? eraseMarkId;
+    private int eraseMarkAfterStrokes;
+    private readonly List<Point> erasePoints = new();
+
+    /// <summary>The Eraser records its drag as a mask over the layer instead of cutting the strokes, so the edge is clean.</summary>
+    private void BeginEraseMark(Point point)
+    {
+        erasePoints.Clear();
+        erasePoints.Add(point);
+        eraseMarkId = Guid.NewGuid();
+        eraseMarkAfterStrokes = strokes.Count;
+        currentObjects.Add(BuildEraseMark(eraseMarkId.Value));
+        eraserChanged = true;
+    }
+
+    private CanvasObject BuildEraseMark(Guid id) => new(id, ObjectKinds.Erase, 0, 0, DocumentWidth, DocumentHeight,
+        EraseRadius: EraserRadius, EraseHardness: EraserHardness, ErasePoints: ErasePath.Encode(erasePoints.Select(p => (p.X, p.Y))), EraseAfterStrokes: eraseMarkAfterStrokes);
+
+    private void ExtendEraseMark(Point point)
+    {
+        if (eraseMarkId is not { } id || erasePoints.Count >= ErasePath.MaxPoints) return;
+        if (DistanceSquared(point, erasePoints[^1]) < Math.Pow(Math.Max(0.5, EraserRadius * 0.1), 2)) return;
+        erasePoints.Add(point);
+        var index = currentObjects.FindLastIndex(item => item.Id == id);
+        if (index >= 0) currentObjects[index] = BuildEraseMark(id);
+    }
+
+    /// <summary>Keeps eraser marks lined up with their strokes after strokes are removed (delta -1) or split (delta pieces-1).</summary>
+    private void ShiftErasures(int strokeIndex, int delta)
+    {
+        for (var i = 0; i < currentObjects.Count; i++)
+            if (currentObjects[i] is { Kind: ObjectKinds.Erase } mark && mark.EraseAfterStrokes > strokeIndex)
+                currentObjects[i] = mark with { EraseAfterStrokes = Math.Max(strokeIndex, mark.EraseAfterStrokes + delta) };
+    }
+
     private void EraseAlong(Point point)
     {
+        if (eraseMarkId != null)
+        {
+            ExtendEraseMark(point);
+            eraserLastPoint = point;
+            return;
+        }
         var radius = EraserRadius;
         var steps = Math.Max(1, (int)Math.Ceiling(Math.Sqrt(DistanceSquared(point, eraserLastPoint)) / Math.Max(1, radius / 2)));
         for (var step = 1; step <= steps; step++)
@@ -1155,12 +1263,14 @@ public sealed class DrawingCanvas : Control
     private bool EraseAt(Point center, double radius)
     {
         var changed = false;
-        var radiusSquared = radius * radius;
         var content = strokes;
         for (var i = content.Count - 1; i >= 0; i--)
         {
             var stroke = content[i];
             if (eraseOnlyColor != null && !string.Equals(currentStyles[i].Color, eraseOnlyColor, StringComparison.OrdinalIgnoreCase)) continue;
+            // A stroke is wider than its centre line, so grow the erased circle by half the stroke width; the visible gap then matches the cursor circle.
+            var reach = radius + currentStyles[i].Width / 2;
+            var radiusSquared = reach * reach;
             var near = stroke.Count == 1 && DistanceSquared(stroke[0], center) <= radiusSquared;
             for (var j = 1; j < stroke.Count && !near; j++)
             {
@@ -1179,7 +1289,7 @@ public sealed class DrawingCanvas : Control
             {
                 var a = j == 0 ? stroke[0] : stroke[j - 1];
                 var delta = stroke[j] - a;
-                var steps = j == 0 ? 1 : Math.Max(1, (int)Math.Ceiling(Math.Sqrt(delta.X * delta.X + delta.Y * delta.Y) / Math.Max(1, radius / 3)));
+                var steps = j == 0 ? 1 : Math.Max(1, (int)Math.Ceiling(Math.Sqrt(delta.X * delta.X + delta.Y * delta.Y) / Math.Max(1, reach / 3)));
                 for (var step = j == 0 ? 0 : 1; step <= steps; step++)
                 {
                     var sample = Lerp(a, stroke[j], (double)step / steps);
@@ -1198,13 +1308,14 @@ public sealed class DrawingCanvas : Control
             currentStyles.RemoveAt(i);
             content.InsertRange(i, pieces);
             currentStyles.InsertRange(i, Enumerable.Repeat(style, pieces.Count));
+            ShiftErasures(i, pieces.Count - 1);
             strokeGeometryCache.Remove(stroke);
             changed = true;
         }
         return changed;
     }
 
-    /// <summary>Magic Eraser: click an object to remove it, or a stroke to remove every stroke of the same colour.</summary>
+    /// <summary>Magic Eraser: click an object to remove it, or a stroke to remove just that one continuous stroke.</summary>
     private void MagicErase(Point point)
     {
         var item = currentObjects.LastOrDefault(o => HitsObject(o, point));
@@ -1216,16 +1327,21 @@ public sealed class DrawingCanvas : Control
             Changed();
             return;
         }
-        var color = SampleColor(point);
-        if (color == null) return;
-        for (var i = strokes.Count - 1; i >= 0; i--)
+        var hit = StrokeIndexAt(point);
+        if (hit < 0)
         {
-            if (!string.Equals(currentStyles[i].Color, color, StringComparison.OrdinalIgnoreCase)) continue;
-            strokeGeometryCache.Remove(strokes[i]);
-            strokes.RemoveAt(i);
-            currentStyles.RemoveAt(i);
+            var fill = currentObjects.LastOrDefault(o => o.Kind == ObjectKinds.Fill && new Rect(o.X, o.Y, o.Width, o.Height).Contains(point));
+            if (fill == null) return;
+            currentObjects.Remove(fill);
+            history.Record("Magic eraser · fill", Capture());
+            Changed();
+            return;
         }
-        history.Record("Magic eraser · color", Capture());
+        strokeGeometryCache.Remove(strokes[hit]);
+        strokes.RemoveAt(hit);
+        currentStyles.RemoveAt(hit);
+        ShiftErasures(hit, -1);
+        history.Record("Magic eraser · stroke", Capture());
         Changed();
     }
 
@@ -1236,6 +1352,7 @@ public sealed class DrawingCanvas : Control
         eraserPointer = null;
         if (eraserChanged) history.Record($"Erase brush · Frame {SelectedFrame + 1}", Capture());
         eraserChanged = false;
+        eraseMarkId = null;
         eraseOnlyColor = null;
         pointer.Capture(null);
     }

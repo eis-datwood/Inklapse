@@ -199,7 +199,7 @@ public sealed partial class MainWindow
             brushOptions = (brushOptions ?? new BrushOptions()) with { Smoothing = optionsBar.Smoothing };
             UpdateBrush();
         };
-        eraserSettings = new EraserSettingsFlyout(optionsBar.EraserSize).Flyout;
+        eraserSettings = new EraserSettingsFlyout(optionsBar.EraserSize, optionsBar.EraserHardness).Flyout;
         optionsBar.PresetsRequested += () => FlyoutBase.ShowAttachedFlyout(toolButtons[DrawingTool.Pencil]);
         optionsBar.BrushSettingsRequested += ShowBrushSettings;
         // Right-click a selected object on the canvas to open its properties (font, size, colour, rotation).
@@ -218,11 +218,15 @@ public sealed partial class MainWindow
     private void ShowBrushSettings()
     {
         SelectTool(DrawingTool.Pencil);
-        BrushSettingsWindow.ShowOrActivate(this, brushOptions ?? new BrushOptions(), optionsBar.BrushSize, optionsBar.BrushHardness, optionsBar.BrushOpacity, updated =>
+        brushPanel?.Detach();
+        brushPanel = new BrushSettingsPanel(brushOptions ?? new BrushOptions(), optionsBar.BrushSize, optionsBar.BrushHardness, updated =>
         {
             brushOptions = updated;
             optionsBar.Smoothing = updated.Smoothing;
             UpdateBrush();
         });
+        dock.ShowBrush(brushPanel);
     }
+
+    private BrushSettingsPanel? brushPanel;
 }

@@ -3,7 +3,7 @@
     <OutputType>WinExe</OutputType>
     <TargetFramework>net10.0</TargetFramework>
     <VersionPrefix>0.1.0</VersionPrefix>
-    <VersionSuffix>preview.7</VersionSuffix>
+    <VersionSuffix>preview.8</VersionSuffix>
     <Product>Inklapse</Product>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
@@ -27,6 +27,8 @@
     <Using Include="Inklapse.Desktop.Panels" />
     <Using Include="Inklapse.Desktop.Rendering" />
     <Using Include="Inklapse.Desktop.Shell" />
+    <Using Include="Inklapse.Desktop.Settings" />
+    <Using Include="Inklapse.Core.Settings" />
     <Using Include="Inklapse.Desktop.Updates" />
     <Using Include="Inklapse.Core.Updates" />
     <Using Include="Inklapse.Desktop.Views" />

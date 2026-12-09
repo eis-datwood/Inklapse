@@ -19,12 +19,18 @@ internal sealed class DockWorkspace
     private const double TimelineProportion = 0.26;
     private const double ToolboxMinWidth = 44;
     private const double ToolboxMaxWidth = 56;
+    // The Brush panel reflows below ~560 px wide, but its slider rows still need about this much room.
+    private const double BrushMinWidth = 320;
+    private const double BrushMinHeight = 380;
+    private const double HistoryMinWidth = 180;
+    private const double TimelineMinHeight = 150;
 
     private readonly InklapseDockFactory factory;
     private readonly Tool toolbox;
     private readonly Document editor;
     private readonly Tool history;
     private readonly Tool timeline;
+    private readonly Tool brush;
     private readonly ToolDock toolsDock;
     private readonly DocumentDock editorDock;
     private readonly ToolDock historyDock;
@@ -46,6 +52,8 @@ internal sealed class DockWorkspace
         history = new Tool { Id = "InklapseHistory", Title = "History", Content = historyContent, CanClose = false, CanPin = true };
         timeline = new Tool { Id = "InklapseTimeline", Title = "Timeline", Content = timelineContent, CanClose = false, CanPin = true };
 
+        brush = new Tool { Id = "InklapseBrush", Title = "Brush", CanClose = true, CanPin = true, MinWidth = BrushMinWidth, MinHeight = BrushMinHeight };
+
         toolsDock = new ToolDock
         {
             Id = "ToolsDock", Alignment = Alignment.Left, Proportion = ToolboxProportion, MinWidth = ToolboxMinWidth, MaxWidth = ToolboxMaxWidth,
@@ -58,12 +66,12 @@ internal sealed class DockWorkspace
         };
         historyDock = new ToolDock
         {
-            Id = "HistoryDock", Alignment = Alignment.Right, Proportion = HistoryProportion, MinWidth = 180, IsCollapsable = true,
+            Id = "HistoryDock", Alignment = Alignment.Right, Proportion = HistoryProportion, MinWidth = HistoryMinWidth, IsCollapsable = true,
             VisibleDockables = factory.CreateList<IDockable>(history), ActiveDockable = history
         };
         timelineDock = new ToolDock
         {
-            Id = "TimelineDock", Alignment = Alignment.Bottom, Proportion = TimelineProportion, MinHeight = 150, IsCollapsable = true,
+            Id = "TimelineDock", Alignment = Alignment.Bottom, Proportion = TimelineProportion, MinHeight = TimelineMinHeight, IsCollapsable = true,
             VisibleDockables = factory.CreateList<IDockable>(timeline), ActiveDockable = timeline
         };
         editorRow = new ProportionalDock { Orientation = Orientation.Horizontal, VisibleDockables = EditorRowChildren() };
@@ -71,6 +79,10 @@ internal sealed class DockWorkspace
         root = factory.CreateRootDock();
         root.VisibleDockables = factory.CreateList<IDockable>(layout);
         root.DefaultDockable = layout;
+
+        factory.DockableDocked += (_, _) => ApplyBrushMinimums();
+        factory.DockableUndocked += (_, _) => ApplyBrushMinimums();
+        factory.DockableClosed += (_, _) => ApplyBrushMinimums();
 
         // A floated-then-redocked toolbox must stay a slim strip.
         factory.DockableDocked += (_, e) =>
@@ -85,6 +97,41 @@ internal sealed class DockWorkspace
     }
 
     public DockControl View { get; }
+
+    /// <summary>
+    /// Shows the Brush panel with <paramref name="content"/>. The first time (or after it was closed) it opens floating, where it can be
+    /// dragged into any dock; otherwise the existing panel is brought back and selected wherever the user left it.
+    /// </summary>
+    public void ShowBrush(Control content)
+    {
+        brush.Content = content;
+        if (!IsBrushPresent())
+        {
+            // Closing leaves a stale owner behind, so clear it before adding the panel afresh.
+            if (brush.Owner != null) brush.Owner = null;
+            factory.AddDockable(historyDock, brush);
+            factory.FloatDockable(brush);
+            ApplyBrushMinimums();
+            return;
+        }
+        if (IsHidden(brush)) factory.RestoreDockable(brush);
+        factory.SetActiveDockable(brush);
+    }
+
+    /// <summary>True while the Brush panel is actually inside a dock (docked, floating, pinned or hidden), not merely remembered by it.</summary>
+    private bool IsBrushPresent() =>
+        IsHidden(brush) || brush.DockingState.HasFlag(DockingWindowState.Pinned) ||
+        (brush.Owner is IDock owner && owner.VisibleDockables?.Contains(brush) == true);
+
+    /// <summary>Keeps whichever dock holds the Brush panel from being squeezed below the panel's size, and relaxes the others again.</summary>
+    private void ApplyBrushMinimums()
+    {
+        historyDock.MinWidth = HistoryMinWidth;
+        timelineDock.MinHeight = TimelineMinHeight;
+        if (brush.Owner is not ToolDock holder) return;
+        if (holder.Alignment is Alignment.Top or Alignment.Bottom) holder.MinHeight = Math.Max(holder.MinHeight, BrushMinHeight);
+        else holder.MinWidth = Math.Max(holder.MinWidth, BrushMinWidth);
+    }
 
     public void ToggleHistory()
     {
@@ -114,6 +161,7 @@ internal sealed class DockWorkspace
         ReturnToHome(editor, editorDock);
         ReturnToHome(history, historyDock);
         ReturnToHome(timeline, timelineDock);
+        if (brush.Owner != null) factory.RemoveDockable(brush, collapse: false);
         foreach (var floating in root.Windows?.ToArray() ?? []) factory.CloseWindow(floating);
         toolsDock.Proportion = ToolboxProportion;
         historyDock.Proportion = HistoryProportion;
@@ -149,6 +197,12 @@ internal sealed class DockWorkspace
         var host = new HostWindow { Background = Brush.Parse("#323232") };
         host.Opened += (_, _) =>
         {
+            if (host.Window?.Title?.Contains("Brush") == true)
+            {
+                host.MinWidth = BrushMinWidth;
+                host.MinHeight = BrushMinHeight;
+                return;
+            }
             if (host.Window?.Title?.Contains("Tools") != true) return;
             host.CanResize = false;
             host.WindowDecorations = WindowDecorations.None;

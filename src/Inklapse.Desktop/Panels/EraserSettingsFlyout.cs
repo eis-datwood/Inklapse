@@ -18,11 +18,19 @@ public sealed class EraserSettingsFlyout
     private readonly NumericUpDown shared;
     private readonly Slider slider = new() { Minimum = 1, Maximum = 100, Width = 230 };
     private readonly NumericUpDown field = new() { Minimum = 1, Maximum = 100, Increment = 1, Width = 100, FormatString = "0\" px\"" };
+    private readonly NumericUpDown sharedHardness;
+    private readonly Slider hardnessSlider = new() { Minimum = 0, Maximum = 100, Width = 230 };
+    private readonly NumericUpDown hardnessField = new() { Minimum = 0, Maximum = 100, Increment = 5, Width = 100, FormatString = "0\"%\"" };
     private bool syncing;
 
-    public EraserSettingsFlyout(NumericUpDown sharedSize)
+    public EraserSettingsFlyout(NumericUpDown sharedSize, NumericUpDown hardness)
     {
         shared = sharedSize;
+        sharedHardness = hardness;
+        hardnessSlider.ValueChanged += (_, _) => ApplyHardness(hardnessSlider.Value);
+        hardnessField.ValueChanged += (_, _) => ApplyHardness((double)(hardnessField.Value ?? 100));
+        sharedHardness.ValueChanged += (_, _) => ShowHardness((double)(sharedHardness.Value ?? 100));
+        ShowHardness((double)(sharedHardness.Value ?? 100));
         slider.ValueChanged += (_, _) => Apply(slider.Value);
         field.ValueChanged += (_, _) => Apply((double)(field.Value ?? 12));
         shared.ValueChanged += (_, _) => Show((double)(shared.Value ?? 12));
@@ -39,6 +47,8 @@ public sealed class EraserSettingsFlyout
                     new TextBlock { Text = "ERASER BRUSH", FontSize = 14, FontWeight = FontWeight.SemiBold, Foreground = Brush.Parse("#B7AFFA") },
                     new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { new TextBlock { Text = "Size:", VerticalAlignment = VerticalAlignment.Center }, field } },
                     slider,
+                    new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { new TextBlock { Text = "Hardness:", VerticalAlignment = VerticalAlignment.Center }, hardnessField } },
+                    hardnessSlider,
                     BuildPresets()
                 }
             }
@@ -51,6 +61,20 @@ public sealed class EraserSettingsFlyout
     {
         if (syncing) return;
         shared.Value = (decimal)Math.Round(value);
+    }
+
+    private void ApplyHardness(double value)
+    {
+        if (syncing) return;
+        sharedHardness.Value = (decimal)Math.Round(value);
+    }
+
+    private void ShowHardness(double value)
+    {
+        syncing = true;
+        hardnessSlider.Value = value;
+        hardnessField.Value = (decimal)Math.Round(value);
+        syncing = false;
     }
 
     private void Show(double value)

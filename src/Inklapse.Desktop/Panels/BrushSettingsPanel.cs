@@ -4,7 +4,7 @@ using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
 
-namespace Inklapse.Desktop.Dialogs;
+namespace Inklapse.Desktop.Panels;
 
 /// <summary>Live stroke sample drawn with the same dab engine the canvas uses.</summary>
 public sealed class BrushStrokePreview : Control
@@ -26,11 +26,9 @@ public sealed class BrushStrokePreview : Control
     }
 }
 
-/// <summary>Photoshop-style Brush panel: tip shape plus switchable dynamics groups, with a live preview.</summary>
-public sealed class BrushSettingsWindow : Window
+/// <summary>Photoshop-style Brush panel: tip shape plus switchable dynamics groups, with a live preview. Hosted as a dockable panel.</summary>
+public sealed class BrushSettingsPanel : UserControl
 {
-    private static BrushSettingsWindow? open;
-
     /// <summary>One entry in the left-hand list: its panel, and (for optional groups) how to read and flip its checkbox.</summary>
     private readonly record struct Section(string Name, Func<Control> Build, Func<BrushOptions, bool>? Enabled, Func<BrushOptions, bool, BrushOptions>? Toggle);
 
@@ -51,31 +49,31 @@ public sealed class BrushSettingsWindow : Window
     private bool writingExternal;
     private readonly List<(Slider Slider, Func<double> Read)> linkedSliders = new();
 
-    public static void ShowOrActivate(Window owner, BrushOptions initial, NumericUpDown size, NumericUpDown hardness, NumericUpDown opacity,
-        Action<BrushOptions> apply)
-    {
-        if (open != null) { open.Activate(); return; }
-        open = new BrushSettingsWindow(initial, size, hardness, opacity, apply);
-        open.Show(owner);
-    }
+    // Below this width the section list moves above the settings instead of beside them, so nothing is ever cut off.
+    private const double WideLayoutMinWidth = 560;
+    private const double ListWidth = 170;
 
-    private BrushSettingsWindow(BrushOptions initial, NumericUpDown size, NumericUpDown hardness, NumericUpDown opacity, Action<BrushOptions> apply)
+    private readonly Grid layout = new();
+    private readonly ScrollViewer listScroll = new() { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
+    private readonly Border previewHost = new() { Margin = new Thickness(6), BorderBrush = Brush.Parse("#2B2B2B"), BorderThickness = new Thickness(1) };
+    private WrapPanel listPanel = new();
+    private Button resetButton = new();
+    private bool? narrowLayout;
+
+    public BrushSettingsPanel(BrushOptions initial, NumericUpDown size, NumericUpDown hardness, Action<BrushOptions> apply)
     {
-        Title = "Brush";
-        Width = 660;
         FontSize = 15;
-        Height = 700;
-        MinWidth = 560;
-        MinHeight = 520;
         Background = Brush.Parse("#444444");
         options = initial;
         this.size = size;
         this.hardness = hardness;
         this.apply = apply;
         sections = BuildSections();
-        var listPanel = BuildSectionList();
+        listPanel = BuildSectionList();
         HookExternalControls();
-        Content = BuildLayout(listPanel);
+        BuildLayout();
+        Content = new ScrollViewer { Content = layout, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+        SizeChanged += (_, e) => ApplyLayoutMode(e.NewSize.Width < WideLayoutMinWidth);
         Select(0);
         Refresh();
     }
@@ -103,34 +101,49 @@ public sealed class BrushSettingsWindow : Window
     // ---- Layout ----
 
     /// <summary>Section list on the left, active panel on the right, live preview along the bottom.</summary>
-    private Grid BuildLayout(StackPanel listPanel)
+    private void BuildLayout()
     {
-        var layout = new Grid { RowDefinitions = new RowDefinitions("*,Auto"), ColumnDefinitions = new ColumnDefinitions("Auto,*") };
-        layout.Children.Add(new ScrollViewer { Content = listPanel, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled });
-        Grid.SetColumn(content, 1);
-        layout.Children.Add(content);
+        listScroll.Content = listPanel;
         preview.Height = 120;
-        var previewHost = new Border { Child = preview, Margin = new Thickness(6), BorderBrush = Brush.Parse("#2B2B2B"), BorderThickness = new Thickness(1) };
-        Grid.SetRow(previewHost, 1);
-        Grid.SetColumnSpan(previewHost, 2);
+        previewHost.Child = preview;
+        layout.Children.Add(listScroll);
+        layout.Children.Add(content);
         layout.Children.Add(previewHost);
-        return layout;
+        ApplyLayoutMode(narrow: false);
+    }
+
+    /// <summary>Wide: list on the left. Narrow: list wraps across the top. Either way every setting stays reachable.</summary>
+    private void ApplyLayoutMode(bool narrow)
+    {
+        if (narrowLayout == narrow) return;
+        narrowLayout = narrow;
+        layout.ColumnDefinitions = new ColumnDefinitions(narrow ? "*" : "Auto,*");
+        layout.RowDefinitions = new RowDefinitions(narrow ? "Auto,*,Auto" : "*,Auto");
+        Grid.SetRow(listScroll, 0); Grid.SetColumn(listScroll, 0);
+        Grid.SetRow(content, narrow ? 1 : 0); Grid.SetColumn(content, narrow ? 0 : 1);
+        Grid.SetRow(previewHost, narrow ? 2 : 1); Grid.SetColumn(previewHost, 0); Grid.SetColumnSpan(previewHost, narrow ? 1 : 2);
+        listScroll.MaxHeight = narrow ? 170 : double.PositiveInfinity;
+        listPanel.Orientation = narrow ? Orientation.Horizontal : Orientation.Vertical;
+        listPanel.Width = narrow ? double.NaN : ListWidth;
+        foreach (var row in rows) { row.Width = narrow ? 190 : ListWidth - 12; row.Margin = new Thickness(0, 0, narrow ? 6 : 0, narrow ? 4 : 0); }
+        resetButton.Width = narrow ? 190 : ListWidth - 12;
+        resetButton.Margin = new Thickness(0, narrow ? 0 : 10, 0, 0);
     }
 
     /// <summary>The list of sections, each a button with an optional enable checkbox.</summary>
-    private StackPanel BuildSectionList()
+    private WrapPanel BuildSectionList()
     {
-        var listPanel = new StackPanel { Width = 170, Margin = new Thickness(6) };
+        var listPanel = new WrapPanel { Margin = new Thickness(6) };
         for (var i = 0; i < sections.Length; i++)
         {
             var button = BuildSectionRow(i, sections[i]);
             rows.Add(button);
             listPanel.Children.Add(button);
         }
-        var reset = new Button { Content = "Reset brush", Margin = new Thickness(0, 10, 0, 0), HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Center };
-        ToolTip.SetTip(reset, "Return the tip, dynamics, texture and every other option to the plain round brush");
-        reset.Click += (_, _) => ResetBrush();
-        listPanel.Children.Add(reset);
+        resetButton = new Button { Content = "Reset brush", HorizontalContentAlignment = HorizontalAlignment.Center };
+        ToolTip.SetTip(resetButton, "Return the tip, dynamics, texture and every other option to the plain round brush");
+        resetButton.Click += (_, _) => ResetBrush();
+        listPanel.Children.Add(resetButton);
         return listPanel;
     }
 
@@ -166,12 +179,18 @@ public sealed class BrushSettingsWindow : Window
         return button;
     }
 
-    /// <summary>Keeps the panel's Size/Hardness in step with the flyout controls elsewhere, and unhooks on close.</summary>
+    /// <summary>Keeps the panel's Size/Hardness in step with the options bar.</summary>
     private void HookExternalControls()
     {
         size.ValueChanged += OnExternalChange;
         hardness.ValueChanged += OnExternalChange;
-        Closed += (_, _) => { size.ValueChanged -= OnExternalChange; hardness.ValueChanged -= OnExternalChange; open = null; };
+    }
+
+    /// <summary>Stops listening to the options bar. Call before replacing this panel with a fresh one.</summary>
+    public void Detach()
+    {
+        size.ValueChanged -= OnExternalChange;
+        hardness.ValueChanged -= OnExternalChange;
     }
 
     /// <summary>Size or Hardness changed. Edits made by this window only need a new preview; changes from the options bar also move our sliders.</summary>
@@ -328,7 +347,7 @@ public sealed class BrushSettingsWindow : Window
     } };
 
     private static Control BuildUpPanel() => new TextBlock { Text = "Opacity applies to each dab, so overlapping dabs build up darker, like an airbrush. With this off, the whole stroke has one opacity.",
-        Foreground = Brush.Parse("#CFCFCF"), FontSize = 15, TextWrapping = TextWrapping.Wrap, Width = 340, HorizontalAlignment = HorizontalAlignment.Left };
+        Foreground = Brush.Parse("#CFCFCF"), FontSize = 15, TextWrapping = TextWrapping.Wrap, MaxWidth = 340, HorizontalAlignment = HorizontalAlignment.Left };
 
     private Control SmoothPanel() => new StackPanel { Children =
     {

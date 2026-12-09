@@ -120,6 +120,9 @@ public sealed class TimelineView : Grid
         Dispatcher.UIThread.Post(() => viewport.Offset = new Vector(Math.Max(0, LabelWidth + anchor * tickWidth - mouseX), viewport.Offset.Y));
     }
 
+    /// <summary>Forces the next <see cref="Update"/> to rebuild every row.</summary>
+    public void Invalidate() => contentRevision = -1;
+
     public void Update(DrawingCanvas source, double fps)
     {
         // ExportProject completes an active stroke; refresh thumbnails only after pointer release.
@@ -329,7 +332,7 @@ public sealed class TimelineView : Grid
         var isSelected = item.Id == selectedExposure;
         var clip = new Canvas { Width = width, Height = 36, Background = Brush.Parse(isSelected ? "#6554D9" : "#3E607F"), ClipToBounds = true };
         ToolTip.SetTip(clip, $"Frame {frameIndex + 1} · tick {start} · {duration} tick(s){(RowExtendsToEnd?.Invoke(frameIndex) == true ? " · row extends to end" : "")}. Drag the middle to move; drag either bright edge to trim.");
-        var thumbnail = new FrameThumbnail(project!, frameIndex) { Width = 34, Height = 30, IsHitTestVisible = false };
+        var thumbnail = new FrameThumbnail(project!, frameIndex, SettingsService.Current.ShowBackgroundInTimelinePreviews) { Width = 34, Height = 30, IsHitTestVisible = false };
         Canvas.SetLeft(thumbnail, 12);
         Canvas.SetTop(thumbnail, 3);
         clip.Children.Add(thumbnail);
@@ -530,7 +533,7 @@ public sealed class TimelineView : Grid
         }
     }
 
-    private sealed class FrameThumbnail(ProjectFile project, int frameIndex) : Control
+    private sealed class FrameThumbnail(ProjectFile project, int frameIndex, bool showBackground) : Control
     {
         private readonly Dictionary<Guid, Avalonia.Media.Imaging.Bitmap> images = new();
 
@@ -545,15 +548,21 @@ public sealed class TimelineView : Grid
         {
             base.Render(context);
             context.FillRectangle(Brushes.White, Bounds);
-            DrawStrokes(context, project.Background ?? Array.Empty<InkPoint[]>(), project.BackgroundStyles ?? Array.Empty<InkStyle>());
-            if (project.BackgroundObjects != null) DrawItems(context, project.BackgroundObjects);
-            DrawStrokes(context, project.Frames[frameIndex], project.StrokeStyles![frameIndex]);
-            if (project.FrameObjects != null) DrawItems(context, project.FrameObjects[frameIndex]);
+            if (showBackground)
+            {
+                if (project.BackgroundObjects != null) DrawItems(context, project.BackgroundObjects, fills: true);
+                DrawLayer(context, project.Background ?? Array.Empty<InkPoint[]>(), project.BackgroundStyles ?? Array.Empty<InkStyle>(), project.BackgroundObjects);
+                if (project.BackgroundObjects != null) DrawItems(context, project.BackgroundObjects, fills: false);
+            }
+            if (project.FrameObjects != null) DrawItems(context, project.FrameObjects[frameIndex], fills: true);
+            DrawLayer(context, project.Frames[frameIndex], project.StrokeStyles![frameIndex], project.FrameObjects?[frameIndex]);
+            if (project.FrameObjects != null) DrawItems(context, project.FrameObjects[frameIndex], fills: false);
         }
 
-        private void DrawItems(DrawingContext context, IEnumerable<CanvasObject> items)
+        /// <summary>Draws the fills (beneath the strokes) or everything else (above them).</summary>
+        private void DrawItems(DrawingContext context, IEnumerable<CanvasObject> items, bool fills)
         {
-            foreach (var item in items) DrawItem(context, item);
+            foreach (var item in items.Where(item => item.Kind != ObjectKinds.Erase && (item.Kind == ObjectKinds.Fill) == fills)) DrawItem(context, item);
         }
 
         /// <summary>Draws one object scaled from the 1280x720 project space into the thumbnail.</summary>
@@ -563,7 +572,7 @@ public sealed class TimelineView : Grid
                 item.Width * Bounds.Width / 1280, item.Height * Bounds.Height / 720);
             using var transform = context.PushTransform(Matrix.CreateTranslation(-rect.Center.X, -rect.Center.Y) *
                 Matrix.CreateRotation(item.Rotation * Math.PI / 180) * Matrix.CreateTranslation(rect.Center.X, rect.Center.Y));
-            if (item.Kind == "Image" && item.PngBase64 != null) DrawImageItem(context, item, rect);
+            if (item.Kind is ObjectKinds.Image or ObjectKinds.Fill && item.PngBase64 != null) DrawImageItem(context, item, rect);
             else if (item.Kind == "Text") DrawTextItem(context, item, rect);
             else if (item.Kind == "Gradient") context.FillRectangle(GradientBrushes.For(item), rect);
         }
@@ -589,9 +598,13 @@ public sealed class TimelineView : Grid
         }
 
         /// <summary>Draws strokes as simple round-capped line segments (no brush engine, for speed).</summary>
-        private void DrawStrokes(DrawingContext context, InkPoint[][] strokes, InkStyle[] styles)
+        private void DrawLayer(DrawingContext context, InkPoint[][] strokes, InkStyle[] styles, IEnumerable<CanvasObject>? items) =>
+            EraseMasks.DrawLayer(context, items ?? Array.Empty<CanvasObject>(), strokes.Length, new Rect(Bounds.Size), 160,
+                (start, end) => DrawStrokes(context, strokes, styles, start, end));
+
+        private void DrawStrokes(DrawingContext context, InkPoint[][] strokes, InkStyle[] styles, int start, int end)
         {
-            for (var strokeIndex = 0; strokeIndex < strokes.Length; strokeIndex++)
+            for (var strokeIndex = start; strokeIndex < end; strokeIndex++)
             {
                 var stroke = strokes[strokeIndex];
                 var style = styles[strokeIndex];

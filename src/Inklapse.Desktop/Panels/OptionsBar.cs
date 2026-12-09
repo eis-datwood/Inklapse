@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 
@@ -25,6 +26,7 @@ public sealed class OptionsBar : Border
     private readonly Control brushGroup;
     private readonly Control eraserGroup;
     private readonly Control polygonGroup;
+    private readonly Control paintBucketGroup;
     private readonly Control customShapeGroup;
     private readonly Border shapePreview = new() { Width = 40, Height = 30 };
     private readonly TextBlock hint = new() { VerticalAlignment = VerticalAlignment.Center, Foreground = Brush.Parse("#B8B8B8"), FontSize = 15 };
@@ -40,6 +42,7 @@ public sealed class OptionsBar : Border
         BrushOpacity = new NumericUpDown { Minimum = 1, Maximum = 100, Increment = 5, Value = 100, FormatString = "0" };
         BrushHardness = new NumericUpDown { Minimum = 0, Maximum = 100, Increment = 5, Value = 100, FormatString = "0" };
         EraserSize = new NumericUpDown { Minimum = 1, Maximum = 100, Increment = 1, Value = 12, FormatString = "0" };
+        EraserHardness = new NumericUpDown { Minimum = 0, Maximum = 100, Increment = 5, Value = 100, FormatString = "0\"%\"" };
         var polygonSides = new NumericUpDown { Minimum = 3, Maximum = 100, Increment = 1, Value = 5, FormatString = "0" };
         var cornerRadius = new NumericUpDown { Minimum = 0, Maximum = 200, Increment = 1, Value = 0, FormatString = "0\" px\"" };
         var starIndent = new NumericUpDown { Minimum = 1, Maximum = 95, Increment = 5, Value = 50, FormatString = "0\"%\"" };
@@ -50,6 +53,7 @@ public sealed class OptionsBar : Border
         BrushHardness.ValueChanged += (_, _) => BrushChanged?.Invoke();
         smoothing.ValueChanged += (_, _) => { if (!settingSmoothing) SmoothingChanged?.Invoke(); };
         EraserSize.ValueChanged += (_, _) => { canvas.EraserRadius = (double)(EraserSize.Value ?? 12); canvas.InvalidateVisual(); };
+        EraserHardness.ValueChanged += (_, _) => { canvas.EraserHardness = (double)(EraserHardness.Value ?? 100) / 100; canvas.InvalidateVisual(); };
         polygonSides.ValueChanged += (_, _) => canvas.PolygonSides = (int)(polygonSides.Value ?? 5);
         cornerRadius.ValueChanged += (_, _) => canvas.PolygonCornerRadius = (double)(cornerRadius.Value ?? 0);
         var indentField = Field("Indent", starIndent);
@@ -62,9 +66,12 @@ public sealed class OptionsBar : Border
         ToolTip.SetTip(brushPanelButton, "Open the full Brush panel (F5)");
 
         brushGroup = Group(14, Field("Size", BrushSize), Field("Opacity", BrushOpacity), Field("Hardness", BrushHardness), Field("Smoothing", smoothing), presetsButton, brushPanelButton);
-        eraserGroup = Group(16, Field("Size", EraserSize));
+        eraserGroup = Group(16, Field("Size", EraserSize), Field("Hardness", EraserHardness));
         polygonGroup = Group(16, Field("Sides", polygonSides), Field("Corners", cornerRadius), star, indentField);
         customShapeGroup = BuildCustomShapeGroup();
+        var gapClosing = new NumericUpDown { Minimum = 0, Maximum = 12, Increment = 1, Value = canvas.FillGapClosing, FormatString = "0\" px\"" };
+        gapClosing.ValueChanged += (_, _) => canvas.FillGapClosing = (int)(gapClosing.Value ?? 0);
+        paintBucketGroup = Group(16, Field("Gap closing", gapClosing));
 
         gradientGroup = BuildGradientGroup();
 
@@ -73,7 +80,7 @@ public sealed class OptionsBar : Border
         BorderThickness = new Thickness(0, 0, 0, 1);
         Padding = new Thickness(12, 4);
         Height = 44;
-        Child = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 18, Children = { toolName, brushGroup, eraserGroup, polygonGroup, customShapeGroup, gradientGroup, hint } };
+        Child = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 18, Children = { toolName, brushGroup, eraserGroup, polygonGroup, paintBucketGroup, customShapeGroup, gradientGroup, hint } };
 
         canvas.DrawingChanged += Refresh;
         Refresh();
@@ -83,6 +90,7 @@ public sealed class OptionsBar : Border
     public NumericUpDown BrushOpacity { get; }
     public NumericUpDown BrushHardness { get; }
     public NumericUpDown EraserSize { get; }
+    public NumericUpDown EraserHardness { get; }
 
     /// <summary>Smoothing as a 0..1 fraction. Setting it does not raise <see cref="SmoothingChanged"/>.</summary>
     public double Smoothing
@@ -110,6 +118,7 @@ public sealed class OptionsBar : Border
         presetsButton.IsVisible = brushPanelButton.IsVisible = tool is DrawingTool.Pencil or DrawingTool.MixerBrush;
         eraserGroup.IsVisible = tool is DrawingTool.Eraser or DrawingTool.BackgroundEraser;
         polygonGroup.IsVisible = tool == DrawingTool.Polygon;
+        paintBucketGroup.IsVisible = tool == DrawingTool.PaintBucket;
         customShapeGroup.IsVisible = tool == DrawingTool.Star;
         shapePreview.Child = ShapePreview.Create(canvas.CustomShapeName, 36, 26);
         gradientGroup.IsVisible = tool == DrawingTool.Gradient;
@@ -186,8 +195,8 @@ public sealed class OptionsBar : Border
         DrawingTool.Hand => "Drag to pan when zoomed in · double-click to fit the canvas",
         DrawingTool.Zoom => "Click to zoom in · Alt+click to zoom out · Ctrl+wheel also zooms",
         DrawingTool.Eyedropper => "Click a stroke or object to use its colour as the foreground",
-        DrawingTool.PaintBucket => "Click an object or stroke to fill it · click empty canvas to fill the page",
-        DrawingTool.MagicEraser => "Click an object to delete it · click a stroke to delete every stroke of that colour",
+        DrawingTool.PaintBucket => "Click inside an outline to fill it · Alt+click recolours a stroke or object · Magic Eraser removes a fill",
+        DrawingTool.MagicEraser => "Click an object to delete it · click a stroke to delete that one continuous stroke",
         DrawingTool.ColorReplacement => "Drag over strokes, text or gradients to recolour them with the foreground colour",
         DrawingTool.Polygon => "Drag from the centre · the drag angle rotates the shape · tick Star for pointed stars",
         DrawingTool.Star => "Drag out a box · pick the shape from the list",
@@ -203,6 +212,38 @@ public sealed class OptionsBar : Border
         var panel = new StackPanel { Orientation = Orientation.Horizontal, Spacing = spacing };
         foreach (var child in children) panel.Children.Add(child);
         return panel;
+    }
+
+    /// <summary>
+    /// A pen or finger cannot type a number, so touching the field opens a slider popup instead.
+    /// A mouse still clicks in to type.
+    /// </summary>
+    private static void EnableStylusSlider(NumericUpDown input, string label)
+    {
+        var slider = new Slider { Width = 260, Minimum = (double)input.Minimum, Maximum = (double)input.Maximum };
+        var value = new TextBlock { FontSize = 16, HorizontalAlignment = HorizontalAlignment.Center };
+        var syncing = false;
+        void ShowValue() => value.Text = $"{label}: {input.Text}";
+        slider.ValueChanged += (_, _) =>
+        {
+            if (syncing) return;
+            syncing = true;
+            var step = (double)input.Increment;
+            input.Value = (decimal)Math.Clamp(Math.Round(slider.Value / step) * step, (double)input.Minimum, (double)input.Maximum);
+            syncing = false;
+            ShowValue();
+        };
+        var flyout = new Flyout { Placement = PlacementMode.BottomEdgeAlignedLeft, Content = new StackPanel { Margin = new Thickness(8), Spacing = 10, Children = { value, slider } } };
+        input.AddHandler(InputElement.PointerPressedEvent, (object? _, PointerPressedEventArgs e) =>
+        {
+            if (e.Pointer.Type == PointerType.Mouse) return;
+            e.Handled = true;
+            syncing = true;
+            slider.Value = (double)(input.Value ?? input.Minimum);
+            syncing = false;
+            ShowValue();
+            flyout.ShowAt(input);
+        }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
     }
 
     private static StackPanel Field(string label, NumericUpDown input)
@@ -221,6 +262,7 @@ public sealed class OptionsBar : Border
         foreach (var key in new[] { "TextControlBackground", "TextControlBackgroundPointerOver", "TextControlBackgroundFocused",
                                      "TextControlBorderBrush", "TextControlBorderBrushPointerOver", "TextControlBorderBrushFocused" })
             input.Resources[key] = Brushes.Transparent;
+        EnableStylusSlider(input, label);
         var text = new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center, Foreground = Brush.Parse("#D8D8D8"), FontSize = 15 };
         return new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { text, input } };
     }

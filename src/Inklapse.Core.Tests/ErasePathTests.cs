@@ -1,0 +1,61 @@
+namespace Inklapse.Core.Tests;
+
+public sealed class ErasePathTests
+{
+    [Fact]
+    public void Encoded_points_round_trip()
+    {
+        var text = ErasePath.Encode(new[] { (1.0, 2.5), (30.0, 40.0) });
+        var parsed = ErasePath.Parse(text)!;
+        Assert.Equal(2, parsed.Length);
+        Assert.Equal((1.0, 2.5), parsed[0]);
+        Assert.Equal((30.0, 40.0), parsed[1]);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("1,2;oops")]
+    [InlineData("1,2,3")]
+    [InlineData("NaN,1")]
+    [InlineData("1,2;")]
+    public void Damaged_paths_are_rejected(string? text)
+    {
+        Assert.Null(ErasePath.Parse(text));
+    }
+
+    [Fact]
+    public void Too_many_points_are_rejected()
+    {
+        var text = string.Join(';', Enumerable.Repeat("1,1", ErasePath.MaxPoints + 1));
+        Assert.Null(ErasePath.Parse(text));
+    }
+
+    [Theory]
+    [InlineData(5, 10, 5)]
+    [InlineData(20, 10, 10)]
+    [InlineData(-3, 10, 0)]
+    public void Strokes_affected_stays_inside_the_layer(int stored, int count, int expected)
+    {
+        Assert.Equal(expected, ErasePath.StrokesAffected(stored, count));
+    }
+
+    [Fact]
+    public void Erase_objects_validate_and_bad_ones_do_not()
+    {
+        var good = new CanvasObject(Guid.NewGuid(), ObjectKinds.Erase, 0, 0, 1280, 720, EraseRadius: 12, EraseHardness: 1, ErasePoints: "10,10;20,20", EraseAfterStrokes: 0);
+        var bad = good with { EraseRadius = 0 };
+        Assert.True(Valid(good));
+        Assert.False(Valid(bad));
+        Assert.False(Valid(good with { ErasePoints = "x" }));
+        Assert.False(Valid(good with { EraseHardness = 2 }));
+    }
+
+    private static bool Valid(CanvasObject erase)
+    {
+        var project = new ProjectFile(1, 1280, 720, 12, new[] { Array.Empty<InkPoint[]>() },
+            FrameObjects: new[] { new[] { erase } });
+        try { ProjectStorage.Validate(project); return true; }
+        catch (InvalidDataException) { return false; }
+    }
+}

@@ -17,14 +17,15 @@ Inklapse is an early preview of a cross-platform animation editor. The current r
 
 ## What you can do
 
-- Draw with a Photoshop-style **Brush**: tip shapes, shape dynamics, scattering, color dynamics, transfer, texture, noise, dual brush, build-up and smoothing, with presets and a live preview. Also a hard **Pencil**, **Color Replacement** and **Mixer Brush**.
-- Erase with the **Eraser**, **Background Eraser** (removes one color) and **Magic Eraser** (removes an object or every stroke of a color). Right-click the canvas with an eraser to change its size.
-- Add shapes (rectangle, rounded rectangle, ellipse, line, **Polygon** with corner radius and star mode, **Custom Shape** with a picker of 14 shapes), editable text, images, and **gradients** (linear, radial, angle, reflected, with presets). The **Paint Bucket** fills objects, strokes or the page.
+- Draw with a Photoshop-style **Brush**: tip shapes, shape dynamics, scattering, color dynamics, transfer, texture, noise, dual brush, build-up and smoothing, with presets and a live preview. The Brush panel (**F5**) is dockable: float it or dock it beside the canvas. Also a hard **Pencil**, **Color Replacement** and **Mixer Brush**.
+- Erase with the **Eraser**, **Background Eraser** (removes one color) and **Magic Eraser** (removes an object or one continuous stroke). The Eraser leaves your strokes intact and hides what it passes over with a mask, so its edge is clean (hardness feathers it); undo brings the stroke back. Right-click the canvas with an eraser to change its size and hardness.
+- Add shapes (rectangle, rounded rectangle, ellipse, line, **Polygon** with corner radius and star mode, **Custom Shape** with a picker of 14 shapes), editable text, images, and **gradients** (linear, radial, angle, reflected, with presets). The **Paint Bucket** flood-fills the enclosed area under your click, beneath your line art (with adjustable gap closing); Alt+click recolours a stroke or object instead, and the Magic Eraser removes a fill.
 - Select with the Move tool and rectangular, elliptical, row and column marquees. Pick colors with the Eyedropper, pan with the Hand tool, zoom with the Zoom tool.
 - Arrange frame exposures in a stacked timeline. Drag blocks to move them, drag their edges to change duration, and use onion skin while drawing.
 - Put artwork on a persistent background, manage foreground and background colors with saved swatches, and undo or redo up to 100 edits.
 - Save editable `.inklapse` projects and export MP4/H.264 or WebM/VP9 video. The Windows MSI includes FFmpeg, so no separate encoder install is needed.
-- Dock or float the toolbox, canvas, history, and timeline panels. Use **F11** for full screen and **F12** for a focused, distraction-free drawing view.
+- Open **Edit → Settings** (**Ctrl+,**) for preferences, saved per user in `%AppData%\Inklapse\settings.json`; for now it can show the background in timeline frame previews.
+- Dock or float the toolbox, canvas, history, timeline and brush panels. Use **F11** for full screen and **F12** for a focused, distraction-free drawing view.
 
 ## Install and update
 
@@ -58,8 +59,8 @@ On some Windows machines, the SDK is installed at `$env:USERPROFILE\.dotnet\dotn
 
 | Project | What it holds |
 | --- | --- |
-| `src/Inklapse.Core` | UI-free logic: project model and validation, timeline math, undo history, brush engine, shape geometry, tool catalog, update checks. |
-| `src/Inklapse.Desktop` | The Avalonia app: `Shell` (window, dock, menus, styles), `Panels`, `Views` (canvas and timeline), `Dialogs`, `Rendering`, `Export`, `Updates`. |
+| `src/Inklapse.Core` | UI-free logic: project model and validation, timeline math, undo history, brush engine, shape geometry, flood fill, tool catalog, settings, update checks. |
+| `src/Inklapse.Desktop` | The Avalonia app: `Shell` (window, dock, menus, styles), `Panels`, `Views` (canvas and timeline), `Dialogs`, `Rendering`, `Export`, `Settings`, `Updates`. |
 | `src/Inklapse.Core.Tests` | xUnit tests for `Inklapse.Core`. |
 | `installer` and `scripts` | The WiX MSI project and the PowerShell packaging scripts. |
 
@@ -71,15 +72,15 @@ Create a `feature/feature-name` branch and open a pull request against `main`. K
 
 Releases are made by hand from a tagged commit on `main`, and only when requested. The app version comes from `VersionPrefix` and `VersionSuffix` in [`Inklapse.Desktop.csproj`](src/Inklapse.Desktop/Inklapse.Desktop.csproj); the MSI version is derived from it (`preview.N` becomes the MSI build number, so each preview must increase `N`).
 
-1. On a branch, bump `VersionSuffix` (for example `preview.7`), run `dotnet test Inklapse.sln`, and merge to `main`.
-2. Tag the merge commit and push the tag: `git tag v0.1.0-preview.7` then `git push origin v0.1.0-preview.7`.
+1. On a branch, bump `VersionSuffix` (for example `preview.8`), run `dotnet test Inklapse.sln`, and merge to `main`.
+2. Tag the merge commit and push the tag: `git tag v0.1.0-preview.8` then `git push origin v0.1.0-preview.8`.
 3. Run the **Windows build** workflow from the Actions tab (it is manual to conserve Actions minutes). It builds, tests, fetches the pinned FFmpeg, packages the self-contained app and produces `Inklapse-<version>-win-x64.msi` as a one-day artifact. Download it.
-4. Compute its checksum: `Get-FileHash Inklapse-0.1.0-preview.7-win-x64.msi -Algorithm SHA256`.
+4. Compute its checksum: `Get-FileHash Inklapse-0.1.0-preview.8-win-x64.msi -Algorithm SHA256`.
 5. Create the release, attaching the MSI (and, if FFmpeg changed, the source-materials files):
 
    ```powershell
-   gh release create v0.1.0-preview.7 "Inklapse-0.1.0-preview.7-win-x64.msi" --prerelease `
-     --title "Inklapse 0.1.0 Preview 7" --notes-file notes.md
+   gh release create v0.1.0-preview.8 "Inklapse-0.1.0-preview.8-win-x64.msi" --prerelease `
+     --title "Inklapse 0.1.0 Preview 8" --notes-file notes.md
    ```
 
    Mention the MSI SHA-256 in the notes, and keep the FFmpeg license/source paragraph from the previous release. Drop `--prerelease` for a final release.
