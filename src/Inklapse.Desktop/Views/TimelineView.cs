@@ -548,21 +548,13 @@ public sealed class TimelineView : Grid
         {
             base.Render(context);
             context.FillRectangle(Brushes.White, Bounds);
-            if (showBackground)
-            {
-                if (project.BackgroundObjects != null) DrawItems(context, project.BackgroundObjects, fills: true);
-                DrawLayer(context, project.Background ?? Array.Empty<InkPoint[]>(), project.BackgroundStyles ?? Array.Empty<InkStyle>(), project.BackgroundObjects);
-                if (project.BackgroundObjects != null) DrawItems(context, project.BackgroundObjects, fills: false);
-            }
-            if (project.FrameObjects != null) DrawItems(context, project.FrameObjects[frameIndex], fills: true);
+            if (showBackground) DrawLayer(context, project.Background ?? Array.Empty<InkPoint[]>(), project.BackgroundStyles ?? Array.Empty<InkStyle>(), project.BackgroundObjects);
             DrawLayer(context, project.Frames[frameIndex], project.StrokeStyles![frameIndex], project.FrameObjects?[frameIndex]);
-            if (project.FrameObjects != null) DrawItems(context, project.FrameObjects[frameIndex], fills: false);
         }
 
-        /// <summary>Draws the fills (beneath the strokes) or everything else (above them).</summary>
-        private void DrawItems(DrawingContext context, IEnumerable<CanvasObject> items, bool fills)
+        private void DrawItemsAt(DrawingContext context, List<CanvasObject> items, int strokeCount, int position)
         {
-            foreach (var item in items.Where(item => item.Kind != ObjectKinds.Erase && (item.Kind == ObjectKinds.Fill) == fills)) DrawItem(context, item);
+            foreach (var item in items.Where(item => ObjectKinds.StackPosition(item, strokeCount) == position)) DrawItem(context, item);
         }
 
         /// <summary>Draws one object scaled from the 1280x720 project space into the thumbnail.</summary>
@@ -598,9 +590,15 @@ public sealed class TimelineView : Grid
         }
 
         /// <summary>Draws strokes as simple round-capped line segments (no brush engine, for speed).</summary>
-        private void DrawLayer(DrawingContext context, InkPoint[][] strokes, InkStyle[] styles, IEnumerable<CanvasObject>? items) =>
-            EraseMasks.DrawLayer(context, items ?? Array.Empty<CanvasObject>(), strokes.Length, new Rect(Bounds.Size), 160,
-                (start, end) => DrawStrokes(context, strokes, styles, start, end));
+        private void DrawLayer(DrawingContext context, InkPoint[][] strokes, InkStyle[] styles, IEnumerable<CanvasObject>? items)
+        {
+            var all = (items ?? Array.Empty<CanvasObject>()).ToList();
+            var objects = all.Where(item => item.Kind != ObjectKinds.Erase).ToList();
+            var positions = ObjectStacking.Positions(objects, strokes.Length);
+            DrawItemsAt(context, objects, strokes.Length, 0);
+            EraseMasks.DrawLayer(context, all, strokes.Length, new Rect(Bounds.Size), 160, (start, end) =>
+                ObjectStacking.DrawRange(positions, start, end, (from, to) => DrawStrokes(context, strokes, styles, from, to), at => DrawItemsAt(context, objects, strokes.Length, at)));
+        }
 
         private void DrawStrokes(DrawingContext context, InkPoint[][] strokes, InkStyle[] styles, int start, int end)
         {

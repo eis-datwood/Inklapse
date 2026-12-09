@@ -205,9 +205,7 @@ public sealed class DrawingCanvas : Control
         context.FillRectangle(Brushes.White, page);
         using (context.PushClip(page))
         {
-            DrawObjects(context, backgroundObjects, page, fillLayer: true);
             DrawLayer(context, background, backgroundStyles, backgroundObjects, page);
-            DrawObjects(context, backgroundObjects, page);
             if (OnionSkin && !IsPlaying && !EditBackground)
             {
                 if (SelectedFrame > 0)
@@ -225,18 +223,14 @@ public sealed class DrawingCanvas : Control
             {
                 foreach (var frame in PlaybackTiming.ActiveFramesAt(PlaybackTick, Exposures))
                 {
-                    DrawObjects(context, objects[frame], page, fillLayer: true);
                     DrawLayer(context, frames[frame], styles[frame], objects[frame], page);
-                    DrawObjects(context, objects[frame], page);
                 }
             }
             else
             {
                 if (!EditBackground)
                 {
-                    DrawObjects(context, objects[SelectedFrame], page, fillLayer: true);
                     DrawLayer(context, frames[SelectedFrame], styles[SelectedFrame], objects[SelectedFrame], page);
-                    DrawObjects(context, objects[SelectedFrame], page);
                 }
                 if (Tool is DrawingTool.Eraser or DrawingTool.BackgroundEraser && eraserPreview is { } preview)
                 {
@@ -316,12 +310,16 @@ public sealed class DrawingCanvas : Control
         return new Rect(item.X, item.Y, item.Width, item.Height).Contains(local);
     }
 
-    /// <summary>Draws objects. Fills (paint bucket) are a separate layer, drawn first with <paramref name="fillLayer"/> so strokes sit on top.</summary>
-    private void DrawObjects(DrawingContext context, List<CanvasObject> items, Rect page, bool fillLayer = false)
+    /// <summary>
+    /// Draws objects: the ones that sit at <paramref name="position"/> among the layer's <paramref name="strokeCount"/> strokes, or, without a
+    /// position (onion skin), all of them except fills.
+    /// </summary>
+    private void DrawObjects(DrawingContext context, List<CanvasObject> items, Rect page, int strokeCount = 0, int? position = null)
     {
         foreach (var item in items)
         {
-            if (item.Kind == ObjectKinds.Erase || (item.Kind == ObjectKinds.Fill) != fillLayer) continue;
+            if (item.Kind == ObjectKinds.Erase) continue;
+            if (position is { } at ? ObjectKinds.StackPosition(item, strokeCount) != at : item.Kind == ObjectKinds.Fill) continue;
             var rect = ObjectRect(item, page);
             using var transform = context.PushTransform(ObjectTransform(item, rect));
             if (item.Kind is ObjectKinds.Image or ObjectKinds.Fill && item.PngBase64 != null)
@@ -358,13 +356,22 @@ public sealed class DrawingCanvas : Control
 
     private const int EraseMaskWidth = 1920;
 
-    /// <summary>Draws a layer's strokes with its eraser marks applied (see <see cref="EraseMasks"/>).</summary>
-    private void DrawLayer(DrawingContext context, List<List<Point>> content, List<InkStyle> layerStyles, List<CanvasObject> items, Rect page) =>
-        EraseMasks.DrawLayer(context, items, content.Count, page, EraseMaskWidth, (start, end) =>
-        {
-            var whole = start == 0 && end == content.Count;
-            DrawStrokes(context, whole ? content : content.GetRange(start, end - start), whole ? layerStyles : layerStyles.GetRange(start, end - start), page);
-        });
+    /// <summary>
+    /// Draws one layer bottom to top: objects behind everything, then the strokes (with eraser marks applied, see <see cref="EraseMasks"/>)
+    /// and the objects that were added in between, then objects in front.
+    /// </summary>
+    private void DrawLayer(DrawingContext context, List<List<Point>> content, List<InkStyle> layerStyles, List<CanvasObject> items, Rect page)
+    {
+        var count = content.Count;
+        var positions = ObjectStacking.Positions(items, count);
+        DrawObjects(context, items, page, count, 0);
+        EraseMasks.DrawLayer(context, items, count, page, EraseMaskWidth, (start, end) =>
+            ObjectStacking.DrawRange(positions, start, end, (from, to) =>
+            {
+                var whole = from == 0 && to == count;
+                DrawStrokes(context, whole ? content : content.GetRange(from, to - from), whole ? layerStyles : layerStyles.GetRange(from, to - from), page);
+            }, at => DrawObjects(context, items, page, count, at)));
+    }
 
     private void DrawStrokes(DrawingContext context, List<List<Point>> content, List<InkStyle> strokeStyles, Rect page, IBrush? overrideBrush = null)
     {
@@ -892,7 +899,8 @@ public sealed class DrawingCanvas : Control
     {
         var colors = ActiveGradientColors;
         var item = new CanvasObject(Guid.NewGuid(), ObjectKinds.Gradient, rect.X, rect.Y, rect.Width, rect.Height,
-            Color: colors[0], EndColor: colors[^1], GradientType: GradientType, GradientStops: GradientCatalog.FormatStops(colors));
+            Color: colors[0], EndColor: colors[^1], GradientType: GradientType, GradientStops: GradientCatalog.FormatStops(colors),
+            StackAfter: strokes.Count);
         currentObjects.Add(item);
         SelectedObjectId = item.Id;
         history.Record("Add gradient", Capture());
@@ -1154,7 +1162,7 @@ public sealed class DrawingCanvas : Control
         var y = Math.Min(position.Y, DocumentHeight - 20);
         var scale = Math.Min(1, Math.Min(640.0 / pixelWidth, 360.0 / pixelHeight));
         scale = Math.Min(scale, Math.Min((DocumentWidth - x) / pixelWidth, (DocumentHeight - y) / pixelHeight));
-        var item = new CanvasObject(Guid.NewGuid(), "Image", x, y, Math.Max(10, pixelWidth * scale), Math.Max(10, pixelHeight * scale), PngBase64: Convert.ToBase64String(png));
+        var item = new CanvasObject(Guid.NewGuid(), "Image", x, y, Math.Max(10, pixelWidth * scale), Math.Max(10, pixelHeight * scale), PngBase64: Convert.ToBase64String(png), StackAfter: strokes.Count);
         currentObjects.Add(item);
         SelectedObjectId = item.Id;
         Tool = DrawingTool.Select;
@@ -1238,8 +1246,12 @@ public sealed class DrawingCanvas : Control
     private void ShiftErasures(int strokeIndex, int delta)
     {
         for (var i = 0; i < currentObjects.Count; i++)
+        {
             if (currentObjects[i] is { Kind: ObjectKinds.Erase } mark && mark.EraseAfterStrokes > strokeIndex)
                 currentObjects[i] = mark with { EraseAfterStrokes = Math.Max(strokeIndex, mark.EraseAfterStrokes + delta) };
+            else if (currentObjects[i] is { Kind: ObjectKinds.Gradient or ObjectKinds.Image, StackAfter: { } stack } layered && stack > strokeIndex && stack != ObjectKinds.InFront)
+                currentObjects[i] = layered with { StackAfter = Math.Max(strokeIndex, stack + delta) };
+        }
     }
 
     private void EraseAlong(Point point)

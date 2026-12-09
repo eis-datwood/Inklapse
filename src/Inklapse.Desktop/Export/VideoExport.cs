@@ -175,52 +175,45 @@ public static class VideoExport
             surface.Restore();
         }
 
-        /// <summary>Paint-bucket fills sit beneath the strokes of their layer.</summary>
-        private void DrawFills(IEnumerable<CanvasObject>? items)
-        {
-            if (linesOnly || items == null) return;
-            foreach (var item in items.Where(item => item.Kind == ObjectKinds.Fill)) DrawObject(item);
-        }
+        private void DrawBackground() =>
+            DrawLayer(project.Background ?? Array.Empty<InkPoint[]>(), index => project.BackgroundStyles![index], project.BackgroundObjects);
 
-        private void DrawBackground()
-        {
-            DrawFills(project.BackgroundObjects);
-            if (project.Background != null)
-                DrawStrokesErased(project.Background, index => project.BackgroundStyles![index], project.BackgroundObjects);
-            if (project.BackgroundObjects != null)
-                foreach (var item in project.BackgroundObjects.Where(item => item.Kind is not (ObjectKinds.Fill or ObjectKinds.Erase))) DrawObject(item);
-        }
-
-        private void DrawFrame(int frameIndex)
-        {
-            DrawFills(project.FrameObjects?[frameIndex]);
-            DrawStrokesErased(project.Frames[frameIndex], index => project.StrokeStyles?[frameIndex][index] ?? new InkStyle("#161923", 3), project.FrameObjects?[frameIndex]);
-            if (project.FrameObjects != null)
-                foreach (var item in project.FrameObjects[frameIndex].Where(item => item.Kind is not (ObjectKinds.Fill or ObjectKinds.Erase))) DrawObject(item);
-        }
+        private void DrawFrame(int frameIndex) =>
+            DrawLayer(project.Frames[frameIndex], index => project.StrokeStyles?[frameIndex][index] ?? new InkStyle("#161923", 3), project.FrameObjects?[frameIndex]);
 
         /// <summary>
-        /// Draws a layer's strokes. Eraser marks are applied in the order they were made: each one cuts away only the strokes
-        /// that existed at the time, so strokes drawn after an erase stay visible.
+        /// Draws one layer bottom to top: objects behind everything, then the strokes with other objects slotted in where they were
+        /// added, then objects in front. Eraser marks are applied in the order they were made: each cuts away only what existed at the
+        /// time, so strokes drawn after an erase stay visible.
         /// </summary>
-        private void DrawStrokesErased(InkPoint[][] strokes, Func<int, InkStyle> styleOf, IEnumerable<CanvasObject>? items)
+        private void DrawLayer(InkPoint[][] strokes, Func<int, InkStyle> styleOf, IEnumerable<CanvasObject>? items)
         {
-            var marks = (items ?? Enumerable.Empty<CanvasObject>()).Where(item => item.Kind == ObjectKinds.Erase)
+            var all = (items ?? Enumerable.Empty<CanvasObject>()).ToList();
+            var objects = all.Where(item => item.Kind != ObjectKinds.Erase && (!linesOnly || IsLine(item, strokes.Length))).ToList();
+            var marks = all.Where(item => item.Kind == ObjectKinds.Erase)
                 .OrderBy(mark => ErasePath.StrokesAffected(mark.EraseAfterStrokes, strokes.Length)).ToList();
-            if (marks.Count == 0)
-            {
-                for (var index = 0; index < strokes.Length; index++) DrawStroke(strokes[index], styleOf(index));
-                return;
-            }
-            surface.SaveLayer();
+
+            DrawObjectsAt(objects, strokes.Length, 0);
+            if (marks.Count > 0) surface.SaveLayer();
             var next = 0;
             for (var index = 0; index < strokes.Length; index++)
             {
                 while (next < marks.Count && ErasePath.StrokesAffected(marks[next].EraseAfterStrokes, strokes.Length) <= index) EraseRenderer.Apply(surface, marks[next++]);
+                if (index > 0) DrawObjectsAt(objects, strokes.Length, index);
                 DrawStroke(strokes[index], styleOf(index));
             }
             while (next < marks.Count) EraseRenderer.Apply(surface, marks[next++]);
-            surface.Restore();
+            if (strokes.Length > 0) DrawObjectsAt(objects, strokes.Length, strokes.Length);
+            if (marks.Count > 0) surface.Restore();
+        }
+
+        /// <summary>For the paint bucket: only things that act as lines count. Fills and gradients never do, and neither do images behind the strokes.</summary>
+        private static bool IsLine(CanvasObject item, int strokeCount) =>
+            item.Kind == ObjectKinds.Text || (item.Kind == ObjectKinds.Image && ObjectKinds.StackPosition(item, strokeCount) > 0);
+
+        private void DrawObjectsAt(List<CanvasObject> objects, int strokeCount, int position)
+        {
+            foreach (var item in objects.Where(item => ObjectKinds.StackPosition(item, strokeCount) == position)) DrawObject(item);
         }
 
         // ---- Objects (image / text / gradient) ----
