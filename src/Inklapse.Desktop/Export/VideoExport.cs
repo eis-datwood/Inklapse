@@ -1,0 +1,283 @@
+using System.Diagnostics;
+using System.Globalization;
+using SkiaSharp;
+
+namespace Inklapse.Desktop.Export;
+
+public static class VideoExport
+{
+    public static int DeliveryFrameRate(double animationFps) => animationFps > 30 ? 60 : 30;
+    public static string BundledEncoderPath => Path.Combine(AppContext.BaseDirectory, "tools", OperatingSystem.IsWindows() ? "ffmpeg.exe" : "ffmpeg");
+    public static string ResolveEncoder()
+    {
+        if (File.Exists(BundledEncoderPath)) return BundledEncoderPath;
+        if (System.Environment.GetEnvironmentVariable("PATH") is { } path)
+        {
+            var executable = OperatingSystem.IsWindows() ? "ffmpeg.exe" : "ffmpeg";
+            foreach (var directory in path.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
+            {
+                var candidate = Path.Combine(directory, executable);
+                if (File.Exists(candidate)) return candidate;
+            }
+        }
+        throw new FileNotFoundException("FFmpeg is unavailable in this build. Install it for development, or use a packaged Inklapse release.", BundledEncoderPath);
+    }
+    /// <summary>The Skia equivalent of <see cref="GradientBrushes"/>, so exported video matches the canvas.</summary>
+    private static SKShader GradientShader(CanvasObject item, SKRect rect)
+    {
+        var colors = GradientCatalog.ColorsOf(item);
+        if (item.GradientType == "Reflected") colors = GradientCatalog.Mirrored(colors);
+        var skColors = colors.Select(SKColor.Parse).ToArray();
+        var center = new SKPoint(rect.MidX, rect.MidY);
+        switch (item.GradientType)
+        {
+            case "Radial":
+                return SKShader.CreateRadialGradient(new SKPoint(0, 0), 1f, skColors, null, SKShaderTileMode.Clamp,
+                    SKMatrix.CreateScale(rect.Width / 2, rect.Height / 2).PostConcat(SKMatrix.CreateTranslation(center.X, center.Y)));
+            case "Angle":
+                return SKShader.CreateSweepGradient(center, skColors, null, SKShaderTileMode.Clamp, 0, 360,
+                    SKMatrix.CreateRotationDegrees(-90, center.X, center.Y));
+            default:
+                return SKShader.CreateLinearGradient(new SKPoint(rect.Left, rect.Top), new SKPoint(rect.Right, rect.Bottom), skColors, null, SKShaderTileMode.Clamp);
+        }
+    }
+
+    public static async Task Export(ProjectFile project, string path, bool webm, int width, int crf, string encoder)
+    {
+        ProjectStorage.Validate(project);
+        var height = width * 9 / 16;
+        var temp = path + "." + Guid.NewGuid().ToString("N") + (webm ? ".webm" : ".mp4");
+        var info = BuildEncoderStartInfo(project, encoder, webm, crf, temp);
+        using var process = Process.Start(info) ?? throw new IOException("Could not start FFmpeg.");
+        var errors = process.StandardError.ReadToEndAsync();
+        var images = new Dictionary<Guid, SKBitmap>();
+        try
+        {
+            await PipeFrames(project, process, images, width, height);
+            process.StandardInput.Close();
+            await process.WaitForExitAsync();
+            var error = await errors;
+            if (process.ExitCode != 0) throw new IOException("FFmpeg failed: " + error);
+            File.Move(temp, path, true);
+        }
+        finally
+        {
+            foreach (var image in images.Values) image.Dispose();
+            if (!process.HasExited) { process.Kill(true); await process.WaitForExitAsync(); }
+            if (File.Exists(temp)) File.Delete(temp);
+        }
+    }
+
+    // ---- FFmpeg process setup ----
+
+    /// <summary>Builds the ffmpeg command line: PNG frames in on stdin, H.264 (mp4) or VP9 (webm) out to <paramref name="output"/>.</summary>
+    private static ProcessStartInfo BuildEncoderStartInfo(ProjectFile project, string encoder, bool webm, int crf, string output)
+    {
+        var info = new ProcessStartInfo(encoder) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardError = true };
+        var inputFrameRate = project.Fps.ToString(CultureInfo.InvariantCulture);
+        var deliveryFrameRate = DeliveryFrameRate(project.Fps).ToString(CultureInfo.InvariantCulture);
+        foreach (var arg in new[] { "-y", "-loglevel", "error", "-f", "image2pipe", "-vcodec", "png", "-framerate", inputFrameRate, "-i", "pipe:0", "-vf", "fps=" + deliveryFrameRate, "-an", "-c:v", webm ? "libvpx-vp9" : "libx264", "-crf", crf.ToString(CultureInfo.InvariantCulture), "-pix_fmt", "yuv420p", "-r", deliveryFrameRate, "-fps_mode", "cfr", "-g", (DeliveryFrameRate(project.Fps) * 2).ToString(CultureInfo.InvariantCulture) })
+            info.ArgumentList.Add(arg);
+        if (webm) { info.ArgumentList.Add("-b:v"); info.ArgumentList.Add("0"); }
+        else
+        {
+            foreach (var arg in new[] { "-profile:v", "baseline", "-bf", "0", "-movflags", "+faststart" })
+                info.ArgumentList.Add(arg);
+        }
+        info.ArgumentList.Add(output);
+        return info;
+    }
+
+    /// <summary>Renders every timeline tick and writes each frame as a PNG to the encoder's stdin.</summary>
+    private static async Task PipeFrames(ProjectFile project, Process process, Dictionary<Guid, SKBitmap> images, int width, int height)
+    {
+        using var bitmap = new SKBitmap(width, height);
+        using var surface = new SKCanvas(bitmap);
+        using var paint = new SKPaint { IsAntialias = true, StrokeCap = SKStrokeCap.Round };
+        var renderer = new FrameRenderer(project, surface, paint, images);
+        var clips = PlaybackTiming.Exposures(project);
+        for (var tick = 0; tick < PlaybackTiming.TotalTicks(clips); tick++)
+        {
+            renderer.DrawTick(tick, clips, width);
+            using var image = SKImage.FromBitmap(bitmap);
+            using var data = image.Encode(SKEncodedImageFormat.Png, 100);
+            var png = data.ToArray();
+            await process.StandardInput.BaseStream.WriteAsync(png);
+        }
+    }
+
+    // ---- Frame rendering ----
+
+    /// <summary>Draws one timeline tick (background, then every active frame's strokes and objects) onto a Skia canvas.</summary>
+    private sealed class FrameRenderer(ProjectFile project, SKCanvas surface, SKPaint paint, Dictionary<Guid, SKBitmap> images)
+    {
+        public void DrawTick(int tick, FrameExposure[] clips, int outputWidth)
+        {
+            surface.Clear(SKColors.White);
+            surface.Save();
+            surface.Scale((float)outputWidth / project.Width);
+            DrawBackground();
+            foreach (var frameIndex in PlaybackTiming.ActiveFramesAt(tick, clips))
+                DrawFrame(frameIndex);
+            surface.Restore();
+        }
+
+        private void DrawBackground()
+        {
+            if (project.Background != null)
+                for (var backgroundIndex = 0; backgroundIndex < project.Background.Length; backgroundIndex++)
+                    DrawStroke(project.Background[backgroundIndex], project.BackgroundStyles![backgroundIndex]);
+            if (project.BackgroundObjects != null)
+                foreach (var item in project.BackgroundObjects) DrawObject(item);
+        }
+
+        private void DrawFrame(int frameIndex)
+        {
+            for (var strokeIndex = 0; strokeIndex < project.Frames[frameIndex].Length; strokeIndex++)
+            {
+                var stroke = project.Frames[frameIndex][strokeIndex];
+                var style = project.StrokeStyles?[frameIndex][strokeIndex] ?? new InkStyle("#161923", 3);
+                DrawStroke(stroke, style);
+            }
+            if (project.FrameObjects != null)
+                foreach (var item in project.FrameObjects[frameIndex]) DrawObject(item);
+        }
+
+        // ---- Objects (image / text / gradient) ----
+
+        private void DrawObject(CanvasObject item)
+        {
+            var rect = new SKRect((float)item.X, (float)item.Y, (float)(item.X + item.Width), (float)(item.Y + item.Height));
+            surface.Save();
+            surface.RotateDegrees((float)item.Rotation, rect.MidX, rect.MidY);
+            if (item.Kind == "Image" && item.PngBase64 != null) DrawImageObject(item, rect);
+            else if (item.Kind == "Text") DrawTextObject(item, rect);
+            else if (item.Kind == "Gradient") DrawGradientObject(item, rect);
+            surface.Restore();
+        }
+
+        /// <summary>Draws an embedded PNG, decoding it once and caching it by object id.</summary>
+        private void DrawImageObject(CanvasObject item, SKRect rect)
+        {
+            if (!images.TryGetValue(item.Id, out var bitmapImage))
+            {
+                bitmapImage = SKBitmap.Decode(Convert.FromBase64String(item.PngBase64!)) ?? throw new InvalidDataException("Could not decode embedded image.");
+                images[item.Id] = bitmapImage;
+            }
+            surface.DrawBitmap(bitmapImage, rect);
+        }
+
+        /// <summary>Draws multi-line text clipped to the object's rectangle.</summary>
+        private void DrawTextObject(CanvasObject item, SKRect rect)
+        {
+            using var typeface = SKTypeface.FromFamilyName(item.FontFamily);
+            using var font = new SKFont(typeface, (float)item.FontSize);
+            paint.Color = SKColor.Parse(item.Color);
+            paint.Style = SKPaintStyle.Fill;
+            surface.Save();
+            surface.ClipRect(rect);
+            var y = (float)(item.Y + item.FontSize);
+            foreach (var line in (item.Text ?? "").Split('\n'))
+            {
+                surface.DrawText(line, (float)item.X, y, font, paint);
+                y += (float)(item.FontSize * 1.2);
+                if (y > rect.Bottom + item.FontSize) break;
+            }
+            surface.Restore();
+        }
+
+        private void DrawGradientObject(CanvasObject item, SKRect rect)
+        {
+            using var shader = GradientShader(item, rect);
+            using var gradientPaint = new SKPaint { IsAntialias = true, Shader = shader };
+            surface.DrawRect(rect, gradientPaint);
+        }
+
+        // ---- Strokes ----
+
+        private void DrawStroke(InkPoint[] stroke, InkStyle style)
+        {
+            if (style.Brush != null) DrawBrushStroke(stroke, style);
+            else DrawPlainStroke(stroke, style);
+        }
+
+        /// <summary>Draws a dab-based brush stroke into an opacity layer, then applies any texture masks to that layer.</summary>
+        private void DrawBrushStroke(InkPoint[] stroke, InkStyle style)
+        {
+            var dabs = BrushEngine.Generate(stroke.Select(p => (p.X, p.Y)).ToList(), style);
+            using var layer = new SKPaint { Color = new SKColor(255, 255, 255, (byte)Math.Round(255 * BrushEngine.GroupOpacity(style))) };
+            surface.SaveLayer(layer);
+            foreach (var dab in dabs) DrawDab(dab, style);
+            ApplyTextureMasks(style);
+            surface.Restore();
+        }
+
+        /// <summary>Draws one brush dab: a custom outline shape, or a (soft) radial-gradient circle.</summary>
+        private void DrawDab(Stamp dab, InkStyle style)
+        {
+            surface.Save();
+            surface.Translate((float)dab.X, (float)dab.Y);
+            surface.RotateDegrees((float)dab.Angle);
+            surface.Scale((float)(dab.Diameter / 2), (float)(dab.Diameter / 2 * dab.Roundness));
+            var dabColor = new SKColor(dab.R, dab.G, dab.B, (byte)Math.Round(255 * dab.Alpha));
+            if (dab.Shape != 0) DrawShapeDab(dab, dabColor);
+            else DrawRoundDab(style, dabColor);
+            surface.Restore();
+        }
+
+        private void DrawShapeDab(Stamp dab, SKColor dabColor)
+        {
+            using var shapePath = new SKPath();
+            var outline = BrushCatalog.ShapePoints(dab.Shape)!;
+            shapePath.MoveTo((float)outline[0].X, (float)outline[0].Y);
+            for (var p = 1; p < outline.Length; p++) shapePath.LineTo((float)outline[p].X, (float)outline[p].Y);
+            shapePath.Close();
+            using var solid = new SKPaint { IsAntialias = true, Style = SKPaintStyle.Fill, Color = dabColor };
+            surface.DrawPath(shapePath, solid);
+        }
+
+        private void DrawRoundDab(InkStyle style, SKColor dabColor)
+        {
+            var edge = (float)Math.Clamp(style.Hardness, 0, 0.98);
+            using var shader = SKShader.CreateRadialGradient(new SKPoint(0, 0), 1f,
+                new[] { dabColor, dabColor, dabColor.WithAlpha(0) }, new[] { 0f, edge, 1f }, SKShaderTileMode.Clamp);
+            using var dabPaint = new SKPaint { IsAntialias = true, Style = SKPaintStyle.Fill, Shader = style.Hardness >= 0.99 ? null : shader, Color = dabColor };
+            surface.DrawCircle(0, 0, 1, dabPaint);
+        }
+
+        /// <summary>Multiplies the current layer by each tiled texture mask (DstIn blend).</summary>
+        private void ApplyTextureMasks(InkStyle style)
+        {
+            foreach (var maskData in TextureMasks.For(style.Brush))
+            {
+                using var maskBitmap = new SKBitmap(new SKImageInfo(TextureMasks.Size, TextureMasks.Size, SKColorType.Alpha8, SKAlphaType.Premul));
+                System.Runtime.InteropServices.Marshal.Copy(maskData, 0, maskBitmap.GetPixels(), maskData.Length);
+                using var maskShader = SKShader.CreateBitmap(maskBitmap, SKShaderTileMode.Repeat, SKShaderTileMode.Repeat);
+                using var maskPaint = new SKPaint { Shader = maskShader, BlendMode = SKBlendMode.DstIn };
+                surface.DrawRect(0, 0, project.Width, project.Height, maskPaint);
+            }
+        }
+
+        /// <summary>Draws a plain pen stroke; soft strokes are built from two faint wide layers plus a core layer.</summary>
+        private void DrawPlainStroke(InkPoint[] stroke, InkStyle style)
+        {
+            var color = SKColor.Parse(style.Color);
+            var soft = style.Hardness < 0.99;
+            using var path = new SKPath();
+            path.MoveTo((float)stroke[0].X, (float)stroke[0].Y);
+            for (var i = 1; i < stroke.Length; i++) path.LineTo((float)stroke[i].X, (float)stroke[i].Y);
+            if (soft) { DrawStrokeLayer(stroke, path, color, style, 1, 0.12); DrawStrokeLayer(stroke, path, color, style, 0.76, 0.25); }
+            DrawStrokeLayer(stroke, path, color, style, soft ? 0.3 + 0.7 * style.Hardness : 1, soft ? 0.63 : 1);
+        }
+
+        private void DrawStrokeLayer(InkPoint[] stroke, SKPath path, SKColor color, InkStyle style, double widthFactor, double opacity)
+        {
+            paint.Color = color.WithAlpha((byte)Math.Round(255 * style.Opacity * opacity));
+            paint.StrokeWidth = (float)(style.Width * widthFactor);
+            paint.Style = stroke.Length == 1 ? SKPaintStyle.Fill : SKPaintStyle.Stroke;
+            paint.StrokeJoin = SKStrokeJoin.Round;
+            if (stroke.Length == 1) surface.DrawCircle((float)stroke[0].X, (float)stroke[0].Y, paint.StrokeWidth / 2, paint);
+            else surface.DrawPath(path, paint);
+        }
+    }
+}

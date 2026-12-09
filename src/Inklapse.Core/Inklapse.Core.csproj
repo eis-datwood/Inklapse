@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>Inklapse.Core</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <Using Include="Inklapse.Core.Brushes" />
+    <Using Include="Inklapse.Core.Model" />
+    <Using Include="Inklapse.Core.Projects" />
+    <Using Include="Inklapse.Core.Timeline" />
+    <Using Include="Inklapse.Core.Tools" />
+  </ItemGroup>
+</Project>

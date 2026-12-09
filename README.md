@@ -1,57 +1,87 @@
-# Inklapse
+<div align="center">
+  <img src="src/Inklapse.Desktop/Assets/AppIcon.png" alt="Inklapse app icon" width="132" height="132">
 
-A cross-platform 2D animation desktop app, starting with a minimal Avalonia workspace.
+  # Inklapse
 
-Requires the .NET 10 SDK.
+  **Draw, time, and export 2D animations on your desktop.**
 
-Run:
-    dotnet run --project src/Inklapse.Desktop
+  [![Latest release](https://img.shields.io/github/v/release/eis-datwood/Inklapse?include_prereleases&label=latest%20release)](https://github.com/eis-datwood/Inklapse/releases)
+  ![.NET 10](https://img.shields.io/badge/.NET-10-512BD4)
+  ![Avalonia 12](https://img.shields.io/badge/Avalonia-12-5B2CF4)
+  ![Windows MSI](https://img.shields.io/badge/Windows-MSI-0078D4)
 
-Build:
-    dotnet build Inklapse.sln
+  [Download for Windows](https://github.com/eis-datwood/Inklapse/releases) · [Report an issue](https://github.com/eis-datwood/Inklapse/issues)
+</div>
 
-The editor defaults to dark mode and provides a white 1280 x 720 drawing page. Drag with the left mouse button to draw pencil strokes. Undo, Redo, and Clear operate on the current session; Clear can be undone. Resizing fits the page without changing artwork coordinates. Use Open, Save, or Save as for .inklapse projects.
+Inklapse is an early preview of a cross-platform animation editor. The current release is a Windows MSI. The app runs on .NET 10 with Avalonia; macOS and Linux packages are planned.
 
-The GitHub Actions workflow runs only when started manually, so pushes to the feature branch do not spend Actions credits. It builds a single Windows MSI with the self-contained app, pinned FFmpeg executable, its GPLv3 license, FFmpeg source archive, and provenance notice. The MSI artifact is retained for one day. The bundled encoder supports MP4/H.264 and WebM/VP9 export. This remains a development artifact until the external codec source and build inputs are reviewed for release. macOS and Linux CI builds are paused to conserve GitHub Actions usage. Interactive drawing and platform behavior still need manual testing.
+## What you can do
 
-If Windows cannot find an installed SDK, check your user installation:
-    & "$env:USERPROFILE\.dotnet\dotnet.exe" --list-sdks
+- Draw with a Photoshop-style **Brush**: tip shapes, shape dynamics, scattering, color dynamics, transfer, texture, noise, dual brush, build-up and smoothing, with presets and a live preview. Also a hard **Pencil**, **Color Replacement** and **Mixer Brush**.
+- Erase with the **Eraser**, **Background Eraser** (removes one color) and **Magic Eraser** (removes an object or every stroke of a color). Right-click the canvas with an eraser to change its size.
+- Add shapes (rectangle, rounded rectangle, ellipse, line, **Polygon** with corner radius and star mode, **Custom Shape** with a picker of 14 shapes), editable text, images, and **gradients** (linear, radial, angle, reflected, with presets). The **Paint Bucket** fills objects, strokes or the page.
+- Select with the Move tool and rectangular, elliptical, row and column marquees. Pick colors with the Eyedropper, pan with the Hand tool, zoom with the Zoom tool.
+- Arrange frame exposures in a stacked timeline. Drag blocks to move them, drag their edges to change duration, and use onion skin while drawing.
+- Put artwork on a persistent background, manage foreground and background colors with saved swatches, and undo or redo up to 100 edits.
+- Save editable `.inklapse` projects and export MP4/H.264 or WebM/VP9 video. The Windows MSI includes FFmpeg, so no separate encoder install is needed.
+- Dock or float the toolbox, canvas, history, and timeline panels. Use **F11** for full screen and **F12** for a focused, distraction-free drawing view.
 
-Use that executable in place of dotnet, or add its directory to your PATH.
+## Install and update
 
-Use feature/feature-name for working branches and open a pull request targeting main.
+Download the MSI from [GitHub Releases](https://github.com/eis-datwood/Inklapse/releases). Run it and launch Inklapse from the Start menu. Windows may ask you to choose Inklapse as the default app for `.inklapse` files. The installer is currently unsigned, so Windows may show a publisher warning.
 
+Inklapse checks GitHub for a newer release a few seconds after it starts, and **Help → Check for updates** checks on demand. When a newer release exists you can view it or choose **Download and install**: the app asks about unsaved changes, downloads the MSI, verifies its SHA-256 checksum against the one GitHub publishes, then closes and runs the installer, which replaces the old version.
 
-History: select an entry in the History panel to restore that state. Undo uses Ctrl+Z (Cmd+Z on macOS); redo uses Ctrl+Y or Ctrl+Shift+Z (Cmd equivalents on macOS). Drawing after undo replaces the redo history. History is session-only.
+## Quick start
 
-Animation: use + Frame for a blank frame, Duplicate to copy the selected drawing, and Delete frame to remove it (at least one remains). Select a timeline frame to edit it. New projects start at 3 FPS; existing projects keep their saved FPS. Play loops at 1-60 FPS; selecting a frame stops playback. Onion skin shows neighboring frame artwork and is hidden during playback. Frame edits share undo history. Export is available from File > Export video.
+1. Choose a tool from the left toolbox, or press its key: **V** Move, **M** Marquee, **B** Brush, **E** Eraser, **G** Gradient, **T** Text, **U** Shapes, **I** Eyedropper, **H** Hand, **Z** Zoom. Right-click a tool, or click the active one, to open its hidden tools. The bar under the menu shows the active tool's settings. Click the overlapping color squares to manage foreground and background colors; **X** swaps them and **D** resets them. **F5** opens the full Brush panel.
+2. Draw on the canvas. Add or duplicate frames in the timeline, then drag exposure blocks or their edges to set when artwork appears. Click the background row to edit artwork visible on every frame.
+3. Play the animation, save it as an `.inklapse` project, or choose **File → Export video**. New projects start at 3 FPS; you can change FPS in the editor.
 
-Project files: Open (Ctrl/Cmd+O), Save (Ctrl/Cmd+S), Save as (Ctrl/Cmd+Shift+S). The app also opens a .inklapse project passed as its first command-line argument, ready for a future Windows file association. The versioned .inklapse format stores all frames, strokes, fixed canvas dimensions, and FPS. History and onion-skin preferences are session-only. A dot beside the filename marks changes; opening another file or closing offers Save, Discard, and Cancel. Save writes a temporary sibling file before replacing the destination. Current limits are 64 MB, 10,000 frames, and 2 million points.
+Use **Ctrl+Z** to undo and **Ctrl+Y** or **Ctrl+Shift+Z** to redo (use **Cmd** on macOS). **F11** toggles full screen, **F12** toggles focused editing, and **Escape** leaves focused editing. **Ctrl+mouse wheel** zooms the canvas or timeline under the pointer. **Alt+Enter** or a right-click on a selected object opens its properties.
 
-The menu bar provides File (New/Open/Save/Save as/Exit), Edit (Undo/Redo/Clear frame), Animation (playback, frame navigation and edits), and View (onion skin/history panel). Ctrl/Cmd+N starts a new animation with an unsaved-change prompt.
+If a floating panel goes missing or the layout becomes awkward, choose **View → Reset panel layout** to restore the default arrangement.
 
-Video export: File > Export video offers MP4/H.264 or WebM/VP9, 720p/1080p, and quality presets. It preserves the project FPS timing and delivers a 30 or 60 FPS video with held frames repeated for player compatibility. One loop is exported without audio or onion skin. For development, install FFmpeg on PATH; packaged builds look for a bundled executable. Encoding runs in the background; the dialog remains open until encoding finishes. FPS stays editable during playback; changing it stops playback.
+## Build from source
 
-Frame timing: select a frame and set Hold (ticks). At the default 3 FPS, 6 ticks holds that drawing for two seconds. Holds are saved and included in playback and video export; older projects default to one tick per frame.
+Install the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0), then run:
 
-Windows packaging: run `./scripts/fetch-ffmpeg-windows.ps1` to download and SHA-256 verify the pinned GPLv3 FFmpeg build, then run `./scripts/package.ps1 -FfmpegBinary artifacts/ffmpeg-input/ffmpeg.exe -FfmpegSourceArchive artifacts/ffmpeg-input/FFmpeg-79619c55e3882426a7e511c5e41186c4ba3b2e12-source.zip -FfmpegLicense artifacts/ffmpeg-input/FFmpeg-LICENSE.txt -FfmpegNotice artifacts/ffmpeg-input/FFmpeg-NOTICE.txt`. The published folder contains `tools/ffmpeg.exe` and `licenses/` with the license, FFmpeg source archive, and provenance notice. The FFmpeg source archive does not include the source for all external libraries linked into this build; collect and review those matching sources and build inputs before making a public release. Ordinary Rider builds can use an FFmpeg executable on PATH or copy the pinned one into `bin/.../tools/`.
+```powershell
+dotnet restore Inklapse.sln
+dotnet run --project src/Inklapse.Desktop/Inklapse.Desktop.csproj
+dotnet test Inklapse.sln
+```
 
-Windows MSI: after packaging, run `./scripts/build-msi.ps1`. The single-file installer is written to `artifacts/installer/Inklapse-<version>-win-x64.msi`. It installs the self-contained app and FFmpeg, adds a Start menu shortcut, and registers Inklapse as a handler for `.inklapse` files. Windows may ask the user to choose it as the default app. The MSI uses pinned WiX Toolset v5, which predates the v6 maintenance fee and is out of community support; upgrade the installer tool before a long-term release. The MSI version uses `VersionPrefix`; the preview suffix appears in the filename.
+On some Windows machines, the SDK is installed at `$env:USERPROFILE\.dotnet\dotnet.exe`; use that executable if `dotnet` cannot find the SDK. Development builds can use FFmpeg on `PATH` for video export. Packaged builds use their bundled `tools/ffmpeg.exe`. If the app closes unexpectedly, unhandled errors are written to `%AppData%\Inklapse\crash.log`.
 
-To test locally, double-click the MSI in `artifacts/installer`, complete the install, open Inklapse from Start, and check that File > Export video produces an MP4. Right-click a `.inklapse` project and use **Open with > Inklapse** if Windows has not selected it as the default. Uninstall through Windows Settings > Installed apps. The MSI is unsigned, so Windows may show a publisher warning. `build-msi.ps1` embeds its cabinets in the single MSI file.
+## Project layout
 
-Development export uses tools/ffmpeg beside the app when packaged, then an FFmpeg executable on PATH. If neither exists, the export dialog reports the missing encoder without crashing. FFmpeg 9.1 was used to verify a short MP4 export locally.
+| Project | What it holds |
+| --- | --- |
+| `src/Inklapse.Core` | UI-free logic: project model and validation, timeline math, undo history, brush engine, shape geometry, tool catalog, update checks. |
+| `src/Inklapse.Desktop` | The Avalonia app: `Shell` (window, dock, menus, styles), `Panels`, `Views` (canvas and timeline), `Dialogs`, `Rendering`, `Export`, `Updates`. |
+| `src/Inklapse.Core.Tests` | xUnit tests for `Inklapse.Core`. |
+| `installer` and `scripts` | The WiX MSI project and the PowerShell packaging scripts. |
 
-Drawing tools: choose Pencil, Line, Rectangle, or Ellipse from the Tools panel. Set stroke width and choose a color preset, or click Choose color for a visual spectrum, hue slider, RGB/HSV controls, and hex entry. New strokes keep their own color and width when saved or exported. The timeline displays held frames as wider blocks; Hold (ticks) remains the precise duration control.
+## Contributing
 
-The Tools panel now has vector icons and direct color swatches. Edit background draws persistent artwork that appears on every frame; turn it off to edit the selected frame. The background is saved in .inklapse files and included in video export. The timeline separates the background from foreground exposures; a frame's Hold (ticks) sets when the following foreground drawing starts.
+Create a `feature/feature-name` branch and open a pull request against `main`. Keep new logic that does not need the UI in `Inklapse.Core` with tests.
 
-The drawing workspace uses a compact icon rail with a Brushes flyout containing stroke previews, size, opacity, and color. Fine liner, Hard round, Marker, and Broad stroke presets set real stroke size and opacity. The selected preset highlight clears when size or opacity is customized. Opacity is saved per stroke and used in video export.
+## Creating a release
 
-## Versioning and releases
+Releases are made by hand from a tagged commit on `main`, and only when requested. The app version comes from `VersionPrefix` and `VersionSuffix` in [`Inklapse.Desktop.csproj`](src/Inklapse.Desktop/Inklapse.Desktop.csproj); the MSI version is derived from it (`preview.N` becomes the MSI build number, so each preview must increase `N`).
 
-The application version has one source of truth: `VersionPrefix` and `VersionSuffix` in `src/Inklapse.Desktop/Inklapse.Desktop.csproj`. It is shown in Help > About Inklapse and in the published assembly metadata. Use `MAJOR.MINOR.PATCH` for stable releases and `MAJOR.MINOR.PATCH-preview.N` for test releases. The `.inklapse` project file's `Version` field is a separate format version; change it only when the file format requires migration.
+1. On a branch, bump `VersionSuffix` (for example `preview.7`), run `dotnet test Inklapse.sln`, and merge to `main`.
+2. Tag the merge commit and push the tag: `git tag v0.1.0-preview.7` then `git push origin v0.1.0-preview.7`.
+3. Run the **Windows build** workflow from the Actions tab (it is manual to conserve Actions minutes). It builds, tests, fetches the pinned FFmpeg, packages the self-contained app and produces `Inklapse-<version>-win-x64.msi` as a one-day artifact. Download it.
+4. Compute its checksum: `Get-FileHash Inklapse-0.1.0-preview.7-win-x64.msi -Algorithm SHA256`.
+5. Create the release, attaching the MSI (and, if FFmpeg changed, the source-materials files):
 
-When a release is ready, update the project version in a PR, merge to `main`, then create a matching annotated Git tag such as `v0.1.0-preview.1` on the merged commit. Create the GitHub Release from that tag and mark preview versions as prereleases. Do not tag a feature branch or reuse a tag for a different build. Attach tested platform packages built from that commit. The existing `scripts/package.ps1` requires an FFmpeg binary plus its corresponding source archive and license; those dependencies and platform packages must be prepared before publishing a release.
+   ```powershell
+   gh release create v0.1.0-preview.7 "Inklapse-0.1.0-preview.7-win-x64.msi" --prerelease `
+     --title "Inklapse 0.1.0 Preview 7" --notes-file notes.md
+   ```
 
-Timeline: each foreground drawing occupies its own row. Rows are staggered according to their start time, and each block's width represents its hold. Drag the light right-edge handle to change the hold; release creates one undoable edit. Hover a block to see start and duration in seconds. Click a row to edit that frame, or click the background row to edit artwork visible throughout. The numeric Hold control remains available for precise values.
+   Mention the MSI SHA-256 in the notes, and keep the FFmpeg license/source paragraph from the previous release. Drop `--prerelease` for a final release.
+
+The in-app updater only offers releases that have an asset named `Inklapse-<version>-win-x64.msi` and are not drafts, so keep that file name exactly. FFmpeg license, source, and provenance information are included with the installer. The project design notes are local and are intentionally outside source control.
