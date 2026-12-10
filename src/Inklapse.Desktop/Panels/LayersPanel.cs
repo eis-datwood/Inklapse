@@ -70,6 +70,7 @@ public sealed class LayersPanel : UserControl
             canvas.Focus();
             e.Handled = true;
         };
+        BuildItemMenu();
         groupButton.Click += (_, _) => canvas.GroupSelection();
         ungroupButton.Click += (_, _) => canvas.UngroupSelection();
         deleteItems.Click += (_, _) => canvas.DeleteSelectedItems();
@@ -77,9 +78,35 @@ public sealed class LayersPanel : UserControl
         ToolTip.SetTip(ungroupButton, "Split the selected group back into separate items");
         ToolTip.SetTip(deleteItems, "Delete the selected items");
         ToolTip.SetTip(itemName, "Type a new name for the selected item or group and press Enter");
-        ToolTip.SetTip(items, "Click to select, Ctrl or Shift+click for several. With the Select tool, click strokes on the canvas and drag to move them");
+        ToolTip.SetTip(items, "Click to select, Ctrl or Shift+click for several, right-click (or press and hold) for more, such as Remove from group. With the Select tool, click strokes on the canvas and drag to move them");
         canvas.DrawingChanged += Refresh;
         Refresh();
+    }
+
+    /// <summary>Right-click (or press and hold) an item: remove it from its group, group, ungroup, rename or delete.</summary>
+    private void BuildItemMenu()
+    {
+        MenuItem Entry(string header, Action action)
+        {
+            var entry = new MenuItem { Header = header };
+            entry.Click += (_, _) => action();
+            return entry;
+        }
+        var remove = Entry("Remove from group", canvas.RemoveSelectionFromGroup);
+        var group = Entry("Group selected items", canvas.GroupSelection);
+        var ungroup = Entry("Ungroup (dissolve the group)", canvas.UngroupSelection);
+        var rename = Entry("Rename", () => { itemName.Focus(); itemName.SelectAll(); });
+        var delete = Entry("Delete", canvas.DeleteSelectedItems);
+        var menu = new ContextMenu { ItemsSource = new object[] { remove, group, ungroup, new Separator(), rename, delete } };
+        menu.Opening += (_, _) =>
+        {
+            remove.IsEnabled = canvas.CanRemoveFromGroup;
+            group.IsEnabled = canvas.CanGroup;
+            ungroup.IsEnabled = canvas.CanUngroup;
+            rename.IsEnabled = SingleSelectedRow() != null;
+            delete.IsEnabled = canvas.HasItemSelection;
+        };
+        items.ContextMenu = menu;
     }
 
     /// <summary>The row the Name box renames: the one selected row, or a group when its heading and members are what is selected.</summary>

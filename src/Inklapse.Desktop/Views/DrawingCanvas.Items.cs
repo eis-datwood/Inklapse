@@ -161,6 +161,25 @@ public sealed partial class DrawingCanvas
         Changed();
     }
 
+    public bool CanRemoveFromGroup => CanEditItems && SelectedGroups().Count > 0;
+
+    /// <summary>Takes the selected items out of their group, leaving the rest of the group together (a group left with one item is dissolved).</summary>
+    public void RemoveSelectionFromGroup()
+    {
+        if (!CanRemoveFromGroup) return;
+        FinishStroke();
+        SetGroupOfSelection(null);
+        var counts = new Dictionary<string, int>();
+        foreach (var style in currentStyles.Where(style => !string.IsNullOrEmpty(style.Group))) counts[style.Group!] = counts.GetValueOrDefault(style.Group!) + 1;
+        foreach (var item in currentObjects.Where(item => !string.IsNullOrEmpty(item.Group))) counts[item.Group!] = counts.GetValueOrDefault(item.Group!) + 1;
+        var lonely = counts.Where(pair => pair.Value < 2).Select(pair => pair.Key).ToHashSet();
+        for (var i = 0; i < strokes.Count; i++)
+            if (currentStyles[i].Group is { } g && lonely.Contains(g)) currentStyles[i] = currentStyles[i] with { Group = null };
+        foreach (var item in currentObjects.Where(o => o.Group != null && lonely.Contains(o.Group)).ToList()) ReplaceObject(item with { Group = null });
+        history.Record("Remove from group", Capture());
+        Changed();
+    }
+
     /// <summary>Dissolves every group that has a selected member, keeping the items.</summary>
     public void UngroupSelection()
     {
