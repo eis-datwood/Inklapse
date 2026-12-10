@@ -39,6 +39,7 @@ public static class ShortcutCatalog
             new("edit.copy", "Copy marquee", EditCategory, "Ctrl+C"),
             new("edit.paste", "Paste", EditCategory, "Ctrl+V"),
             new("edit.selectAll", "Select all (marquee)", EditCategory, "Ctrl+A"),
+            new("edit.makeObject", "Copy selection to new object", EditCategory, "Ctrl+J"),
             new("edit.fill", "Fill selection with foreground color", EditCategory, "Alt+Back"),
             new("edit.delete", "Delete selection", EditCategory, "Delete"),
             new("edit.deselect", "Deselect marquee", EditCategory, "Ctrl+D"),

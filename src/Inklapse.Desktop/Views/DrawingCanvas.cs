@@ -167,7 +167,7 @@ public sealed partial class DrawingCanvas : Control
     private Point? gradientEnd;
     private IPointer? gradientPointer;
     public bool HasMarqueeSelection => marqueeSelection.HasValue;
-    public void ClearMarqueeSelection() { marqueeSelection = null; InvalidateVisual(); }
+    public void ClearMarqueeSelection() { marqueeSelection = null; marqueeText = null; RegionChanged?.Invoke(); InvalidateVisual(); }
     private Snapshot Capture() => new(layers.Select(layer => layer.Clone()).ToList(), activeLayer, new List<int>(durations), new List<int>(starts),
         new List<FrameExposure>(extraExposures), SelectedFrame, SelectedExposure, new List<bool>(extendToEnd));
     private EditHistory<Snapshot> history = null!;
@@ -592,7 +592,7 @@ public sealed partial class DrawingCanvas : Control
         base.OnPointerPressed(e);
         var position = e.GetPosition(this);
         var properties = e.GetCurrentPoint(this).Properties;
-        if (TryShowItemMenu(e, position, properties) || TryShowImageMenu(e, position, properties) || TryStartPan(e, position, properties)) return;
+        if (TryShowRegionMenu(e, position, properties) || TryShowItemMenu(e, position, properties) || TryShowImageMenu(e, position, properties) || TryStartPan(e, position, properties)) return;
         if (IsPlaying || activePointer != null || eraserPointer != null || !properties.IsLeftButtonPressed || !Page.Contains(position))
             return;
         if (LayerBlocksEditing()) return;
@@ -848,6 +848,8 @@ public sealed partial class DrawingCanvas : Control
             eraserPreview = Page.Contains(pointerPosition) ? DocumentPoint(pointerPosition) : null;
             InvalidateVisual();
         }
+        else if (MarqueeToolActive && !IsPlaying) { Cursor = MarqueeCursor(pointerPosition); marqueeCursorSet = true; }
+        else if (marqueeCursorSet && Tool != DrawingTool.Select) { Cursor = null; marqueeCursorSet = false; }
         else if (Tool == DrawingTool.Select && !IsPlaying && SelectedObject is { } selected) Cursor = CursorOver(selected, pointerPosition);
         else if (Tool == DrawingTool.Select) Cursor = arrowCursor ??= new Cursor(StandardCursorType.Arrow);
     }
@@ -1073,6 +1075,7 @@ public sealed partial class DrawingCanvas : Control
         e.Pointer.Capture(null);
         if (!wasAdjusting) SelectItemsInRegion();
         else Changed();
+        RegionChanged?.Invoke();
         InvalidateVisual();
         e.Handled = true;
         return true;
@@ -1351,7 +1354,7 @@ public sealed partial class DrawingCanvas : Control
         TextEditRequested?.Invoke(item);
     }
 
-    public void AddImageAt(Point position, byte[] png, int pixelWidth, int pixelHeight, bool keepSize = false, bool select = true, string label = "Add image object")
+    public void AddImageAt(Point position, byte[] png, int pixelWidth, int pixelHeight, bool keepSize = false, bool select = true, string label = "Add image object", bool switchTool = true)
     {
         if (png.Length is < 8 or > 16_000_000 || pixelWidth < 1 || pixelHeight < 1) throw new InvalidDataException("Image is too large or invalid.");
         FinishStroke();
@@ -1371,7 +1374,7 @@ public sealed partial class DrawingCanvas : Control
         if (select)
         {
             SelectedObjectId = item.Id;
-            Tool = DrawingTool.Select;
+            if (switchTool) Tool = DrawingTool.Select;
         }
         history.Record(label, Capture());
         Changed();

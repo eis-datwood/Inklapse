@@ -121,6 +121,7 @@ public sealed partial class MainWindow
             Item("_Paste", async () => await PasteImage(), "edit.paste"),
             Item("Select _all", canvas.SelectAllRegion, "edit.selectAll"),
             Item("_Fill selection", canvas.FillRegion, "edit.fill"),
+            Item("Copy selection to new _object", () => canvas.MakeObjectFromRegion(false), "edit.makeObject"),
             Item("_Import image…", async () => await ImportImageAt(canvas.LastDocumentPoint)),
             new Separator(),
             Item("_Clear frame", canvas.ClearDrawing, enabledLike: clear),

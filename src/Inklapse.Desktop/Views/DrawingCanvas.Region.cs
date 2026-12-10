@@ -1,3 +1,4 @@
+using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia;
 using Avalonia.Media;
@@ -6,6 +7,9 @@ using Inklapse.Desktop.Export;
 using SkiaSharp;
 
 namespace Inklapse.Desktop.Views;
+
+/// <summary>Copied strokes and objects as they were, with the size of the picture that went on the system clipboard alongside them.</summary>
+public sealed record ItemsClipboard(InkPoint[][] Strokes, InkStyle[] Styles, CanvasObject[] Objects, int PreviewWidth, int PreviewHeight);
 
 /// <summary>A copied piece of a drawing: a transparent PNG and where on the page it came from.</summary>
 public sealed record RegionCopy(byte[] Png, int Width, int Height, Point Origin);
@@ -27,6 +31,90 @@ public sealed partial class DrawingCanvas
     private Geometry? marqueeTextGeometry;
 
     public event Action<CanvasObject>? TypeMaskEditRequested;
+
+    /// <summary>Raised when a selection appears, changes or goes away, so the options bar can show or hide its selection buttons.</summary>
+    public event Action? RegionChanged;
+
+    /// <summary>Raised for the selection commands that need the window (Cut and Copy use the system clipboard): "fill", "object", "moveobject", "cut", "copy", "delete", "deselect".</summary>
+    public event Action<string>? RegionCommandRequested;
+
+    public void RequestRegionCommand(string name) => RegionCommandRequested?.Invoke(name);
+
+    public void NotifyRegionChanged() => RegionChanged?.Invoke();
+
+    /// <summary>
+    /// Turns what the layer shows inside the selection into a new image object (Photoshop's Layer via Copy, or via Cut with <paramref name="move"/>),
+    /// so it shows in the Items list and can be selected, moved, grouped and deleted. The selection is then dropped and the new object is selected.
+    /// </summary>
+    public void MakeObjectFromRegion(bool move)
+    {
+        if (Active.Locked || !Active.Visible || CopyRegion() is not { } copy) return;
+        if (move) ClearRegion("Move selection to object");
+        AddImageAt(copy.Origin, copy.Png, copy.Width, copy.Height, keepSize: true, select: true, label: move ? "Move selection to object" : "Copy selection to object", switchTool: false);
+        marqueeSelection = null;
+        marqueeText = null;
+        RegionChanged?.Invoke();
+        InvalidateVisual();
+    }
+
+    private readonly Dictionary<StandardCursorType, Cursor> cursors = new();
+    private bool marqueeCursorSet;
+
+    private Cursor CursorOfType(StandardCursorType type) => cursors.TryGetValue(type, out var cursor) ? cursor : cursors[type] = new Cursor(type);
+
+    /// <summary>Over a handle: the rotate cursor, or a resize cursor pointing along that handle. Over the selection: the move cursor.</summary>
+    private Cursor? MarqueeCursor(Point pointerPosition)
+    {
+        if (!RegionUsable || marqueeSelection is not { } region) return null;
+        var point = DocumentPoint(pointerPosition);
+        foreach (var (index, at) in HandlePoints(region))
+        {
+            if (Math.Abs(at.X - point.X) * Scale > HandleHit || Math.Abs(at.Y - point.Y) * Scale > HandleHit) continue;
+            if (index == RotateHandle) return CursorOfType(StandardCursorType.Cross);
+            if (marqueeText != null)
+            {
+                // The corner's direction from the centre picks the arrow, so a turned box gets turned arrows.
+                var angle = Math.Atan2(at.Y - TextPivot.Y, at.X - TextPivot.X) * 180 / Math.PI;
+                var sector = (int)(((Math.Round(angle / 45) % 8) + 8) % 8);
+                return CursorOfType(sector switch
+                {
+                    0 or 4 => StandardCursorType.SizeWestEast, 2 or 6 => StandardCursorType.SizeNorthSouth,
+                    1 or 5 => StandardCursorType.TopLeftCorner, _ => StandardCursorType.TopRightCorner
+                });
+            }
+            return CursorOfType(index switch
+            {
+                0 or 4 => StandardCursorType.TopLeftCorner, 2 or 6 => StandardCursorType.TopRightCorner,
+                1 or 5 => StandardCursorType.SizeNorthSouth, _ => StandardCursorType.SizeWestEast
+            });
+        }
+        return PointGrabsRegion(point) ? CursorOfType(StandardCursorType.SizeAll) : null;
+    }
+
+    /// <summary>Right-click on a selection: the commands that work on it.</summary>
+    private bool TryShowRegionMenu(PointerPressedEventArgs e, Point position, PointerPointProperties properties)
+    {
+        if (IsPlaying || !MarqueeToolActive || !properties.IsRightButtonPressed || !RegionUsable || !PointGrabsRegion(DocumentPoint(position))) return false;
+        var menu = new ContextMenu();
+        void Add(string header, string command, bool enabled = true)
+        {
+            var item = new MenuItem { Header = header, IsEnabled = enabled };
+            item.Click += (_, _) => RequestRegionCommand(command);
+            menu.Items.Add(item);
+        }
+        Add("Fill with foreground color", "fill", CanCopyRegion);
+        Add("Copy to new object", "object", CanCopyRegion);
+        Add("Move to new object", "moveobject", CanCopyRegion);
+        menu.Items.Add(new Separator());
+        Add("Cut", "cut");
+        Add("Copy", "copy", CanCopyRegion);
+        Add("Delete", "delete");
+        menu.Items.Add(new Separator());
+        Add("Deselect", "deselect");
+        menu.Open(this);
+        e.Handled = true;
+        return true;
+    }
 
     /// <summary>Font and size the Type Mask tools start with. Changing them also restyles the text selection that is showing.</summary>
     public double TypeMaskFontSize { get; private set; } = 48;
@@ -214,6 +302,7 @@ public sealed partial class DrawingCanvas
         if (string.IsNullOrWhiteSpace(text)) return;
         SetTextRegion(draft with { Text = text.Length > 10_000 ? text[..10_000] : text });
         if (marqueeSelection is not { Width: > 0, Height: > 0 }) { marqueeSelection = null; marqueeText = null; }
+        RegionChanged?.Invoke();
         InvalidateVisual();
     }
 
@@ -311,6 +400,7 @@ public sealed partial class DrawingCanvas
         marqueeEllipse = false;
         marqueeText = null;
         marqueeSelection = new Rect(0, 0, DocumentWidth, DocumentHeight);
+        RegionChanged?.Invoke();
         InvalidateVisual();
     }
 
@@ -385,10 +475,143 @@ public sealed partial class DrawingCanvas
         Changed();
     }
 
+    /// <summary>
+    /// Copies the selected strokes and objects (Ctrl+C with the Select tool, or after "To object") as a picture trimmed to what they draw, in
+    /// the order they sit in the layer. Pasting it brings back an image object.
+    /// </summary>
+    public RegionCopy? CopySelectedItems()
+    {
+        if (!HasItemSelection) return null;
+        FinishStroke();
+        var slot = Active.Shared ? 0 : SelectedFrame;
+        var chosen = new List<InkPoint[]>();
+        var styles = new List<InkStyle>();
+        var chosenIndexes = new List<int>();
+        for (var i = 0; i < strokes.Count; i++)
+        {
+            if (!selectedStrokes.Contains(strokes[i])) continue;
+            chosen.Add(strokes[i].Select(p => new InkPoint(p.X, p.Y)).ToArray());
+            styles.Add(currentStyles[i]);
+            chosenIndexes.Add(i);
+        }
+        // Images and gradients remember how many strokes lie beneath them; count only the strokes being copied.
+        var objects = currentObjects.Where(item => selectedObjects.Contains(item.Id))
+            .Select(item => item with
+            {
+                StackAfter = item.Kind is ObjectKinds.Gradient or ObjectKinds.Image && item.StackAfter is { } at && at != ObjectKinds.InFront
+                    ? chosenIndexes.Count(index => index < at) : item.StackAfter
+            }).ToArray();
+        var layer = new ProjectLayer("copy", true, false, 1, false, new[]
+        {
+            new LayerContent(chosen.ToArray(), styles.Select(style => style with { Group = null, Name = null }).ToArray(),
+                objects.Select(item => item with { Group = null, Name = null }).ToArray())
+        });
+
+        using var page = new SKBitmap((int)DocumentWidth, (int)DocumentHeight);
+        using (var pageCanvas = new SKCanvas(page))
+            VideoExport.DrawLayerOnly(pageCanvas, layer, (int)DocumentWidth, (int)DocumentHeight, new[] { 0 }, 1f, true);
+
+        // Trim to what was drawn (at least 10 pixels each way, since a pasted image cannot be smaller).
+        int minX = page.Width, minY = page.Height, maxX = -1, maxY = -1;
+        for (var y = 0; y < page.Height; y++)
+            for (var x = 0; x < page.Width; x++)
+                if (page.GetPixel(x, y).Alpha > 0) { minX = Math.Min(minX, x); maxX = Math.Max(maxX, x); minY = Math.Min(minY, y); maxY = Math.Max(maxY, y); }
+        if (maxX < 0) return null;
+        var width = Math.Max((int)MinCopySize, maxX - minX + 1);
+        var height = Math.Max((int)MinCopySize, maxY - minY + 1);
+        minX = Math.Clamp(minX, 0, page.Width - width);
+        minY = Math.Clamp(minY, 0, page.Height - height);
+        using var cropped = new SKBitmap(width, height);
+        using (var canvas = new SKCanvas(cropped))
+        {
+            canvas.Clear(SKColors.Transparent);
+            canvas.DrawBitmap(page, -minX, -minY);
+        }
+        using var image = SKImage.FromBitmap(cropped);
+        using var data = image.Encode(SKEncodedImageFormat.Png, 100);
+        // The real items travel too, so pasting (here, on another frame, or in another animation) brings back strokes and text as what they were.
+        LastCopiedItems = new ItemsClipboard(chosen.ToArray(), styles.ToArray(), objects, width, height);
+        return new RegionCopy(data.ToArray(), width, height, new Point(minX, minY));
+    }
+
+    /// <summary>The strokes and objects of the last <see cref="CopySelectedItems"/>, exactly as they were.</summary>
+    public ItemsClipboard? LastCopiedItems { get; private set; }
+
+    /// <summary>
+    /// Pastes copied items as themselves: strokes stay strokes, text stays editable, images and gradients keep their settings. They land beside
+    /// the originals when those are still here, or in the same place on another frame or in another animation, and end up selected.
+    /// </summary>
+    public bool PasteItems(ItemsClipboard clip)
+    {
+        if (Active.Locked || !Active.Visible || clip.Strokes.Length != clip.Styles.Length || clip.Strokes.Length + clip.Objects.Length == 0 ||
+            clip.Strokes.Length + clip.Objects.Length > 5000) return false;
+        FinishStroke();
+
+        // Beside the originals when they are still on this drawing, so the copy does not hide them.
+        bool SameStroke(InkPoint[] copied, List<Point> existing) =>
+            copied.Length == existing.Count && copied.Length > 0 && copied[0].X == existing[0].X && copied[0].Y == existing[0].Y && copied[^1].X == existing[^1].X && copied[^1].Y == existing[^1].Y;
+        var originalsHere = currentObjects.Any(item => clip.Objects.Any(copied => copied.Id == item.Id)) ||
+            strokes.Any(existing => clip.Strokes.Any(copied => SameStroke(copied, existing)));
+        double minX = double.MaxValue, minY = double.MaxValue, maxX = double.MinValue, maxY = double.MinValue;
+        foreach (var point in clip.Strokes.SelectMany(stroke => stroke))
+        {
+            if (!double.IsFinite(point.X) || !double.IsFinite(point.Y)) return false;
+            minX = Math.Min(minX, point.X); maxX = Math.Max(maxX, point.X); minY = Math.Min(minY, point.Y); maxY = Math.Max(maxY, point.Y);
+        }
+        foreach (var item in clip.Objects)
+        {
+            if (!double.IsFinite(item.X) || !double.IsFinite(item.Y) || !double.IsFinite(item.Width) || !double.IsFinite(item.Height) || item.Kind is not (ObjectKinds.Text or ObjectKinds.Image or ObjectKinds.Gradient)) return false;
+            minX = Math.Min(minX, item.X); maxX = Math.Max(maxX, item.X + item.Width); minY = Math.Min(minY, item.Y); maxY = Math.Max(maxY, item.Y + item.Height);
+        }
+        var dx = originalsHere ? 24.0 : 0;
+        var dy = originalsHere ? 24.0 : 0;
+        dx = Math.Clamp(dx, -minX, DocumentWidth - maxX);
+        dy = Math.Clamp(dy, -minY, DocumentHeight - maxY);
+
+        // A pasted group gets its own name, so it does not merge into a group of the same name that is already here.
+        var existingGroups = strokes.Select((_, i) => currentStyles[i].Group).Concat(currentObjects.Select(item => item.Group)).Where(group => !string.IsNullOrEmpty(group)).ToHashSet();
+        var renamed = new Dictionary<string, string>();
+        string? Regroup(string? group)
+        {
+            if (string.IsNullOrEmpty(group)) return null;
+            if (renamed.TryGetValue(group, out var known)) return known;
+            var name = group;
+            for (var n = 2; existingGroups.Contains(name); n++) name = $"{group} {n}";
+            existingGroups.Add(name);
+            return renamed[group] = name;
+        }
+
+        ClearItemSelection();
+        var strokesBefore = strokes.Count;
+        for (var i = 0; i < clip.Strokes.Length; i++)
+        {
+            var stroke = clip.Strokes[i].Select(point => new Point(point.X + dx, point.Y + dy)).ToList();
+            strokes.Add(stroke);
+            currentStyles.Add(clip.Styles[i] with { Group = Regroup(clip.Styles[i].Group) });
+            selectedStrokes.Add(stroke);
+        }
+        foreach (var item in clip.Objects)
+        {
+            var pasted = item with
+            {
+                Id = Guid.NewGuid(), X = item.X + dx, Y = item.Y + dy, Group = Regroup(item.Group),
+                StackAfter = item.Kind is ObjectKinds.Gradient or ObjectKinds.Image && item.StackAfter is { } at && at != ObjectKinds.InFront ? strokesBefore + at : item.StackAfter
+            };
+            currentObjects.Add(pasted);
+            selectedObjects.Add(pasted.Id);
+        }
+        SyncPrimarySelection();
+        strokeGeometryCache.Clear(); stampCache.Clear();
+        history.Record("Paste items", Capture());
+        Changed();
+        return true;
+    }
+
     /// <summary>Pastes a copy as an image object the size it was copied, centred in the marquee when there is one, else where it came from.</summary>
     public void PasteRegion(RegionCopy copy)
     {
-        var position = copy.Origin;
+        // Into the selection when there is one; otherwise just beside where it came from, so the copy does not hide the original.
+        var position = new Point(copy.Origin.X + 24, copy.Origin.Y + 24);
         if (RegionUsable && marqueeSelection is { } region)
             position = new Point(region.Center.X - copy.Width / 2.0, region.Center.Y - copy.Height / 2.0);
         AddImageAt(position, copy.Png, copy.Width, copy.Height, keepSize: true);

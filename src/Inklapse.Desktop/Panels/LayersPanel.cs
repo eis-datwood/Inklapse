@@ -78,7 +78,6 @@ public sealed class LayersPanel : UserControl
         ToolTip.SetTip(ungroupButton, "Split the selected group back into separate items");
         ToolTip.SetTip(deleteItems, "Delete the selected items");
         ToolTip.SetTip(itemName, "Type a new name for the selected item or group and press Enter");
-        ToolTip.SetTip(items, "Click to select, Ctrl or Shift+click for several, right-click (or press and hold) for more, such as Remove from group. With the Select tool, click strokes on the canvas and drag to move them");
         canvas.DrawingChanged += Refresh;
         Refresh();
     }

@@ -75,15 +75,17 @@ public sealed class OptionsBar : Border
 
         gradientGroup = BuildGradientGroup();
         typeMaskGroup = BuildTypeMaskGroup();
+        regionGroup = BuildRegionGroup();
 
         Background = Brush.Parse("#3C3C3C");
         BorderBrush = Brush.Parse("#262626");
         BorderThickness = new Thickness(0, 0, 0, 1);
         Padding = new Thickness(12, 4);
         Height = 44;
-        Child = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 18, Children = { toolName, brushGroup, eraserGroup, polygonGroup, paintBucketGroup, customShapeGroup, gradientGroup, typeMaskGroup, hint } };
+        Child = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 18, Children = { toolName, brushGroup, eraserGroup, polygonGroup, paintBucketGroup, customShapeGroup, gradientGroup, typeMaskGroup, regionGroup, hint } };
 
         canvas.DrawingChanged += Refresh;
+        canvas.RegionChanged += Refresh;
         Refresh();
     }
 
@@ -125,10 +127,33 @@ public sealed class OptionsBar : Border
         gradientGroup.IsVisible = tool == DrawingTool.Gradient;
         typeMaskGroup.IsVisible = tool is DrawingTool.TextMask or DrawingTool.VerticalTextMask;
         SyncTypeMask();
+        regionGroup.IsVisible = tool is DrawingTool.Marquee or DrawingTool.EllipticalMarquee or DrawingTool.TextMask or DrawingTool.VerticalTextMask && canvas.MarqueeRegion != null;
         hint.Text = HintFor(tool);
         hint.IsVisible = hint.Text != "";
         gradientPreview.Background = GradientBrushes.Strip(canvas.ActiveGradientColors);
         foreach (var (type, button) in typeButtons) button.Background = Brush.Parse(type == canvas.GradientType ? "#1E1E1E" : "#5A5A5A");
+    }
+
+    private readonly Control regionGroup;
+
+    /// <summary>What can be done with a selection: the ones that turn it into something (an object, a fill) come first.</summary>
+    private Control BuildRegionGroup()
+    {
+        Button Command(string text, string command, string tip)
+        {
+            var button = BarButton(text);
+            ToolTip.SetTip(button, tip);
+            button.Click += (_, _) => canvas.RequestRegionCommand(command);
+            return button;
+        }
+        return Group(6, new TextBlock { Text = "Selection", VerticalAlignment = VerticalAlignment.Center, Foreground = Brush.Parse("#D8D8D8"), FontSize = 15 },
+            Command("Fill", "fill", "Fill the selection with the foreground color (Alt+Backspace)"),
+            Command("To object", "object", "Copy what is inside into a new object that shows in the Items list (Ctrl+J)"),
+            Command("Move to object", "moveobject", "Lift what is inside into a new object, leaving a hole"),
+            Command("Cut", "cut", "Cut to the clipboard (Ctrl+X)"),
+            Command("Copy", "copy", "Copy to the clipboard (Ctrl+C)"),
+            Command("Delete", "delete", "Clear what is inside (Delete)"),
+            Command("Deselect", "deselect", "Remove the selection (Ctrl+D)"));
     }
 
     private readonly Control typeMaskGroup;
