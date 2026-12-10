@@ -212,6 +212,8 @@ public sealed partial class DrawingCanvas
         for (var i = 0; i < strokes.Count; i++)
             if (currentStyles[i].Group is { } g && groups.Contains(g)) currentStyles[i] = currentStyles[i] with { Group = null };
         foreach (var item in currentObjects.Where(o => o.Group != null && groups.Contains(o.Group)).ToList()) ReplaceObject(item with { Group = null });
+        // The items are separate now, so drop the shared selection box instead of leaving them dragging as one.
+        SelectedObjectId = null;
         history.Record("Ungroup items", Capture());
         Changed();
     }
