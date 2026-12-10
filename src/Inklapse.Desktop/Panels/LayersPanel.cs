@@ -81,7 +81,14 @@ public sealed class LayersPanel : UserControl
         Refresh();
     }
 
-    private DrawingCanvas.ItemRow? SingleSelectedRow() => items.SelectedItems?.Count == 1 ? items.SelectedItems[0] as DrawingCanvas.ItemRow? : null;
+    /// <summary>The row the Name box renames: the one selected row, or a group when its heading and members are what is selected.</summary>
+    private DrawingCanvas.ItemRow? SingleSelectedRow()
+    {
+        var selected = items.SelectedItems?.OfType<DrawingCanvas.ItemRow>().ToList() ?? new List<DrawingCanvas.ItemRow>();
+        if (selected.Count == 1) return selected[0];
+        var groups = selected.Where(row => row.IsGroup).ToList();
+        return groups.Count == 1 && selected.All(row => row.IsGroup || row.Depth == 1) ? groups[0] : null;
+    }
 
     private static Control BuildItemRow(DrawingCanvas.ItemRow row) => new StackPanel
     {
