@@ -1,4 +1,5 @@
 using Avalonia;
+using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
 
@@ -312,6 +313,48 @@ public sealed partial class DrawingCanvas
         }
         BeginItemDrag(e, documentPoint);
         Changed();
+        return true;
+    }
+
+    /// <summary>
+    /// Select tool: right-clicking a stroke, object or group selects it (if it is not already selected) and offers group commands,
+    /// like most drawing tools do.
+    /// </summary>
+    private bool TryShowItemMenu(PointerPressedEventArgs e, Point position, PointerPointProperties properties)
+    {
+        if (IsPlaying || Tool != DrawingTool.Select || !properties.IsRightButtonPressed || !Page.Contains(position) || LayerBlocksEditing()) return false;
+        var point = DocumentPoint(position);
+        var hitObject = currentObjects.LastOrDefault(item => HitsObject(item, point));
+        var strokeIndex = StrokeIndexAt(point);
+        var useObject = hitObject != null && (strokeIndex < 0 || ObjectKinds.StackPosition(hitObject, strokes.Count) > strokeIndex);
+        if (!useObject && strokeIndex < 0) return false;
+
+        var already = useObject ? selectedObjects.Contains(hitObject!.Id) : selectedStrokes.Contains(strokes[strokeIndex]);
+        if (!already)
+        {
+            ClearItemSelection();
+            SelectEntryMembers(useObject ? hitObject!.Group : currentStyles[strokeIndex].Group, useObject ? null : strokes[strokeIndex], useObject ? hitObject!.Id : null);
+            SyncPrimarySelection();
+            Changed();
+        }
+
+        var menu = new ContextMenu();
+        if (useObject && hitObject!.Kind == ObjectKinds.Image && SelectedItemCount == 1)
+            foreach (var entry in ImageMenuEntries(hitObject)) menu.Items.Add(entry);
+        MenuItem Entry(string header, bool enabled, Action action)
+        {
+            var item = new MenuItem { Header = header, IsEnabled = enabled };
+            item.Click += (_, _) => action();
+            return item;
+        }
+        if (menu.Items.Count > 0) menu.Items.Add(new Separator());
+        menu.Items.Add(Entry("Group", CanGroup, GroupSelection));
+        menu.Items.Add(Entry("Ungroup", CanUngroup, UngroupSelection));
+        menu.Items.Add(Entry("Remove from group", CanRemoveFromGroup, RemoveSelectionFromGroup));
+        menu.Items.Add(new Separator());
+        menu.Items.Add(Entry("Delete", HasItemSelection, DeleteSelectedItems));
+        menu.Open(this);
+        e.Handled = true;
         return true;
     }
 

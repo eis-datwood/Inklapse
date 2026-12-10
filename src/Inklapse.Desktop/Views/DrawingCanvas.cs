@@ -593,7 +593,7 @@ public sealed partial class DrawingCanvas : Control
         base.OnPointerPressed(e);
         var position = e.GetPosition(this);
         var properties = e.GetCurrentPoint(this).Properties;
-        if (TryShowImageMenu(e, position, properties) || TryStartPan(e, position, properties)) return;
+        if (TryShowItemMenu(e, position, properties) || TryShowImageMenu(e, position, properties) || TryStartPan(e, position, properties)) return;
         if (IsPlaying || activePointer != null || eraserPointer != null || !properties.IsLeftButtonPressed || !Page.Contains(position))
             return;
         if (LayerBlocksEditing()) return;
@@ -620,19 +620,24 @@ public sealed partial class DrawingCanvas : Control
 
         SelectedObjectId = image.Id;
         InvalidateVisual();
-        var fill = new MenuItem { Header = "Stretch image to fill frame" };
-        fill.Click += (_, _) => UpdateSelectedObject(image with { X = 0, Y = 0, Width = DocumentWidth, Height = DocumentHeight, Rotation = 0 });
-        var resetRotation = new MenuItem { Header = "Reset rotation", IsEnabled = image.Rotation != 0 };
-        resetRotation.Click += (_, _) => UpdateSelectedObject(image with { Rotation = 0 });
+        var menu = new ContextMenu();
+        foreach (var entry in ImageMenuEntries(image)) menu.Items.Add(entry);
         var delete = new MenuItem { Header = "Delete image" };
         delete.Click += (_, _) => DeleteSelectedObject();
-        var menu = new ContextMenu();
-        menu.Items.Add(fill);
-        menu.Items.Add(resetRotation);
         menu.Items.Add(delete);
         menu.Open(this);
         e.Handled = true;
         return true;
+    }
+
+    /// <summary>Image-only commands for a context menu: fill the frame and reset rotation.</summary>
+    private List<MenuItem> ImageMenuEntries(CanvasObject image)
+    {
+        var fill = new MenuItem { Header = "Stretch image to fill frame" };
+        fill.Click += (_, _) => UpdateSelectedObject(image with { X = 0, Y = 0, Width = DocumentWidth, Height = DocumentHeight, Rotation = 0 });
+        var resetRotation = new MenuItem { Header = "Reset rotation", IsEnabled = image.Rotation != 0 };
+        resetRotation.Click += (_, _) => UpdateSelectedObject(image with { Rotation = 0 });
+        return new List<MenuItem> { fill, resetRotation };
     }
 
     /// <summary>Middle-drag (or left-drag with the Hand tool) pans a zoomed-in stage.</summary>
