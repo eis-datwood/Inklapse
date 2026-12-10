@@ -120,7 +120,29 @@ public sealed partial class DrawingCanvas
 
     private bool CanEditItems => !Active.Locked && Active.Visible;
 
-    public bool CanGroup => CanEditItems && SelectedItemCount >= 2;
+    /// <summary>Grouping needs two or more items, and is pointless when they already are exactly one group.</summary>
+    public bool CanGroup => CanEditItems && SelectedItemCount >= 2 && !SelectionIsExactlyOneGroup();
+
+    private bool SelectionIsExactlyOneGroup()
+    {
+        var groups = SelectedGroups();
+        if (groups.Count != 1) return false;
+        var name = groups.First();
+        var members = 0;
+        for (var i = 0; i < strokes.Count; i++)
+            if (currentStyles[i].Group == name)
+            {
+                if (!selectedStrokes.Contains(strokes[i])) return false;
+                members++;
+            }
+        foreach (var item in currentObjects)
+            if (item.Group == name && IsListable(item))
+            {
+                if (!selectedObjects.Contains(item.Id)) return false;
+                members++;
+            }
+        return members == SelectedItemCount;
+    }
 
     public bool CanUngroup => CanEditItems && SelectedGroups().Count > 0;
 
