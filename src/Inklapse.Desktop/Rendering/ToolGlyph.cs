@@ -42,7 +42,6 @@ public sealed class ToolGlyph : Control
             case DrawingTool.Gradient: DrawGradient(context, pen); break;
             case DrawingTool.PaintBucket: DrawPaintBucket(context, pen); break;
             case DrawingTool.Text: DrawTextTool(context, pen); break;
-            case DrawingTool.Image: DrawImageTool(context, pen); break;
         }
         if (ShowFlyoutIndicator) DrawFlyoutIndicator(context);
     }
@@ -253,14 +252,6 @@ public sealed class ToolGlyph : Control
         context.DrawLine(arrow, P(4, 6), P(4, 19));
         context.DrawLine(arrow, P(2, 16.5), P(4, 19));
         context.DrawLine(arrow, P(6, 16.5), P(4, 19));
-    }
-
-    private void DrawImageTool(DrawingContext context, Pen pen)
-    {
-        context.DrawRectangle(null, pen, new Rect(P(3, 4), P(21, 20)));
-        context.DrawEllipse(Ink, null, P(17, 8), 2, 2);
-        context.DrawLine(pen, P(5, 17), P(11, 11));
-        context.DrawLine(pen, P(11, 11), P(18, 18));
     }
 
     /// <summary>Small triangle in the bottom-right corner marking a tool that has a flyout.</summary>

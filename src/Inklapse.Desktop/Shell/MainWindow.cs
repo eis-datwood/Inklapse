@@ -44,6 +44,7 @@ public sealed partial class MainWindow : Window
         optionsBar = new OptionsBar(canvas);
         colors = new ColorPanel(this, canvas);
         inspector = new ObjectInspector(canvas, this);
+        optionsBar.AddObjectMoreButton(inspector.Button);
         inlineEditor = new InlineTextEditor(canvas);
         layersPanel = new LayersPanel(canvas);
         playback = new PlaybackController(canvas, timelineView, () => CurrentFps, UpdateStatus);

@@ -285,6 +285,7 @@ public sealed partial class DrawingCanvas
     /// </summary>
     private bool TryPressItems(PointerPressedEventArgs e, Point position, Point documentPoint)
     {
+        if (TryStartItemTransform(e, documentPoint)) return true;
         var selected = SelectedObject;
         if (selected != null)
         {
@@ -392,6 +393,8 @@ public sealed partial class DrawingCanvas
     private void BeginItemDrag(PointerPressedEventArgs e, Point documentPoint)
     {
         itemDragStrokes = Enumerable.Range(0, strokes.Count).Where(i => selectedStrokes.Contains(strokes[i])).Select(i => (i, strokes[i])).ToList();
+        itemDragStyles = itemDragStrokes.Select(entry => currentStyles[entry.Item1]).ToList();
+        itemTransform = ItemTransform.None;
         itemDragObjects = currentObjects.Where(item => selectedObjects.Contains(item.Id)).ToList();
         itemDragBounds = SelectionBounds() ?? default;
         BuildSnapTargets(selectedStrokes, selectedObjects);
@@ -424,6 +427,13 @@ public sealed partial class DrawingCanvas
     private bool MoveItemDrag(PointerEventArgs e)
     {
         if (e.Pointer != itemDragPointer) return false;
+        if (itemTransform != ItemTransform.None)
+        {
+            ApplyItemTransform(DocumentPoint(e.GetPosition(this)), e.KeyModifiers);
+            InvalidateVisual();
+            e.Handled = true;
+            return true;
+        }
         var raw = DocumentPoint(e.GetPosition(this)) - itemDragStart;
         // Points and objects must stay on the page, so the whole selection stops at the edge together.
         var dx = Math.Clamp(raw.X, -Math.Max(0, itemDragBounds.Left), Math.Max(0, DocumentWidth - itemDragBounds.Right));
@@ -467,8 +477,9 @@ public sealed partial class DrawingCanvas
         itemDragPointer = null;
         ClearGuides();
         strokeGeometryCache.Clear(); stampCache.Clear();
-        if (itemDragMoved) history.Record("Move items", Capture());
+        if (itemDragMoved) history.Record(itemTransform switch { ItemTransform.Scale => "Scale items", ItemTransform.Rotate => "Rotate items", _ => "Move items" }, Capture());
         itemDragMoved = false;
+        itemTransform = ItemTransform.None;
         pointer.Capture(null);
         Changed();
     }
@@ -494,5 +505,6 @@ public sealed partial class DrawingCanvas
             var rect = new Rect(page.X + bounds.X * Scale, page.Y + bounds.Y * Scale, bounds.Width * Scale, bounds.Height * Scale).Inflate(3);
             context.DrawRectangle(null, new Pen(accent, 2), rect);
         }
+        DrawItemHandles(context, page);
     }
 }

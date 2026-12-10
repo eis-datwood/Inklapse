@@ -1,3 +1,4 @@
+using Avalonia.Input;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input.Platform;
@@ -29,11 +30,32 @@ public sealed partial class MainWindow
         openButton.Click += async (_, _) => await FileAction(OpenProject);
         saveButton.Click += async (_, _) => await FileAction(async () => { await SaveProject(false); });
         saveAsButton.Click += async (_, _) => await FileAction(async () => { await SaveProject(true); });
-        canvas.ImagePlacementRequested += async point => await ImportImageAt(point);
+        // Drop image files from Explorer onto the canvas: each lands at the pointer as an editable image object.
+        DragDrop.SetAllowDrop(canvas, true);
+        DragDrop.AddDragOverHandler(canvas, (_, e) =>
+        {
+            e.DragEffects = e.DataTransfer.TryGetFiles()?.Any(IsImageFile) == true ? DragDropEffects.Copy : DragDropEffects.None;
+            e.Handled = true;
+        });
+        DragDrop.AddDropHandler(canvas, async (_, e) =>
+        {
+            var files = e.DataTransfer.TryGetFiles()?.OfType<IStorageFile>().Where(IsImageFile).ToList();
+            if (files is not { Count: > 0 }) return;
+            e.Handled = true;
+            var at = canvas.DocumentPointAt(e.GetPosition(canvas));
+            await FileAction(async () =>
+            {
+                for (var i = 0; i < files.Count; i++)
+                    AddImage(new Point(at.X + 24 * i, at.Y + 24 * i), await ReadStorageFile(files[i]));
+            });
+        });
         Closing += async (_, e) => await ConfirmClose(e);
         if (!string.IsNullOrWhiteSpace(startupProjectPath))
             Opened += async (_, _) => await FileAction(() => OpenProjectPath(Path.GetFullPath(startupProjectPath)));
     }
+
+    private static bool IsImageFile(IStorageItem item) =>
+        item is IStorageFile && new[] { ".png", ".jpg", ".jpeg", ".webp", ".bmp" }.Contains(Path.GetExtension(item.Name), StringComparer.OrdinalIgnoreCase);
 
     private bool IsDirty() => canvas.HasActiveStroke || !ReferenceEquals(savedState, canvas.DocumentState) || CurrentFps != savedFps;
 

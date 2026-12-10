@@ -5,6 +5,7 @@ using Avalonia.Media;
 using Inklapse.Core.Tools;
 using Inklapse.Desktop.Export;
 using SkiaSharp;
+using Inklapse.Desktop.Rendering;
 
 namespace Inklapse.Desktop.Views;
 
@@ -65,12 +66,12 @@ public sealed partial class DrawingCanvas
     /// <summary>Over a handle: the rotate cursor, or a resize cursor pointing along that handle. Over the selection: the move cursor.</summary>
     private Cursor? MarqueeCursor(Point pointerPosition)
     {
-        if (!RegionUsable || marqueeSelection is not { } region) return null;
+        if (!RegionUsable || marqueeSelection is not { } region) return ItemHandleCursor(pointerPosition);
         var point = DocumentPoint(pointerPosition);
         foreach (var (index, at) in HandlePoints(region))
         {
             if (Math.Abs(at.X - point.X) * Scale > HandleHit || Math.Abs(at.Y - point.Y) * Scale > HandleHit) continue;
-            if (index == RotateHandle) return CursorOfType(StandardCursorType.Cross);
+            if (index == RotateHandle) return CursorFactory.Rotate;
             if (marqueeText != null)
             {
                 // The corner's direction from the centre picks the arrow, so a turned box gets turned arrows.
@@ -304,6 +305,22 @@ public sealed partial class DrawingCanvas
         if (marqueeSelection is not { Width: > 0, Height: > 0 }) { marqueeSelection = null; marqueeText = null; }
         RegionChanged?.Invoke();
         InvalidateVisual();
+    }
+
+    private int shapeCounter;
+
+    /// <summary>
+    /// With Fill on, a finished closed shape gets its inside filled. The fill sits just beneath the shape's own outline, and the two share a
+    /// group (Rectangle 1, Ellipse 2...) so they select and move together.
+    /// </summary>
+    private void AddShapeFill(List<Point> outline)
+    {
+        if (ShapeFill == null || Tool == DrawingTool.Line || outline.Count < 4 || strokes.Count == 0 || !ReferenceEquals(strokes[^1], outline)) return;
+        var fill = FillImage.FromOutline(outline.Select(p => (p.X, p.Y)).ToList(), ShapeFill, 1, (int)DocumentWidth, (int)DocumentHeight);
+        if (fill == null) return;
+        var group = $"{ToolCatalog.Info(Tool).OptionsBarName.Replace(" Tool", "")} {++shapeCounter}";
+        currentStyles[^1] = currentStyles[^1] with { Group = group };
+        currentObjects.Add(fill with { Group = group, Name = "Fill", StackAfter = strokes.Count - 1 });
     }
 
     private SKPath RegionPath()
@@ -661,6 +678,7 @@ public sealed partial class DrawingCanvas
     private bool TryDragMarqueeItems(PointerPressedEventArgs e, Point position, Point documentPoint)
     {
         if (!HasItemSelection || LayerBlocksEditing()) return false;
+        if (TryStartItemTransform(e, documentPoint)) return true;
         if (PointInSelectionBox(documentPoint)) { BeginItemDrag(e, documentPoint); return true; }
         if (SelectedObject is { } single && HitsObject(single, documentPoint))
         {

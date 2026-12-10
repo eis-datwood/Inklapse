@@ -76,13 +76,16 @@ public sealed class OptionsBar : Border
         gradientGroup = BuildGradientGroup();
         typeMaskGroup = BuildTypeMaskGroup();
         regionGroup = BuildRegionGroup();
+        shapeGroup = BuildShapeGroup();
+        objectGroup = BuildObjectGroup();
+        BrushSize.ValueChanged += (_, _) => SyncShapeWidth();
 
         Background = Brush.Parse("#3C3C3C");
         BorderBrush = Brush.Parse("#262626");
         BorderThickness = new Thickness(0, 0, 0, 1);
         Padding = new Thickness(12, 4);
         Height = 44;
-        Child = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 18, Children = { toolName, brushGroup, eraserGroup, polygonGroup, paintBucketGroup, customShapeGroup, gradientGroup, typeMaskGroup, regionGroup, hint } };
+        Child = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 18, Children = { toolName, brushGroup, eraserGroup, polygonGroup, paintBucketGroup, customShapeGroup, gradientGroup, typeMaskGroup, shapeGroup, regionGroup, objectGroup, hint } };
 
         canvas.DrawingChanged += Refresh;
         canvas.RegionChanged += Refresh;
@@ -127,6 +130,9 @@ public sealed class OptionsBar : Border
         gradientGroup.IsVisible = tool == DrawingTool.Gradient;
         typeMaskGroup.IsVisible = tool is DrawingTool.TextMask or DrawingTool.VerticalTextMask;
         SyncTypeMask();
+        shapeGroup.IsVisible = tool is DrawingTool.Rectangle or DrawingTool.RoundedRectangle or DrawingTool.Ellipse or DrawingTool.Line or DrawingTool.Polygon or DrawingTool.Star;
+        SyncShapeWidth();
+        SyncObject();
         regionGroup.IsVisible = tool is DrawingTool.Marquee or DrawingTool.EllipticalMarquee or DrawingTool.TextMask or DrawingTool.VerticalTextMask && canvas.MarqueeRegion != null;
         hint.Text = HintFor(tool);
         hint.IsVisible = hint.Text != "";
@@ -135,6 +141,173 @@ public sealed class OptionsBar : Border
     }
 
     private readonly Control regionGroup;
+    private readonly Control shapeGroup;
+    private readonly StackPanel objectGroup;
+    private TextBlock objectKind = null!;
+    private ComboBox objectFont = null!, objectStacking = null!;
+    private NumericUpDown objectSize = null!, objectWidth = null!, objectHeight = null!, objectRotation = null!;
+    private Button objectColor = null!, objectEndColor = null!, objectEdit = null!;
+    private CheckBox objectVertical = null!;
+    private bool syncingObject;
+    private Control objectSizeField = null!;
+
+    private static readonly string[] StackingChoices = { "Behind all strokes", "Above the strokes drawn so far", "In front of all strokes" };
+
+    /// <summary>Adds the "more properties" gear to the selected-object controls (it opens the full property panel).</summary>
+    public void AddObjectMoreButton(Button more) => objectGroup.Children.Add(more);
+
+    /// <summary>
+    /// The selected object's properties, in the bar like Photoshop's Move tool: size and rotation for every object, plus font, size, colour and
+    /// orientation for text, the colours of a gradient, and where an image or gradient sits among the strokes.
+    /// </summary>
+    private StackPanel BuildObjectGroup()
+    {
+        var label = (string text) => new TextBlock { Text = text, VerticalAlignment = VerticalAlignment.Center, Foreground = Brush.Parse("#D8D8D8"), FontSize = 15 };
+        objectKind = new TextBlock { VerticalAlignment = VerticalAlignment.Center, Foreground = Brush.Parse("#B7AFFA"), FontSize = 15, FontWeight = FontWeight.SemiBold };
+
+        var fonts = FontManager.Current.SystemFonts.Select(f => f.Name).Distinct().OrderBy(name => name, StringComparer.CurrentCultureIgnoreCase).ToList();
+        objectFont = new ComboBox
+        {
+            ItemsSource = fonts, Width = 170, Height = FieldHeight, MaxDropDownHeight = 320,
+            ItemTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<string>((name, _) => new TextBlock { Text = name, FontFamily = new FontFamily(name ?? "Arial"), FontSize = 15 })
+        };
+        objectSize = new NumericUpDown { Minimum = 6, Maximum = 300, Increment = 2, Value = 48, FormatString = "0" };
+        objectColor = new Button { Width = 36, Height = FieldHeight - 6, Padding = new Thickness(0), VerticalAlignment = VerticalAlignment.Center };
+        objectEndColor = new Button { Width = 36, Height = FieldHeight - 6, Padding = new Thickness(0), VerticalAlignment = VerticalAlignment.Center };
+        objectVertical = new CheckBox { Content = "Vertical", Foreground = Brush.Parse("#D8D8D8"), VerticalAlignment = VerticalAlignment.Center };
+        objectEdit = BarButton("Edit text");
+        objectStacking = new ComboBox { ItemsSource = StackingChoices, Width = 230, Height = FieldHeight };
+        objectWidth = new NumericUpDown { Minimum = 10, Maximum = ProjectValidator.SupportedWidth, Increment = 5, FormatString = "0" };
+        objectHeight = new NumericUpDown { Minimum = 10, Maximum = ProjectValidator.SupportedHeight, Increment = 5, FormatString = "0" };
+        objectRotation = new NumericUpDown { Minimum = -360, Maximum = 360, Increment = 5, FormatString = "0.#" };
+        ToolTip.SetTip(objectColor, "Text or gradient start color");
+        ToolTip.SetTip(objectEndColor, "Gradient end color");
+        ToolTip.SetTip(objectStacking, "Where this object sits among the strokes");
+
+        void Change(Func<CanvasObject, bool> applies, Func<CanvasObject, CanvasObject> update)
+        {
+            if (!syncingObject && canvas.SelectedObject is { } item && applies(item)) canvas.UpdateSelectedObject(update(item));
+        }
+        objectFont.SelectionChanged += (_, _) => { if (objectFont.SelectedItem is string family) Change(i => i.Kind == ObjectKinds.Text, i => i with { FontFamily = family }); };
+        objectSize.ValueChanged += (_, _) => { if (objectSize.Value is { } v) Change(i => i.Kind == ObjectKinds.Text, i => i with { FontSize = (double)v }); };
+        objectVertical.IsCheckedChanged += (_, _) => Change(i => i.Kind == ObjectKinds.Text, i => i with { Vertical = objectVertical.IsChecked == true });
+        objectWidth.ValueChanged += (_, _) => { if (objectWidth.Value is { } v) Change(_ => true, i => i with { Width = Math.Min((double)v, ProjectValidator.SupportedWidth - i.X) }); };
+        objectHeight.ValueChanged += (_, _) => { if (objectHeight.Value is { } v) Change(_ => true, i => i with { Height = Math.Min((double)v, ProjectValidator.SupportedHeight - i.Y) }); };
+        objectRotation.ValueChanged += (_, _) => { if (objectRotation.Value is { } v) Change(_ => true, i => i with { Rotation = (double)v }); };
+        objectStacking.SelectionChanged += (_, _) => Change(i => i.Kind is ObjectKinds.Gradient or ObjectKinds.Image && objectStacking.SelectedIndex >= 0,
+            i => i with { StackAfter = objectStacking.SelectedIndex switch { 0 => 0, 1 => canvas.StrokeCount, _ => ObjectKinds.InFront } });
+        objectEdit.Click += (_, _) => canvas.RequestSelectedTextEdit();
+        objectColor.Click += async (_, _) =>
+        {
+            if (canvas.SelectedObject is not { Kind: ObjectKinds.Text or ObjectKinds.Gradient } item || TopLevel.GetTopLevel(this) is not Window owner) return;
+            if (await ColorPickerDialog.ShowHex(owner, item.Color) is { } hex) canvas.UpdateSelectedObject(item with { Color = hex });
+        };
+        objectEndColor.Click += async (_, _) =>
+        {
+            if (canvas.SelectedObject is not { Kind: ObjectKinds.Gradient } item || TopLevel.GetTopLevel(this) is not Window owner) return;
+            if (await ColorPickerDialog.ShowHex(owner, item.EndColor) is { } hex) canvas.UpdateSelectedObject(item with { EndColor = hex, GradientStops = null });
+        };
+
+        objectSizeField = Field("Size", objectSize);
+        var panel = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 14, IsVisible = false };
+        foreach (var control in new Control[] { objectKind, objectFont, objectSizeField, objectColor, objectEndColor, objectVertical, objectEdit, objectStacking,
+                     Field("W", objectWidth), Field("H", objectHeight), Field("Rotate", objectRotation) })
+            panel.Children.Add(control);
+        return panel;
+    }
+
+    private void SyncObject()
+    {
+        var item = canvas.SelectedObject;
+        var showFor = canvas.Tool is DrawingTool.Select or DrawingTool.Marquee or DrawingTool.EllipticalMarquee;
+        objectGroup.IsVisible = item != null && showFor;
+        if (item == null || !showFor) return;
+        syncingObject = true;
+        objectKind.Text = item.Kind;
+        var text = item.Kind == ObjectKinds.Text;
+        var gradient = item.Kind == ObjectKinds.Gradient;
+        var stackable = item.Kind is ObjectKinds.Gradient or ObjectKinds.Image;
+        // The list has the font, size field and orientation toggle; the colour swatch serves text and gradients.
+        objectFont.IsVisible = objectSizeField.IsVisible = objectVertical.IsVisible = objectEdit.IsVisible = text;
+        objectColor.IsVisible = text || gradient;
+        objectEndColor.IsVisible = gradient;
+        objectStacking.IsVisible = stackable;
+        objectColor.Background = Brush.Parse(item.Color);
+        objectEndColor.Background = Brush.Parse(item.EndColor);
+        if (text)
+        {
+            if (objectFont.ItemsSource is List<string> fonts && !fonts.Contains(item.FontFamily)) { fonts.Add(item.FontFamily); objectFont.ItemsSource = null; objectFont.ItemsSource = fonts; }
+            objectFont.SelectedItem = item.FontFamily;
+            objectSize.Value = (decimal)Math.Round(item.FontSize);
+            objectVertical.IsChecked = item.Vertical;
+        }
+        objectStacking.SelectedIndex = item.StackAfter switch { null or <= 0 => 0, ObjectKinds.InFront => 2, _ => 1 };
+        objectWidth.Value = (decimal)Math.Round(item.Width);
+        objectHeight.Value = (decimal)Math.Round(item.Height);
+        objectRotation.Value = (decimal)(item.Rotation > 180 ? item.Rotation - 360 : item.Rotation);
+        syncingObject = false;
+        hint.IsVisible = false;
+    }
+    private CheckBox shapeFillOn = null!;
+    private Button shapeFillSwatch = null!;
+    private NumericUpDown shapeWidth = null!;
+    private ComboBox shapeDash = null!;
+    private string shapeFillColor = "#F5A340";
+    private bool syncingShape;
+
+    /// <summary>Photoshop's shape options: fill, stroke width and line type. The stroke colour is the foreground colour.</summary>
+    private Control BuildShapeGroup()
+    {
+        var label = (string text) => new TextBlock { Text = text, VerticalAlignment = VerticalAlignment.Center, Foreground = Brush.Parse("#D8D8D8"), FontSize = 15 };
+        shapeFillOn = new CheckBox { Content = "Fill", Foreground = Brush.Parse("#D8D8D8"), VerticalAlignment = VerticalAlignment.Center };
+        shapeFillSwatch = new Button { Width = 36, Height = FieldHeight - 6, Padding = new Thickness(0), Background = Brush.Parse(shapeFillColor), VerticalAlignment = VerticalAlignment.Center };
+        shapeWidth = new NumericUpDown { Minimum = 0.5m, Maximum = 100, Increment = 0.5m, Value = 3, FormatString = "0.#" };
+        // Each line type is shown as a short sample of the line itself, in the list and in the closed box.
+        shapeDash = new ComboBox
+        {
+            ItemsSource = new[] { "Solid", "Dashed", "Dotted" }, SelectedIndex = 0, Width = 120, Height = FieldHeight,
+            ItemTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<string>((name, _) => new Avalonia.Controls.Shapes.Line
+            {
+                StartPoint = new Point(0, 8), EndPoint = new Point(78, 8), Stroke = Brushes.White, StrokeThickness = 3, Width = 80, Height = 16,
+                StrokeLineCap = PenLineCap.Round,
+                StrokeDashArray = name switch
+                {
+                    "Dashed" => new Avalonia.Collections.AvaloniaList<double> { 3, 2 },
+                    "Dotted" => new Avalonia.Collections.AvaloniaList<double> { 0.01, 2 },
+                    _ => null
+                }
+            })
+        };
+        ToolTip.SetTip(shapeFillSwatch, "Choose the fill color");
+        ToolTip.SetTip(shapeFillOn, "Fill closed shapes (the fill sits just under the outline and is grouped with it)");
+
+        void Apply()
+        {
+            canvas.ShapeFill = shapeFillOn.IsChecked == true ? shapeFillColor : null;
+            canvas.ShapeDash = shapeDash.SelectedIndex switch { 1 => StrokeDashes.Dashed, 2 => StrokeDashes.Dotted, _ => null };
+        }
+        shapeFillOn.IsCheckedChanged += (_, _) => Apply();
+        shapeDash.SelectionChanged += (_, _) => Apply();
+        shapeWidth.ValueChanged += (_, _) => { if (!syncingShape && shapeWidth.Value != null) BrushSize.Value = shapeWidth.Value; };
+        shapeFillSwatch.Click += async (_, _) =>
+        {
+            if (TopLevel.GetTopLevel(this) is not Window owner || await ColorPickerDialog.ShowHex(owner, shapeFillColor) is not { } hex) return;
+            shapeFillColor = hex;
+            shapeFillSwatch.Background = Brush.Parse(hex);
+            shapeFillOn.IsChecked = true;
+            Apply();
+        };
+        return Group(14, Field("Stroke", shapeWidth), Group(8, label("Line"), shapeDash), Group(6, shapeFillOn, shapeFillSwatch),
+            new TextBlock { Text = "Stroke color is the foreground color", VerticalAlignment = VerticalAlignment.Center, Foreground = Brush.Parse("#B8B8B8"), FontSize = 13 });
+    }
+
+    private void SyncShapeWidth()
+    {
+        if (shapeWidth == null) return;
+        syncingShape = true;
+        shapeWidth.Value = BrushSize.Value;
+        syncingShape = false;
+    }
 
     /// <summary>What can be done with a selection: the ones that turn it into something (an object, a fill) come first.</summary>
     private Control BuildRegionGroup()
@@ -250,7 +423,7 @@ public sealed class OptionsBar : Border
     private static string HintFor(DrawingTool tool) => tool switch
     {
         DrawingTool.Hand => "Drag to pan when zoomed in · double-click to fit the canvas",
-        DrawingTool.Zoom => "Click to zoom in · Alt+click to zoom out · Ctrl+wheel also zooms",
+        DrawingTool.Zoom => "Click to zoom in · Alt+click or right-click to zoom out · drag a box to zoom to that area · Ctrl+wheel also zooms",
         DrawingTool.Eyedropper => "Click a stroke or object to use its colour as the foreground",
         DrawingTool.PaintBucket => "Click inside an outline to fill it · Alt+click recolours a stroke or object · Magic Eraser removes a fill",
         DrawingTool.MagicEraser => "Click an object to delete it · click a stroke to delete that one continuous stroke",

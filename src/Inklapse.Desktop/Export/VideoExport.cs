@@ -396,8 +396,29 @@ public static class VideoExport
             using var path = new SKPath();
             path.MoveTo((float)stroke[0].X, (float)stroke[0].Y);
             for (var i = 1; i < stroke.Length; i++) path.LineTo((float)stroke[i].X, (float)stroke[i].Y);
+            if (style.Dash != null && stroke.Length > 1) { DrawDashedStroke(stroke, style, color); return; }
             if (soft) { DrawStrokeLayer(stroke, path, color, style, 1, 0.12); DrawStrokeLayer(stroke, path, color, style, 0.76, 0.25); }
             DrawStrokeLayer(stroke, path, color, style, soft ? 0.3 + 0.7 * style.Hardness : 1, soft ? 0.63 : 1);
+        }
+
+        /// <summary>Dashed and dotted outlines: each side is spaced so a mark sits at every corner, exactly as on screen.</summary>
+        private void DrawDashedStroke(InkPoint[] stroke, InkStyle style, SKColor color)
+        {
+            paint.Color = color.WithAlpha((byte)Math.Round(255 * style.Opacity));
+            paint.StrokeWidth = (float)style.Width;
+            paint.Style = SKPaintStyle.Stroke;
+            paint.StrokeJoin = SKStrokeJoin.Round;
+            foreach (var piece in DashPlanner.Plan(stroke.Select(p => (p.X, p.Y)).ToList(), style.Width, style.Dash!))
+            {
+                using var path = new SKPath();
+                path.MoveTo((float)piece.Points[0].X, (float)piece.Points[0].Y);
+                for (var i = 1; i < piece.Points.Count; i++) path.LineTo((float)piece.Points[i].X, (float)piece.Points[i].Y);
+                if (piece.Closed) path.Close();
+                using var effect = SKPathEffect.CreateDash(piece.Intervals.Select(length => (float)length).ToArray(), 0);
+                paint.PathEffect = effect;
+                surface.DrawPath(path, paint);
+            }
+            paint.PathEffect = null;
         }
 
         private void DrawStrokeLayer(InkPoint[] stroke, SKPath path, SKColor color, InkStyle style, double widthFactor, double opacity)

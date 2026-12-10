@@ -206,7 +206,7 @@ public static class ProjectValidator
 
     private static bool IsValidStyle(InkStyle? style) =>
         style != null && IsValidLabel(style.Name) && IsValidLabel(style.Group) && style.Width is >= 0.5 and <= 100 && double.IsFinite(style.Opacity) && style.Opacity is >= 0.01 and <= 1 &&
-        double.IsFinite(style.Hardness) && style.Hardness is >= 0 and <= 1 && HexColor.IsValid(style.Color);
+        double.IsFinite(style.Hardness) && style.Hardness is >= 0 and <= 1 && HexColor.IsValid(style.Color) && StrokeDashes.IsValid(style.Dash);
 
     private static void ValidateStrokes(ProjectFile project)
     {

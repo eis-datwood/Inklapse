@@ -56,7 +56,7 @@ public sealed class ObjectInspector
         WireEvents();
         FlyoutBase.SetAttachedFlyout(Button, new Flyout
         {
-            Placement = PlacementMode.Right,
+            Placement = PlacementMode.BottomEdgeAlignedRight,
             Content = new ScrollViewer { Content = panel, Width = 275, MaxHeight = 520, VerticalScrollBarVisibility = ScrollBarVisibility.Auto }
         });
         Button.Click += (_, _) => Show();

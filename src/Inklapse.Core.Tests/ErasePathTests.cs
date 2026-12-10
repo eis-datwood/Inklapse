@@ -75,6 +75,22 @@ public sealed class ErasePathTests
         Assert.False(Valid(cut with { ErasePoints = "100,100" }));
     }
 
+    [Fact]
+    public void Stroke_dashes_are_limited_to_the_known_line_types()
+    {
+        bool StyleValid(string? dash)
+        {
+            var project = new ProjectFile(1, 1280, 720, 12, new[] { new[] { new[] { new InkPoint(10, 10), new InkPoint(50, 50) } } },
+                StrokeStyles: new[] { new[] { new InkStyle("#112233", 4, Dash: dash) } });
+            try { ProjectStorage.Validate(project); return true; }
+            catch (InvalidDataException) { return false; }
+        }
+        Assert.True(StyleValid(null));
+        Assert.True(StyleValid(StrokeDashes.Dashed));
+        Assert.True(StyleValid(StrokeDashes.Dotted));
+        Assert.False(StyleValid("Wavy"));
+    }
+
     private static bool Valid(CanvasObject erase)
     {
         var project = new ProjectFile(1, 1280, 720, 12, new[] { Array.Empty<InkPoint[]>() },

@@ -2,7 +2,7 @@ namespace Inklapse.Core.Tools;
 
 public enum DrawingTool
 {
-    Select, Marquee, Pencil, Eraser, Gradient, Text, Rectangle, Ellipse, Line, Image,
+    Select, Marquee, Pencil, Eraser, Gradient, Text, Rectangle, Ellipse, Line,
     HardPencil, RoundedRectangle, Polygon, EllipticalMarquee,
     Star, Eyedropper, Hand, Zoom, PaintBucket, ColorReplacement, MixerBrush, BackgroundEraser, MagicEraser,
     VerticalText, VerticalTextMask, TextMask
@@ -41,7 +41,6 @@ public static class ToolCatalog
         new(DrawingTool.Polygon, "Polygon Tool", "Polygon Tool", "U"),
         new(DrawingTool.Line, "Line Tool", "Line Tool", "U"),
         new(DrawingTool.Star, "Custom Shape Tool", "Custom Shape Tool", "U"),
-        new(DrawingTool.Image, "Image Tool", "Image Tool", ""),
         new(DrawingTool.Eyedropper, "Eyedropper Tool", "Eyedropper Tool", "I"),
         new(DrawingTool.Hand, "Hand Tool", "Hand Tool", "H"),
         new(DrawingTool.Zoom, "Zoom Tool", "Zoom Tool", "Z"),

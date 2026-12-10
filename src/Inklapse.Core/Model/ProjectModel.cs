@@ -7,10 +7,18 @@ public sealed record InkPoint(double X, double Y);
 /// Colour, width and brush behaviour of one stroke. <c>Brush</c> is null for the plain vector pen. <c>Name</c> and <c>Group</c> are only labels for the
 /// Items list: strokes with the same <c>Group</c> (within one layer drawing) are selected and moved together.
 /// </summary>
-public sealed record InkStyle(string Color, double Width, double Opacity = 1, double Hardness = 1, BrushOptions? Brush = null, string? Name = null, string? Group = null);
+public sealed record InkStyle(string Color, double Width, double Opacity = 1, double Hardness = 1, BrushOptions? Brush = null, string? Name = null, string? Group = null, string? Dash = null);
 
 /// <summary>A frame shown from <c>Start</c> for <c>Duration</c> ticks.</summary>
 public sealed record FrameExposure(int Frame, int Start, int Duration);
+
+/// <summary>How a plain stroke's line is drawn: solid (no value), dashed or dotted. Shape tools offer it; brush strokes ignore it.</summary>
+public static class StrokeDashes
+{
+    public const string Dashed = "Dashed";
+    public const string Dotted = "Dotted";
+    public static bool IsValid(string? dash) => dash is null or Dashed or Dotted;
+}
 
 public static class ObjectKinds
 {

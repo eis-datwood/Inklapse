@@ -154,8 +154,19 @@ public sealed partial class DrawingCanvas : Control
     }
     public CanvasObject? SelectedObject => SelectedObjectId is { } id ? currentObjects.FirstOrDefault(item => item.Id == id) : null;
     public int ObjectCount => currentObjects.Count;
+    /// <summary>Where a screen position on the canvas falls on the page, kept inside it (used for dropped files).</summary>
+    public Point DocumentPointAt(Point position)
+    {
+        var point = DocumentPoint(position);
+        return new Point(Math.Clamp(point.X, 0, DocumentWidth), Math.Clamp(point.Y, 0, DocumentHeight));
+    }
+
     public Point LastDocumentPoint { get; private set; } = new(320, 180);
     private Point shapeStart;
+
+    /// <summary>Shape tools: the colour that fills a closed shape, or null for outline only; and the line type of the outline (null is solid).</summary>
+    public string? ShapeFill { get; set; }
+    public string? ShapeDash { get; set; }
     private Rect? marqueeSelection;
     private bool marqueeEllipse;
     private bool IsFreehand => Tool is DrawingTool.Pencil or DrawingTool.HardPencil or DrawingTool.MixerBrush;
@@ -195,7 +206,6 @@ public sealed partial class DrawingCanvas : Control
     private readonly Dictionary<Guid, Avalonia.Media.Imaging.Bitmap> imageCache = new();
     private readonly Dictionary<List<Point>, (int Count, InkStyle Style, List<Stamp> Stamps)> stampCache = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<List<Point>, (int Count, StreamGeometry Geometry)> strokeGeometryCache = new(ReferenceEqualityComparer.Instance);
-    public event Action<Point>? ImagePlacementRequested;
     public event Action<string>? ColorSampled;
     public event Action<CanvasObject>? TextEditRequested;
     public void RequestSelectedTextEdit()
@@ -307,6 +317,7 @@ public sealed partial class DrawingCanvas : Control
                 }
                 DrawItemSelection(context, page);
                 DrawGuides(context, page);
+                DrawZoomBand(context);
                 if (SelectedObject is { } selected && selectedStrokes.Count == 0)
                 {
                     var rect = ObjectRect(selected, page);
@@ -529,6 +540,25 @@ public sealed partial class DrawingCanvas : Control
             }, at => DrawObjects(context, items, page, count, at)));
     }
 
+    /// <summary>Dashed and dotted outlines: each side is spaced so a mark sits at every corner (see <see cref="DashPlanner"/>).</summary>
+    private void DrawDashedStroke(DrawingContext context, List<Point> stroke, InkStyle style, IBrush brush, Rect page)
+    {
+        using (context.PushTransform(Matrix.CreateScale(Scale, Scale) * Matrix.CreateTranslation(page.X, page.Y)))
+            foreach (var piece in DashPlanner.Plan(stroke.Select(p => (p.X, p.Y)).ToList(), style.Width, style.Dash!))
+            {
+                var geometry = new StreamGeometry();
+                using (var path = geometry.Open())
+                {
+                    path.BeginFigure(new Point(piece.Points[0].X, piece.Points[0].Y), false);
+                    for (var i = 1; i < piece.Points.Count; i++) path.LineTo(new Point(piece.Points[i].X, piece.Points[i].Y));
+                    path.EndFigure(piece.Closed);
+                }
+                // Avalonia measures dashes in line widths.
+                var dashes = new DashStyle(piece.Intervals.Select(length => length / style.Width).ToArray(), 0);
+                context.DrawGeometry(null, new Pen(brush, style.Width, dashStyle: dashes, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round), geometry);
+            }
+    }
+
     private void DrawStrokes(DrawingContext context, List<List<Point>> content, List<InkStyle> strokeStyles, Rect page, IBrush? overrideBrush = null)
     {
             for (var strokeIndex = 0; strokeIndex < content.Count; strokeIndex++)
@@ -549,6 +579,11 @@ public sealed partial class DrawingCanvas : Control
                         stampCache[stroke] = dabs;
                     }
                     BrushRenderer.Paint(context, dabs.Stamps, style, Scale, new Point(page.X, page.Y), page);
+                    continue;
+                }
+                if (style.Dash != null && stroke.Count > 1 && style.Width > 0)
+                {
+                    DrawDashedStroke(context, stroke, style, brush, page);
                     continue;
                 }
                 if (stroke.Count == 1)
@@ -592,7 +627,7 @@ public sealed partial class DrawingCanvas : Control
         base.OnPointerPressed(e);
         var position = e.GetPosition(this);
         var properties = e.GetCurrentPoint(this).Properties;
-        if (TryShowRegionMenu(e, position, properties) || TryShowItemMenu(e, position, properties) || TryShowImageMenu(e, position, properties) || TryStartPan(e, position, properties)) return;
+        if (TryZoomOutClick(e, position, properties) || TryShowRegionMenu(e, position, properties) || TryShowItemMenu(e, position, properties) || TryShowImageMenu(e, position, properties) || TryStartPan(e, position, properties)) return;
         if (IsPlaying || activePointer != null || eraserPointer != null || !properties.IsLeftButtonPressed || !Page.Contains(position))
             return;
         if (LayerBlocksEditing()) return;
@@ -671,7 +706,7 @@ public sealed partial class DrawingCanvas : Control
             case DrawingTool.Hand:
                 return true;
             case DrawingTool.Zoom:
-                ZoomAt(position, e.KeyModifiers.HasFlag(KeyModifiers.Alt) ? -1 : 1);
+                StartZoomDrag(e, position);
                 return true;
             case DrawingTool.Eyedropper:
                 if (SampleColor(documentPoint) is { } sampled) ColorSampled?.Invoke(sampled);
@@ -706,7 +741,7 @@ public sealed partial class DrawingCanvas : Control
                 if (marqueeText != null && PointGrabsRegion(documentPoint)) { StartMarquee(e, documentPoint); return true; }
                 BeginTypeMask(documentPoint, Tool == DrawingTool.VerticalTextMask);
                 return true;
-            case DrawingTool.Select or DrawingTool.Text or DrawingTool.VerticalText or DrawingTool.Image:
+            case DrawingTool.Select or DrawingTool.Text or DrawingTool.VerticalText:
                 PressObjectTool(e, position, documentPoint);
                 return true;
             default:
@@ -780,7 +815,6 @@ public sealed partial class DrawingCanvas : Control
             TextEditRequested?.Invoke(text);
         }
         else if (Tool is DrawingTool.Text or DrawingTool.VerticalText && hit?.Kind != ObjectKinds.Text) AddTextAt(documentPoint, Tool == DrawingTool.VerticalText);
-        else if (Tool == DrawingTool.Image && hit?.Kind != ObjectKinds.Image) ImagePlacementRequested?.Invoke(documentPoint);
         else
         {
             SelectedObjectId = hit?.Id;
@@ -827,7 +861,7 @@ public sealed partial class DrawingCanvas : Control
     {
         base.OnPointerMoved(e);
         UpdateHoverFeedback(e);
-        if (MovePan(e) || MoveReplace(e) || MoveObjectDrag(e) || MoveItemDrag(e) || MoveEraser(e) || MoveMarquee(e) || MoveGradient(e)) return;
+        if (MovePan(e) || MoveReplace(e) || MoveObjectDrag(e) || MoveItemDrag(e) || MoveEraser(e) || MoveZoomDrag(e) || MoveMarquee(e) || MoveGradient(e)) return;
         if (activeStroke == null || e.Pointer != activePointer) return;
         var point = DocumentPoint(e.GetPosition(this));
         if (IsFreehand)
@@ -843,13 +877,17 @@ public sealed partial class DrawingCanvas : Control
     private void UpdateHoverFeedback(PointerEventArgs e)
     {
         var pointerPosition = e.GetPosition(this);
+        // While something is being dragged (rotating, resizing, moving) the cursor stays as it was when the drag began.
+        if ((activeObjectPointer != null || itemDragPointer != null || marqueePointer != null || zoomPointer != null) && Tool is not (DrawingTool.Eraser or DrawingTool.BackgroundEraser)) return;
         if (Tool is DrawingTool.Eraser or DrawingTool.BackgroundEraser && !IsPlaying)
         {
             eraserPreview = Page.Contains(pointerPosition) ? DocumentPoint(pointerPosition) : null;
             InvalidateVisual();
         }
+        else if (Tool == DrawingTool.Zoom && !IsPlaying) { Cursor = e.KeyModifiers.HasFlag(KeyModifiers.Alt) ? CursorFactory.ZoomOut : CursorFactory.ZoomIn; marqueeCursorSet = true; }
         else if (MarqueeToolActive && !IsPlaying) { Cursor = MarqueeCursor(pointerPosition); marqueeCursorSet = true; }
         else if (marqueeCursorSet && Tool != DrawingTool.Select) { Cursor = null; marqueeCursorSet = false; }
+        else if (Tool == DrawingTool.Select && !IsPlaying && ItemHandleCursor(pointerPosition) is { } handleCursor) Cursor = handleCursor;
         else if (Tool == DrawingTool.Select && !IsPlaying && SelectedObject is { } selected) Cursor = CursorOver(selected, pointerPosition);
         else if (Tool == DrawingTool.Select) Cursor = arrowCursor ??= new Cursor(StandardCursorType.Arrow);
     }
@@ -858,7 +896,7 @@ public sealed partial class DrawingCanvas : Control
     {
         var rect = ObjectRect(selected, Page);
         var documentPoint = DocumentPoint(pointerPosition);
-        if (IsOnRotationHandle(selected, documentPoint)) return rotateCursor ??= new Cursor(StandardCursorType.Cross);
+        if (IsOnRotationHandle(selected, documentPoint)) return CursorFactory.Rotate;
         if (ResizeCorner(rect, RotatePoint(pointerPosition, rect.Center, -selected.Rotation)) >= 0) return resizeCursor ??= new Cursor(StandardCursorType.TopLeftCorner);
         return HitsObject(selected, documentPoint) ? moveCursor ??= new Cursor(StandardCursorType.SizeAll) : arrowCursor ??= new Cursor(StandardCursorType.Arrow);
     }
@@ -937,7 +975,7 @@ public sealed partial class DrawingCanvas : Control
     private InkStyle StrokeStyleForTool(Point start)
     {
         if (Tool == DrawingTool.HardPencil) return CurrentStyle with { Opacity = 1, Hardness = 1, Brush = null };
-        if (!IsFreehand) return CurrentStyle with { Brush = null };
+        if (!IsFreehand) return CurrentStyle with { Brush = null, Dash = ShapeDash };
         if (Tool != DrawingTool.MixerBrush || SampleColor(start) is not { } under) return CurrentStyle;
         var (r1, g1, b1) = HexColor.Parse(CurrentStyle.Color);
         var (r2, g2, b2) = HexColor.Parse(under);
@@ -1023,13 +1061,13 @@ public sealed partial class DrawingCanvas : Control
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
     {
         base.OnPointerReleased(e);
-        if (ReleasePan(e) || ReleaseReplace(e) || ReleaseObjectDrag(e) || ReleaseItemDrag(e) || ReleaseEraser(e) || ReleaseMarquee(e) || ReleaseGradient(e)) return;
+        if (ReleasePan(e) || ReleaseReplace(e) || ReleaseObjectDrag(e) || ReleaseItemDrag(e) || ReleaseEraser(e) || ReleaseZoomDrag(e) || ReleaseMarquee(e) || ReleaseGradient(e)) return;
         if (e.Pointer != activePointer || e.InitialPressMouseButton != MouseButton.Left) return;
         var point = DocumentPoint(e.GetPosition(this));
         if (activeStroke != null)
         {
             if (IsFreehand && activeStroke[^1] != point) activeStroke.Add(point);
-            else if (!IsFreehand) ReplaceShape(activeStroke, shapeStart, point);
+            else if (!IsFreehand) { ReplaceShape(activeStroke, shapeStart, point); AddShapeFill(activeStroke); }
         }
         FinishStroke();
         Changed();
