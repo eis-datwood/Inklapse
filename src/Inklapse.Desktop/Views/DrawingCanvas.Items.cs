@@ -294,7 +294,13 @@ public sealed partial class DrawingCanvas
         var hitObject = currentObjects.LastOrDefault(item => HitsObject(item, documentPoint));
         var strokeIndex = StrokeIndexAt(documentPoint);
         var useObject = hitObject != null && (strokeIndex < 0 || ObjectKinds.StackPosition(hitObject, strokes.Count) > strokeIndex);
-        if (!useObject && strokeIndex < 0) return false;
+        if (!useObject && strokeIndex < 0)
+        {
+            // Pressing in the empty part of the selection box still grabs the selection.
+            if (!PointInSelectionBox(documentPoint)) return false;
+            BeginItemDrag(e, documentPoint);
+            return true;
+        }
 
         var group = useObject ? hitObject!.Group : currentStyles[strokeIndex].Group;
         var already = useObject ? selectedObjects.Contains(hitObject!.Id) : selectedStrokes.Contains(strokes[strokeIndex]);
@@ -329,15 +335,20 @@ public sealed partial class DrawingCanvas
         var hitObject = currentObjects.LastOrDefault(item => HitsObject(item, point));
         var strokeIndex = StrokeIndexAt(point);
         var useObject = hitObject != null && (strokeIndex < 0 || ObjectKinds.StackPosition(hitObject, strokes.Count) > strokeIndex);
-        if (!useObject && strokeIndex < 0) return false;
+        var hasHit = useObject || strokeIndex >= 0;
+        // Anywhere inside the box around the selection counts, not only on a stroke.
+        if (!hasHit && !PointInSelectionBox(point)) return false;
 
-        var already = useObject ? selectedObjects.Contains(hitObject!.Id) : selectedStrokes.Contains(strokes[strokeIndex]);
-        if (!already)
+        if (hasHit)
         {
-            ClearItemSelection();
-            SelectEntryMembers(useObject ? hitObject!.Group : currentStyles[strokeIndex].Group, useObject ? null : strokes[strokeIndex], useObject ? hitObject!.Id : null);
-            SyncPrimarySelection();
-            Changed();
+            var already = useObject ? selectedObjects.Contains(hitObject!.Id) : selectedStrokes.Contains(strokes[strokeIndex]);
+            if (!already)
+            {
+                ClearItemSelection();
+                SelectEntryMembers(useObject ? hitObject!.Group : currentStyles[strokeIndex].Group, useObject ? null : strokes[strokeIndex], useObject ? hitObject!.Id : null);
+                SyncPrimarySelection();
+                Changed();
+            }
         }
 
         var menu = new ContextMenu();
@@ -359,6 +370,10 @@ public sealed partial class DrawingCanvas
         e.Handled = true;
         return true;
     }
+
+    /// <summary>True when the point is inside the box drawn around a multi-item or stroke selection.</summary>
+    private bool PointInSelectionBox(Point point) =>
+        (selectedStrokes.Count > 0 || selectedObjects.Count > 1) && SelectionBounds() is { } bounds && bounds.Inflate(4 / Scale).Contains(point);
 
     private void BeginItemDrag(PointerPressedEventArgs e, Point documentPoint)
     {
