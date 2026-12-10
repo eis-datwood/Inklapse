@@ -31,6 +31,7 @@ public sealed class LayersPanel : UserControl
     private readonly Button deleteItems = new() { Content = "Delete", FontSize = 14, Padding = new Thickness(8, 3), Margin = new Thickness(0, 0, 4, 4) };
     private IReadOnlyList<DrawingCanvas.ItemRow> itemRows = Array.Empty<DrawingCanvas.ItemRow>();
     private string itemStructure = "";
+    private readonly HashSet<string> collapsedGroups = new();
     private Control itemsSection = null!;
     private int itemsPlacedFor = -1;
     private string structure = "";
@@ -90,23 +91,52 @@ public sealed class LayersPanel : UserControl
         return groups.Count == 1 && selected.All(row => row.IsGroup || row.Depth == 1) ? groups[0] : null;
     }
 
-    private static Control BuildItemRow(DrawingCanvas.ItemRow row) => new StackPanel
+    private Control BuildItemRow(DrawingCanvas.ItemRow row) => new StackPanel
     {
         Orientation = Orientation.Horizontal, Spacing = 6, Margin = new Thickness(row.Depth * 18, 1, 0, 1),
         Children =
         {
-            new TextBlock { Text = row.IsGroup ? "\u25A3" : "\u2022", Foreground = Brush.Parse("#B7AFFA"), VerticalAlignment = VerticalAlignment.Center },
+            row.IsGroup ? GroupToggle(row) : new TextBlock { Text = "\u2022", Foreground = Brush.Parse("#B7AFFA"), VerticalAlignment = VerticalAlignment.Center },
             new TextBlock { Text = row.Label, FontSize = 14, FontWeight = row.IsGroup ? FontWeight.SemiBold : FontWeight.Normal, VerticalAlignment = VerticalAlignment.Center },
             new TextBlock { Text = row.Detail, FontSize = 12, Foreground = Brush.Parse("#8B93A5"), VerticalAlignment = VerticalAlignment.Center }
         }
     };
 
+    /// <summary>The arrow in front of a group: click it to collapse the group to one row, or expand it again.</summary>
+    private Control GroupToggle(DrawingCanvas.ItemRow row)
+    {
+        var arrow = new TextBlock
+        {
+            Text = (collapsedGroups.Contains(row.Label) ? "\u25B8" : "\u25BE") + " \u25A3", Foreground = Brush.Parse("#B7AFFA"), VerticalAlignment = VerticalAlignment.Center,
+            Cursor = new Cursor(StandardCursorType.Hand)
+        };
+        ToolTip.SetTip(arrow, "Collapse or expand this group");
+        arrow.PointerPressed += (_, e) =>
+        {
+            if (!collapsedGroups.Remove(row.Label)) collapsedGroups.Add(row.Label);
+            e.Handled = true;
+            refreshing = true;
+            RefreshItems();
+            refreshing = false;
+        };
+        return arrow;
+    }
+
     /// <summary>Rebuilds the Items list when what it shows changed, and otherwise only follows the canvas selection.</summary>
     private void RefreshItems()
     {
-        var rowsNow = canvas.ItemRows();
-        var itemCountText = rowsNow.Count(row => !row.IsGroup).ToString();
-        var structureNow = canvas.ActiveLayer + "|" + string.Join('\n', rowsNow.Select(row => $"{row.Key}\t{row.Label}\t{row.Detail}\t{row.Depth}"));
+        var allRows = canvas.ItemRows();
+        var itemCountText = allRows.Count(row => !row.IsGroup).ToString();
+        var rowsNow = new List<DrawingCanvas.ItemRow>();
+        var hidingMembers = false;
+        foreach (var row in allRows)
+        {
+            if (row.IsGroup) hidingMembers = collapsedGroups.Contains(row.Label);
+            else if (row.Depth == 0) hidingMembers = false;
+            else if (hidingMembers) continue;
+            rowsNow.Add(row);
+        }
+        var structureNow = canvas.ActiveLayer + "|" + string.Join('\n', rowsNow.Select(row => $"{row.Key}\t{row.Label}\t{row.Detail}\t{row.Depth}\t{(row.IsGroup && collapsedGroups.Contains(row.Label))}"));
         itemsHeader.Text = $"Items ({itemCountText})";
         if (structureNow != itemStructure)
         {
