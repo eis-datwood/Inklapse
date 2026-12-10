@@ -294,6 +294,13 @@ public sealed partial class DrawingCanvas
         var hitObject = currentObjects.LastOrDefault(item => HitsObject(item, documentPoint));
         var strokeIndex = StrokeIndexAt(documentPoint);
         var useObject = hitObject != null && (strokeIndex < 0 || ObjectKinds.StackPosition(hitObject, strokes.Count) > strokeIndex);
+        // Inside the selection box, something behind it that is not selected does not take over the click.
+        if ((useObject || strokeIndex >= 0) && !e.KeyModifiers.HasFlag(KeyModifiers.Shift) && PointInSelectionBox(documentPoint) &&
+            !(useObject ? selectedObjects.Contains(hitObject!.Id) : selectedStrokes.Contains(strokes[strokeIndex])))
+        {
+            useObject = false;
+            strokeIndex = -1;
+        }
         if (!useObject && strokeIndex < 0)
         {
             // Pressing in the empty part of the selection box still grabs the selection.
@@ -335,6 +342,13 @@ public sealed partial class DrawingCanvas
         var hitObject = currentObjects.LastOrDefault(item => HitsObject(item, point));
         var strokeIndex = StrokeIndexAt(point);
         var useObject = hitObject != null && (strokeIndex < 0 || ObjectKinds.StackPosition(hitObject, strokes.Count) > strokeIndex);
+        // Inside the selection box, something behind it that is not selected does not take over the click.
+        if ((useObject || strokeIndex >= 0) && PointInSelectionBox(point) &&
+            !(useObject ? selectedObjects.Contains(hitObject!.Id) : selectedStrokes.Contains(strokes[strokeIndex])))
+        {
+            useObject = false;
+            strokeIndex = -1;
+        }
         var hasHit = useObject || strokeIndex >= 0;
         // Anywhere inside the box around the selection counts, not only on a stroke.
         if (!hasHit && !PointInSelectionBox(point)) return false;
