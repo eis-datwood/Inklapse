@@ -17,6 +17,7 @@ public sealed class InlineTextEditor : Canvas
     private readonly DrawingCanvas canvas;
     private readonly TextBox editor;
     private Guid editingTextId = Guid.Empty;
+    private CanvasObject? maskDraft; // set while typing for a Type Mask tool: the text becomes a selection, not an object
 
     public InlineTextEditor(DrawingCanvas canvas)
     {
@@ -27,7 +28,8 @@ public sealed class InlineTextEditor : Canvas
         Children.Add(editor);
 
         editor.LostFocus += (_, _) => Commit();
-        canvas.TextEditRequested += Begin;
+        canvas.TextEditRequested += item => Begin(item, null);
+        canvas.TypeMaskEditRequested += draft => Begin(draft, draft);
         canvas.ZoomChanged += Commit;
     }
 
@@ -41,6 +43,13 @@ public sealed class InlineTextEditor : Canvas
     {
         if (!IsVisible) return;
         Close();
+        if (maskDraft is { } draft)
+        {
+            maskDraft = null;
+            canvas.CommitTypeMask(draft, editor.Text ?? "");
+            canvas.Focus();
+            return;
+        }
         if (canvas.SelectedObject is { Kind: ObjectKinds.Text } current && current.Id == editingTextId)
             canvas.UpdateSelectedObject(current with { Text = editor.Text ?? "" });
         canvas.Focus();
@@ -49,6 +58,7 @@ public sealed class InlineTextEditor : Canvas
     /// <summary>Closes the editor and discards what was typed.</summary>
     public void Cancel()
     {
+        maskDraft = null;
         Close();
         canvas.Focus();
     }
@@ -60,9 +70,10 @@ public sealed class InlineTextEditor : Canvas
         canvas.InvalidateVisual();
     }
 
-    private void Begin(CanvasObject item)
+    private void Begin(CanvasObject item, CanvasObject? mask)
     {
         Commit();
+        maskDraft = mask;
         var rect = canvas.ViewRectFor(item);
         editingTextId = item.Id;
         editor.Text = item.Text;
@@ -77,7 +88,7 @@ public sealed class InlineTextEditor : Canvas
         SetLeft(editor, rect.X + canvas.Margin.Left);
         SetTop(editor, rect.Y + canvas.Margin.Top);
 
-        canvas.HiddenTextId = item.Id;
+        canvas.HiddenTextId = mask == null ? item.Id : Guid.Empty;
         canvas.InvalidateVisual();
         IsVisible = true;
         Dispatcher.UIThread.Post(() =>

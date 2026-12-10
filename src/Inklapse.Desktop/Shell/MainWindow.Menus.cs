@@ -52,6 +52,7 @@ public sealed partial class MainWindow
         {
             Item("_New animation", async () => await FileAction(NewProject), "file.new"),
             Item("_Open…", async () => await FileAction(OpenProject), "file.open"),
+            BuildRecentMenu(),
             new Separator(),
             Item("_Save", async () => await FileAction(async () => { await SaveProject(false); }), "file.save"),
             Item("Save _as…", async () => await FileAction(async () => { await SaveProject(true); }), "file.saveAs"),
@@ -67,6 +68,45 @@ public sealed partial class MainWindow
     private MenuItem propertiesItem => propertiesItemField ??=
         Item("Object _properties…", inspector.Show, "edit.properties");
 
+    /// <summary>File ▸ Open Recent: the last projects opened or saved, newest first, rebuilt each time the submenu opens.</summary>
+    private MenuItem BuildRecentMenu()
+    {
+        var menu = new MenuItem { Header = "Open _Recent", IsEnabled = SettingsService.Current.RecentFiles.Count > 0 };
+        void Fill()
+        {
+            menu.Items.Clear();
+            var recent = SettingsService.Current.RecentFiles;
+            menu.IsEnabled = recent.Count > 0;
+            for (var i = 0; i < recent.Count; i++)
+            {
+                var path = recent[i];
+                var item = new MenuItem { Header = $"{(i < 9 ? "_" : "")}{i + 1}  {Path.GetFileName(path)}" };
+                ToolTip.SetTip(item, path);
+                item.Click += async (_, _) => await FileAction(() => OpenRecent(path));
+                menu.Items.Add(item);
+            }
+            if (recent.Count == 0) return;
+            menu.Items.Add(new Separator());
+            var clear = new MenuItem { Header = "_Clear recent list" };
+            clear.Click += (_, _) => SettingsService.Update(settings => settings with { RecentFiles = new List<string>() });
+            menu.Items.Add(clear);
+        }
+        SettingsService.Changed += Fill;
+        Fill();
+        return menu;
+    }
+
+    private async Task OpenRecent(string path)
+    {
+        if (!File.Exists(path))
+        {
+            SettingsService.Update(settings => settings with { RecentFiles = RecentFiles.Remove(settings.RecentFiles, path) });
+            await EditorDialog.Show(this, "Could not open project", $"{path} no longer exists, so it was removed from the recent list.", "OK");
+            return;
+        }
+        await OpenProjectPath(path);
+    }
+
     private MenuItem BuildEditMenu() => new()
     {
         Header = "_Edit",
@@ -76,7 +116,12 @@ public sealed partial class MainWindow
             Item("_Redo", Redo, "edit.redo", redo),
             new Separator(),
             propertiesItem,
-            Item("_Paste image", async () => await PasteImage(), "edit.paste"),
+            Item("Cu_t", async () => await CopyRegion(cut: true), "edit.cut"),
+            Item("_Copy", async () => await CopyRegion(cut: false), "edit.copy"),
+            Item("_Paste", async () => await PasteImage(), "edit.paste"),
+            Item("Select _all", canvas.SelectAllRegion, "edit.selectAll"),
+            Item("_Fill selection", canvas.FillRegion, "edit.fill"),
+            Item("Copy selection to new _object", () => canvas.MakeObjectFromRegion(false), "edit.makeObject"),
             Item("_Import image…", async () => await ImportImageAt(canvas.LastDocumentPoint)),
             new Separator(),
             Item("_Clear frame", canvas.ClearDrawing, enabledLike: clear),

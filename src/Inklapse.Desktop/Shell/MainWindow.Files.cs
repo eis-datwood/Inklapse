@@ -1,3 +1,4 @@
+using Avalonia.Input;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input.Platform;
@@ -29,11 +30,32 @@ public sealed partial class MainWindow
         openButton.Click += async (_, _) => await FileAction(OpenProject);
         saveButton.Click += async (_, _) => await FileAction(async () => { await SaveProject(false); });
         saveAsButton.Click += async (_, _) => await FileAction(async () => { await SaveProject(true); });
-        canvas.ImagePlacementRequested += async point => await ImportImageAt(point);
+        // Drop image files from Explorer onto the canvas: each lands at the pointer as an editable image object.
+        DragDrop.SetAllowDrop(canvas, true);
+        DragDrop.AddDragOverHandler(canvas, (_, e) =>
+        {
+            e.DragEffects = e.DataTransfer.TryGetFiles()?.Any(IsImageFile) == true ? DragDropEffects.Copy : DragDropEffects.None;
+            e.Handled = true;
+        });
+        DragDrop.AddDropHandler(canvas, async (_, e) =>
+        {
+            var files = e.DataTransfer.TryGetFiles()?.OfType<IStorageFile>().Where(IsImageFile).ToList();
+            if (files is not { Count: > 0 }) return;
+            e.Handled = true;
+            var at = canvas.DocumentPointAt(e.GetPosition(canvas));
+            await FileAction(async () =>
+            {
+                for (var i = 0; i < files.Count; i++)
+                    AddImage(new Point(at.X + 24 * i, at.Y + 24 * i), await ReadStorageFile(files[i]));
+            });
+        });
         Closing += async (_, e) => await ConfirmClose(e);
         if (!string.IsNullOrWhiteSpace(startupProjectPath))
             Opened += async (_, _) => await FileAction(() => OpenProjectPath(Path.GetFullPath(startupProjectPath)));
     }
+
+    private static bool IsImageFile(IStorageItem item) =>
+        item is IStorageFile && new[] { ".png", ".jpg", ".jpeg", ".webp", ".bmp" }.Contains(Path.GetExtension(item.Name), StringComparer.OrdinalIgnoreCase);
 
     private bool IsDirty() => canvas.HasActiveStroke || !ReferenceEquals(savedState, canvas.DocumentState) || CurrentFps != savedFps;
 
@@ -145,6 +167,7 @@ public sealed partial class MainWindow
     private void MarkDocumentSaved(string? path, double framesPerSecond)
     {
         currentPath = path;
+        if (path != null) SettingsService.Update(settings => settings with { RecentFiles = RecentFiles.Add(settings.RecentFiles, path) });
         savedState = canvas.DocumentState;
         savedFps = framesPerSecond;
         UpdateStatus();
@@ -165,13 +188,55 @@ public sealed partial class MainWindow
         catch (Exception ex) { await EditorDialog.Show(this, "Could not import image", ex.Message, "OK"); }
     }
 
-    /// <summary>Pastes a bitmap or the first image file from the clipboard at the last pointer position.</summary>
+    private RegionCopy? copiedRegion;
+
+    /// <summary>Copies (or cuts) the Marquee region. The picture goes on the system clipboard too, so other apps can paste it.</summary>
+    private async Task CopyRegion(bool cut)
+    {
+        // A selection (the Marquee) copies its region; otherwise selected strokes and objects are copied.
+        var fromItems = !canvas.CanCopyRegion && canvas.HasItemSelection;
+        var copy = fromItems ? canvas.CopySelectedItems() : canvas.CopyRegion();
+        if (copy == null)
+        {
+            if (cut && !fromItems) canvas.CutRegionContents();
+            return;
+        }
+        copiedRegion = copy;
+        if (fromItems && canvas.LastCopiedItems is { } items) ItemsClipboardStorage.Save(items);
+        else ItemsClipboardStorage.Clear();
+        try
+        {
+            if (Clipboard is { } clipboard)
+            {
+                using var memory = new MemoryStream(copy.Png);
+                using var bitmap = new Avalonia.Media.Imaging.Bitmap(memory);
+                await clipboard.SetBitmapAsync(bitmap);
+            }
+        }
+        catch (Exception) { /* the in-app copy still works */ }
+        if (!cut) return;
+        if (fromItems) canvas.DeleteSelectedItems();
+        else canvas.CutRegionContents();
+    }
+
+    /// <summary>Pastes the last Marquee copy, or a bitmap or the first image file from the clipboard at the last pointer position.</summary>
     private async Task PasteImage()
     {
         try
         {
             if (Clipboard is not { } clipboard) return;
             using var bitmap = await clipboard.TryGetBitmapAsync();
+            // Copied strokes, text and objects come back as themselves while the clipboard still holds their picture.
+            if (bitmap != null && ItemsClipboardStorage.Load() is { } copiedItems &&
+                bitmap.PixelSize.Width == copiedItems.PreviewWidth && bitmap.PixelSize.Height == copiedItems.PreviewHeight && canvas.PasteItems(copiedItems))
+                return;
+            // The system clipboard can lose transparency, so a copy made here is pasted from our own PNG while the clipboard still holds it.
+            if (bitmap != null && copiedRegion is { } copied && bitmap.PixelSize.Width == copied.Width && bitmap.PixelSize.Height == copied.Height)
+            {
+                canvas.PasteRegion(copied);
+                SelectTool(DrawingTool.Select);
+                return;
+            }
             if (bitmap != null)
             {
                 using var memory = new MemoryStream();

@@ -8,6 +8,9 @@ public sealed record AppSettings
     /// <summary>Timeline frame previews also show the background layer. Off: a preview shows only that frame's own contents.</summary>
     public bool ShowBackgroundInTimelinePreviews { get; init; }
 
+    /// <summary>Projects opened or saved lately, newest first, for File ▸ Open Recent.</summary>
+    public List<string> RecentFiles { get; init; } = new();
+
     /// <summary>Shortcut changes only: action id to gesture text, where "" means no shortcut. Anything absent keeps its default.</summary>
     public Dictionary<string, string> Shortcuts { get; init; } = new();
 }

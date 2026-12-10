@@ -2,9 +2,10 @@ namespace Inklapse.Core.Tools;
 
 public enum DrawingTool
 {
-    Select, Marquee, Pencil, Eraser, Gradient, Text, Rectangle, Ellipse, Line, Image,
-    HardPencil, RoundedRectangle, Polygon, EllipticalMarquee, RowMarquee, ColumnMarquee,
-    Star, Eyedropper, Hand, Zoom, PaintBucket, ColorReplacement, MixerBrush, BackgroundEraser, MagicEraser
+    Select, Marquee, Pencil, Eraser, Gradient, Text, Rectangle, Ellipse, Line,
+    HardPencil, RoundedRectangle, Polygon, EllipticalMarquee,
+    Star, Eyedropper, Hand, Zoom, PaintBucket, ColorReplacement, MixerBrush, BackgroundEraser, MagicEraser,
+    VerticalText, VerticalTextMask, TextMask
 }
 
 /// <summary>Display data for one tool. <c>Shortcut</c> is the single key that selects it, or empty when it has none.</summary>
@@ -21,8 +22,6 @@ public static class ToolCatalog
         new(DrawingTool.Select, "Move Tool", "Move Tool", "V"),
         new(DrawingTool.Marquee, "Rectangular Marquee Tool", "Rectangular Marquee", "M"),
         new(DrawingTool.EllipticalMarquee, "Elliptical Marquee Tool", "Elliptical Marquee", "M"),
-        new(DrawingTool.RowMarquee, "Single Row Marquee Tool", "Single Row Marquee", ""),
-        new(DrawingTool.ColumnMarquee, "Single Column Marquee Tool", "Single Column Marquee", ""),
         new(DrawingTool.Pencil, "Brush Tool", "Brush Tool", "B"),
         new(DrawingTool.HardPencil, "Pencil Tool", "Pencil Tool", "B"),
         new(DrawingTool.ColorReplacement, "Color Replacement Tool", "Color Replacement Tool", "B"),
@@ -33,13 +32,15 @@ public static class ToolCatalog
         new(DrawingTool.Gradient, "Gradient Tool", "Gradient Tool", "G"),
         new(DrawingTool.PaintBucket, "Paint Bucket Tool", "Paint Bucket Tool", "G"),
         new(DrawingTool.Text, "Horizontal Type Tool", "Horizontal Type Tool", "T"),
+        new(DrawingTool.VerticalText, "Vertical Type Tool", "Vertical Type Tool", "T"),
+        new(DrawingTool.VerticalTextMask, "Vertical Type Mask Tool", "Vertical Type Mask Tool", "T"),
+        new(DrawingTool.TextMask, "Horizontal Type Mask Tool", "Horizontal Type Mask Tool", "T"),
         new(DrawingTool.Rectangle, "Rectangle Tool", "Rectangle Tool", "U"),
         new(DrawingTool.RoundedRectangle, "Rounded Rectangle Tool", "Rounded Rectangle Tool", "U"),
         new(DrawingTool.Ellipse, "Ellipse Tool", "Ellipse Tool", "U"),
         new(DrawingTool.Polygon, "Polygon Tool", "Polygon Tool", "U"),
         new(DrawingTool.Line, "Line Tool", "Line Tool", "U"),
         new(DrawingTool.Star, "Custom Shape Tool", "Custom Shape Tool", "U"),
-        new(DrawingTool.Image, "Image Tool", "Image Tool", ""),
         new(DrawingTool.Eyedropper, "Eyedropper Tool", "Eyedropper Tool", "I"),
         new(DrawingTool.Hand, "Hand Tool", "Hand Tool", "H"),
         new(DrawingTool.Zoom, "Zoom Tool", "Zoom Tool", "Z"),
@@ -48,9 +49,10 @@ public static class ToolCatalog
     /// <summary>The tool that owns the toolbox slot this tool lives in.</summary>
     public static DrawingTool GroupOf(DrawingTool tool) => tool switch
     {
-        DrawingTool.EllipticalMarquee or DrawingTool.RowMarquee or DrawingTool.ColumnMarquee => DrawingTool.Marquee,
+        DrawingTool.EllipticalMarquee => DrawingTool.Marquee,
         DrawingTool.HardPencil or DrawingTool.ColorReplacement or DrawingTool.MixerBrush => DrawingTool.Pencil,
         DrawingTool.PaintBucket => DrawingTool.Gradient,
+        DrawingTool.VerticalText or DrawingTool.VerticalTextMask or DrawingTool.TextMask => DrawingTool.Text,
         DrawingTool.BackgroundEraser or DrawingTool.MagicEraser => DrawingTool.Eraser,
         DrawingTool.RoundedRectangle or DrawingTool.Ellipse or DrawingTool.Polygon or DrawingTool.Line or DrawingTool.Star => DrawingTool.Rectangle,
         _ => tool

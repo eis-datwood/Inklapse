@@ -27,7 +27,7 @@ public sealed partial class MainWindow
         foreach (var slot in ToolCatalog.Slots)
         {
             var tool = slot;
-            AddSync(ShortcutCatalog.ToolId(tool), () => { SelectTool(tool); canvas.Focus(); });
+            AddSync(ShortcutCatalog.ToolId(tool), () => { SelectTool(SlotTool(tool)); canvas.Focus(); });
         }
         AddSync("colors.reset", colors.Reset);
         AddSync("colors.swap", colors.Swap);
@@ -47,7 +47,13 @@ public sealed partial class MainWindow
         AddSync("edit.undo", Undo);
         AddSync("edit.redo", Redo);
         AddSync("edit.redoAlt", Redo);
+        Add("edit.cut", () => CopyRegion(cut: true), () => canvas.IsKeyboardFocusWithin && (canvas.HasMarqueeSelection || canvas.HasItemSelection));
+        Add("edit.copy", () => CopyRegion(cut: false), () => canvas.IsKeyboardFocusWithin && (canvas.CanCopyRegion || canvas.HasItemSelection));
         Add("edit.paste", () => PasteImage(), () => canvas.IsKeyboardFocusWithin);
+        AddSync("edit.selectAll", canvas.SelectAllRegion, () => canvas.IsKeyboardFocusWithin);
+        AddSync("edit.fill", canvas.FillRegion, () => canvas.IsKeyboardFocusWithin && canvas.CanCopyRegion);
+        AddSync("edit.makeObject", () => canvas.MakeObjectFromRegion(false), () => canvas.IsKeyboardFocusWithin && canvas.CanCopyRegion);
+        canvas.RegionCommandRequested += RunRegionCommand;
         AddSync("edit.delete", DeleteSelection, DeleteApplies);
         AddSync("edit.deselect", canvas.ClearMarqueeSelection, () => canvas.HasMarqueeSelection);
         AddSync("edit.properties", inspector.Show, () => canvas.SelectedObject != null);
@@ -75,6 +81,22 @@ public sealed partial class MainWindow
     }
 
     // ---- Shared by menus, buttons and shortcuts ----
+
+    /// <summary>The selection buttons in the options bar and the selection's right-click menu.</summary>
+    private void RunRegionCommand(string command)
+    {
+        switch (command)
+        {
+            case "fill": canvas.FillRegion(); break;
+            case "object": canvas.MakeObjectFromRegion(false); break;
+            case "moveobject": canvas.MakeObjectFromRegion(true); break;
+            case "cut": _ = CopyRegion(cut: true); break;
+            case "copy": _ = CopyRegion(cut: false); break;
+            case "delete": canvas.DeleteMarqueeContents(); break;
+            case "deselect": canvas.ClearMarqueeSelection(); break;
+        }
+        canvas.Focus();
+    }
 
     private void Undo() { StopPlayback(); canvas.Undo(); }
     private void Redo() { StopPlayback(); canvas.Redo(); }

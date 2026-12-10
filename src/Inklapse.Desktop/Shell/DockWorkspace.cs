@@ -52,6 +52,8 @@ internal sealed class DockWorkspace
         factory.DefaultHostWindowLocator = NewHostWindow;
 
         toolbox = new Tool { Id = "InklapseTools", Title = "Tools", Content = tools, CanClose = false, CanPin = false, CanDockAsDocument = false };
+        // The toolbox is a tall, narrow strip, so it only makes sense down a side. Docked along the top or bottom it filled the whole width.
+        toolbox.AllowedDockOperations = DockOperationMask.Fill | DockOperationMask.Left | DockOperationMask.Right | DockOperationMask.Window;
         editor = new Document { Id = "InklapseEditor", Title = "Canvas", Content = canvasArea, CanClose = false };
         layers = new Tool { Id = "InklapseLayers", Title = "Layers", Content = layersContent, CanClose = false, CanPin = true };
         history = new Tool { Id = "InklapseHistory", Title = "History", Content = historyContent, CanClose = false, CanPin = true };
@@ -220,6 +222,7 @@ internal sealed class DockWorkspace
                 return;
             }
             if (host.Window?.Title?.Contains("Tools") != true) return;
+            host.Classes.Add("floatingToolbox");
             host.CanResize = false;
             host.WindowDecorations = WindowDecorations.None;
             host.Padding = new Avalonia.Thickness(0);

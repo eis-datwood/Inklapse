@@ -600,9 +600,20 @@ public sealed class TimelineView : Grid
         private void DrawTextItem(DrawingContext context, CanvasObject item, Rect rect)
         {
             var typeface = new Typeface(new FontFamily(item.FontFamily));
-            var text = new FormattedText(item.Text ?? "", System.Globalization.CultureInfo.CurrentCulture,
-                FlowDirection.LeftToRight, typeface, Math.Max(5, item.FontSize * Bounds.Height / 720), Brush.Parse(item.Color));
-            context.DrawText(text, rect.TopLeft);
+            var size = Math.Max(5, item.FontSize * Bounds.Height / 720);
+            var brush = Brush.Parse(item.Color);
+            if (!item.Vertical)
+            {
+                var text = new FormattedText(item.Text ?? "", System.Globalization.CultureInfo.CurrentCulture, FlowDirection.LeftToRight, typeface, size, brush);
+                context.DrawText(text, rect.TopLeft);
+                return;
+            }
+            var scale = Bounds.Height / 720;
+            foreach (var (glyph, centre, top) in TextLayout.VerticalGlyphs(item.Text, item.X + item.Width, item.Y, item.FontSize))
+            {
+                var letter = new FormattedText(glyph, System.Globalization.CultureInfo.CurrentCulture, FlowDirection.LeftToRight, typeface, size, brush);
+                context.DrawText(letter, new Point(centre * scale - letter.Width / 2, top * scale));
+            }
         }
 
         /// <summary>Draws strokes as simple round-capped line segments (no brush engine, for speed).</summary>

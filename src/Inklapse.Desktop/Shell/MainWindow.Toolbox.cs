@@ -44,7 +44,6 @@ public sealed partial class MainWindow
         toolsPanel.Children.Add(Divider());
         toolsPanel.Children.Add(focusButton);
         toolsPanel.Children.Add(focusAddFrame);
-        toolsPanel.Children.Add(inspector.Button);
 
         toolboxScroll = new ScrollViewer { Content = toolsPanel, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
         toolboxScroll.AddHandler(KeyDownEvent, (_, e) =>
@@ -70,7 +69,7 @@ public sealed partial class MainWindow
         var button = new Button { Content = SlotGlyph(tool, tool), Height = 36, Width = 38, Margin = new Thickness(1), HorizontalContentAlignment = HorizontalAlignment.Center };
         button.Classes.Add("tool");
         ToolTip.SetTip(button, SlotTip(tool));
-        button.Click += (_, _) => { SelectTool(tool); Activate(); canvas.Focus(); };
+        button.Click += (_, _) => { SelectTool(SlotTool(tool)); Activate(); canvas.Focus(); };
         return button;
     }
 
@@ -90,10 +89,16 @@ public sealed partial class MainWindow
     private static ToolGlyph SlotGlyph(DrawingTool slot, DrawingTool shown) =>
         new() { Tool = shown, ShowFlyoutIndicator = ToolCatalog.HasFlyout(slot), Width = 24, Height = 24 };
 
+    /// <summary>The tool each slot last used, so its key and a click on it return to that tool (Pencil, say) rather than the slot's first tool.</summary>
+    private readonly Dictionary<DrawingTool, DrawingTool> lastInSlot = new();
+
+    private DrawingTool SlotTool(DrawingTool slot) => lastInSlot.GetValueOrDefault(slot, slot);
+
     private void SelectTool(DrawingTool selected)
     {
         canvas.Tool = selected;
         var group = ToolCatalog.GroupOf(selected);
+        lastInSlot[group] = selected;
         // A slot shows whichever of its hidden tools was used last.
         if (toolButtons.TryGetValue(group, out var slot) && slot.Content is ToolGlyph glyph && glyph.Tool != selected)
             slot.Content = SlotGlyph(group, selected);
@@ -156,7 +161,6 @@ public sealed partial class MainWindow
         // The presets flyout opens from the options bar's Presets button; clicking the active Brush slot shows its tool list instead.
         FlyoutBase.SetAttachedFlyout(toolButtons[DrawingTool.Pencil],
             new BrushPresetsFlyout(optionsBar.BrushSize, optionsBar.BrushOpacity, optionsBar.BrushHardness, () => SelectTool(DrawingTool.Pencil)).Flyout);
-        AttachSettings(DrawingTool.Image, BuildImageFlyout());
     }
 
     private void AttachSettings(DrawingTool group, Flyout flyout)
@@ -166,19 +170,6 @@ public sealed partial class MainWindow
         var wasActive = false;
         slot.AddHandler(PointerPressedEvent, (_, _) => wasActive = ToolCatalog.GroupOf(canvas.Tool) == group, RoutingStrategies.Tunnel);
         slot.Click += (_, _) => { if (wasActive) FlyoutBase.ShowAttachedFlyout(slot); };
-    }
-
-    private Flyout BuildImageFlyout()
-    {
-        var import = new Button { Content = "Import image…" };
-        import.Click += async (_, _) => await ImportImageAt(canvas.LastDocumentPoint);
-        var paste = new Button { Content = "Paste image" };
-        paste.Click += async (_, _) => await PasteImage();
-        return new Flyout
-        {
-            Placement = PlacementMode.Right,
-            Content = new StackPanel { Width = 220, Margin = new Thickness(8), Spacing = 6, Children = { import, paste } }
-        };
     }
 
     /// <summary>The key currently bound to the slot a tool lives in, for tooltips and flyout rows.</summary>

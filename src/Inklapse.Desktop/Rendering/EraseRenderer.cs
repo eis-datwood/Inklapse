@@ -15,8 +15,24 @@ public static class EraseRenderer
     public static void Apply(SKCanvas canvas, CanvasObject erase, bool reveal = false)
     {
         if (ErasePath.Parse(erase.ErasePoints) is not { } points) return;
+        if (erase.EraseShape == ObjectKinds.RegionText)
+        {
+            using var letters = TextShape.Outline(TextShape.FromMark(erase));
+            using var paint = new SKPaint { IsAntialias = true, Color = reveal ? SKColors.White : SKColors.Black, BlendMode = reveal ? SKBlendMode.SrcOver : SKBlendMode.DstOut };
+            canvas.DrawPath(letters, paint);
+            return;
+        }
+        if (ObjectKinds.IsRegionShape(erase.EraseShape) && points.Length == 2) { Region(canvas, points[0], points[1], erase.EraseShape == ObjectKinds.RegionEllipse, reveal); return; }
         if (erase.EraseHardness >= CrispHardness) Crisp(canvas, points, (float)erase.EraseRadius, reveal);
         else Feathered(canvas, points, (float)erase.EraseRadius, (float)erase.EraseHardness, reveal);
+    }
+
+    /// <summary>A Marquee cut: clears the rectangle or ellipse between two corners.</summary>
+    private static void Region(SKCanvas canvas, (double X, double Y) a, (double X, double Y) b, bool ellipse, bool reveal)
+    {
+        using var paint = new SKPaint { IsAntialias = true, Color = reveal ? SKColors.White : SKColors.Black, BlendMode = reveal ? SKBlendMode.SrcOver : SKBlendMode.DstOut };
+        var rect = new SKRect((float)Math.Min(a.X, b.X), (float)Math.Min(a.Y, b.Y), (float)Math.Max(a.X, b.X), (float)Math.Max(a.Y, b.Y));
+        if (ellipse) canvas.DrawOval(rect, paint); else canvas.DrawRect(rect, paint);
     }
 
     /// <summary>A hard edge: a round-capped line as wide as the eraser. The edge follows the eraser circle exactly.</summary>

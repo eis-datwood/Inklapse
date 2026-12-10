@@ -7,10 +7,18 @@ public sealed record InkPoint(double X, double Y);
 /// Colour, width and brush behaviour of one stroke. <c>Brush</c> is null for the plain vector pen. <c>Name</c> and <c>Group</c> are only labels for the
 /// Items list: strokes with the same <c>Group</c> (within one layer drawing) are selected and moved together.
 /// </summary>
-public sealed record InkStyle(string Color, double Width, double Opacity = 1, double Hardness = 1, BrushOptions? Brush = null, string? Name = null, string? Group = null);
+public sealed record InkStyle(string Color, double Width, double Opacity = 1, double Hardness = 1, BrushOptions? Brush = null, string? Name = null, string? Group = null, string? Dash = null);
 
 /// <summary>A frame shown from <c>Start</c> for <c>Duration</c> ticks.</summary>
 public sealed record FrameExposure(int Frame, int Start, int Duration);
+
+/// <summary>How a plain stroke's line is drawn: solid (no value), dashed or dotted. Shape tools offer it; brush strokes ignore it.</summary>
+public static class StrokeDashes
+{
+    public const string Dashed = "Dashed";
+    public const string Dotted = "Dotted";
+    public static bool IsValid(string? dash) => dash is null or Dashed or Dotted;
+}
 
 public static class ObjectKinds
 {
@@ -26,6 +34,16 @@ public static class ObjectKinds
     /// <c>MaskReveal</c> marks bring it back, in the order they were made. It reuses the eraser fields for its path and brush.
     /// </summary>
     public const string Mask = "Mask";
+
+    /// <summary>
+    /// An <see cref="Erase"/> mark whose <c>EraseShape</c> is set is a Marquee cut instead of a brush drag: <c>ErasePoints</c> holds two corners
+    /// (top-left, bottom-right) and the mark clears that rectangle or ellipse.
+    /// </summary>
+    public const string RegionRectangle = "Rectangle";
+    public const string RegionEllipse = "Ellipse";
+    /// <summary>A type-mask cut: the mark carries the text (<c>Text</c>, <c>FontFamily</c>, <c>FontSize</c>, <c>Vertical</c> and its box) and clears the letter shapes.</summary>
+    public const string RegionText = "Text";
+    public static bool IsRegionShape(string? shape) => shape is RegionRectangle or RegionEllipse or RegionText;
 
     /// <summary>Eraser and mask marks are invisible bookkeeping, not things drawn or selected.</summary>
     public static bool IsMark(string kind) => kind is Erase or Mask;
@@ -47,13 +65,13 @@ public static class ObjectKinds
 }
 
 /// <summary>
-/// An editable, non-stroke item on the canvas: text, an embedded PNG, or a gradient. A gradient runs from <c>Color</c> to <c>EndColor</c>,
+/// An editable, non-stroke item on the canvas (<c>Vertical</c> text stacks its characters in columns): text, an embedded PNG, or a gradient. A gradient runs from <c>Color</c> to <c>EndColor</c>,
 /// or through the comma-separated <c>GradientStops</c> when set.
 /// </summary>
 public sealed record CanvasObject(Guid Id, string Kind, double X, double Y, double Width, double Height, string? Text = null,
     string FontFamily = "Arial", double FontSize = 48, string Color = "#161923", string? PngBase64 = null, double Rotation = 0, string EndColor = "#FFFFFF",
     string GradientType = "Linear", string? GradientStops = null,
-    double EraseRadius = 0, double EraseHardness = 1, string? ErasePoints = null, int EraseAfterStrokes = 0, int? StackAfter = null, bool MaskReveal = false, string? Name = null, string? Group = null);
+    double EraseRadius = 0, double EraseHardness = 1, string? ErasePoints = null, int EraseAfterStrokes = 0, int? StackAfter = null, bool MaskReveal = false, string? Name = null, string? Group = null, string? EraseShape = null, bool Vertical = false);
 
 /// <summary>What one layer holds on one frame (or, for a shared layer, on every frame): strokes with their styles, and objects.</summary>
 public sealed record LayerContent(InkPoint[][] Strokes, InkStyle[] Styles, CanvasObject[] Objects);

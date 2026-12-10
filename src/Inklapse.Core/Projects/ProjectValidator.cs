@@ -152,7 +152,15 @@ public static class ProjectValidator
     {
         if (!double.IsFinite(item.EraseRadius) || item.EraseRadius < 0.5 || item.EraseRadius > maxRadius ||
             !double.IsFinite(item.EraseHardness) || item.EraseHardness is < 0 or > 1 ||
-            item.EraseAfterStrokes < 0 || ErasePath.Parse(item.ErasePoints) == null)
+            item.EraseAfterStrokes < 0 || ErasePath.Parse(item.ErasePoints) is not { } points)
+            throw Invalid("Invalid eraser mark.");
+        // A region cut is one rectangle or ellipse given by two corners; only Erase marks may be one.
+        if (item.EraseShape == ObjectKinds.RegionText)
+        {
+            if (item.Kind != ObjectKinds.Erase || points.Length != 2) throw Invalid("Invalid eraser mark.");
+            ValidateText(item);
+        }
+        else if (item.EraseShape != null && (item.Kind != ObjectKinds.Erase || !ObjectKinds.IsRegionShape(item.EraseShape) || points.Length != 2))
             throw Invalid("Invalid eraser mark.");
     }
 
@@ -198,7 +206,7 @@ public static class ProjectValidator
 
     private static bool IsValidStyle(InkStyle? style) =>
         style != null && IsValidLabel(style.Name) && IsValidLabel(style.Group) && style.Width is >= 0.5 and <= 100 && double.IsFinite(style.Opacity) && style.Opacity is >= 0.01 and <= 1 &&
-        double.IsFinite(style.Hardness) && style.Hardness is >= 0 and <= 1 && HexColor.IsValid(style.Color);
+        double.IsFinite(style.Hardness) && style.Hardness is >= 0 and <= 1 && HexColor.IsValid(style.Color) && StrokeDashes.IsValid(style.Dash);
 
     private static void ValidateStrokes(ProjectFile project)
     {

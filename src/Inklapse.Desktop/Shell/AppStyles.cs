@@ -1,3 +1,4 @@
+using Avalonia.Input;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Presenters;
@@ -19,6 +20,7 @@ internal static class AppStyles
         styles.Add(FloatingPanelHost());
         styles.Add(PanelGrip(x => x.OfType<ToolChromeControl>()));
         styles.Add(PanelGrip(x => x.OfType<ToolChromeControl>().Class(":active")));
+        styles.AddRange(FloatingToolboxHeader());
         styles.Add(PanelOutline());
         styles.Add(FlyoutList());
         styles.Add(OptionsBarField());
@@ -49,6 +51,26 @@ internal static class AppStyles
         var style = new Style(x => owner(x)!.Template().OfType<Grid>().Name("PART_Grip"));
         style.Setters.Add(new Setter(Panel.BackgroundProperty, Brush.Parse("#3C3C3C")));
         return style;
+    }
+
+    /// <summary>
+    /// The floating toolbox is a narrow strip, too narrow for the dock header's buttons, and none of them help here: the menu (Float, Dock)
+    /// makes a second floating dock for a panel that already floats, and a strip of tools has nothing to maximize. They are hidden, which leaves
+    /// the whole header free to drag the toolbox by. The title, which only showed as "T...", goes too.
+    /// </summary>
+    private static IEnumerable<Style> FloatingToolboxHeader()
+    {
+        foreach (var name in new[] { "PART_MenuButton", "PART_MaximizeRestoreButton", "PART_MaximizeButton", "PART_Title", "PART_TitleTextPanel" })
+        {
+            var style = new Style(x => x.OfType<HostWindow>().Class("floatingToolbox").Descendant().OfType<ToolChromeControl>().Template().Name(name));
+            style.Setters.Add(new Setter(Visual.IsVisibleProperty, false));
+            yield return style;
+        }
+        // With its buttons and title hidden the header would collapse to a hairline, so it keeps a comfortable height to grab, with a move cursor.
+        var grip = new Style(x => x.OfType<HostWindow>().Class("floatingToolbox").Descendant().OfType<ToolChromeControl>().Template().OfType<Grid>().Name("PART_Grip"));
+        grip.Setters.Add(new Setter(Layoutable.MinHeightProperty, 22.0));
+        grip.Setters.Add(new Setter(InputElement.CursorProperty, new Cursor(StandardCursorType.SizeAll)));
+        yield return grip;
     }
 
     /// <summary>Removes the thin outline the theme draws around docked tool panels.</summary>

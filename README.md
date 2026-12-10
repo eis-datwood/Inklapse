@@ -41,7 +41,10 @@ Each animation below is an editable `.inklapse` project in the [`samples`](sampl
 - Draw with a Photoshop-style **Brush**: tip shapes, shape dynamics, scattering, color dynamics, transfer, texture, noise, dual brush, build-up and smoothing, with presets and a live preview. The Brush panel (**F5**) is dockable: float it or dock it beside the canvas. Also a hard **Pencil**, **Color Replacement** and **Mixer Brush**.
 - Erase with the **Eraser**, **Background Eraser** (removes one color) and **Magic Eraser** (removes an object or one continuous stroke). The Eraser leaves your strokes intact and hides what it passes over with a mask, so its edge is clean (hardness feathers it); undo brings the stroke back. Right-click the canvas with an eraser to change its size and hardness.
 - Add shapes (rectangle, rounded rectangle, ellipse, line, **Polygon** with corner radius and star mode, **Custom Shape** with a picker of 14 shapes), editable text, images, and **gradients** (linear, radial, angle, reflected, with presets). Gradients and images stack like layers: they cover the strokes you had drawn when you added them, and anything you draw afterwards goes on top. Change that per object under **Stacking** in its properties. The **Paint Bucket** flood-fills the enclosed area under your click, beneath your line art (with adjustable gap closing); Alt+click recolours a stroke or object instead, and the Magic Eraser removes a fill.
-- Select with the Move tool and rectangular, elliptical, row and column marquees. Pick colors with the Eyedropper, pan with the Hand tool, zoom with the Zoom tool.
+- Shape tools have Photoshop-style options: a fill color, stroke width and a solid, dashed or dotted line (dots and dashes are spaced to land on every corner). A filled shape is grouped with its outline.
+- Drag a corner of a selected group or several items to scale it, or the round handle to rotate it. Copy, Cut and Paste work on selected items and bring back the real strokes, text and objects, even in another animation. Drop image files onto the canvas to add them. **File > Open Recent** lists your last projects. The selected object's size, rotation, font and stacking are in the bar under the menu.
+- Type tools (**T**, right-click for the rest): Horizontal and Vertical Type make editable text, and the Horizontal and Vertical Type Mask tools turn what you type into a text-shaped selection that the Marquee tools can move and that **Ctrl+X**, **Ctrl+C**, **Delete** and **Alt+Backspace** (Fill selection) work on.
+- Marquees (rectangular and elliptical): dragging a box selects every stroke and object completely inside it (a group only when all its members are inside) and keeps the Marquee tool, so you can drag, group or delete them straight away. When nothing is fully inside, the box stays a region like Photoshop's: drag inside it to move it, **Ctrl+C** copies what the active layer shows there, **Ctrl+X** or **Delete** clears it exactly along the edge, **Ctrl+V** pastes the copy as an image object, and **Ctrl+A** selects the page. Images, text and fills that cross a cut edge are left as they are. Pick colors with the Eyedropper, pan with the Hand tool, zoom with the Zoom tool.
 - Arrange frame exposures in a stacked timeline. Drag blocks to move them, drag their edges to change duration, and use onion skin while drawing.
 - Work in **layers** (Layers panel, next to History): add, duplicate, drag to reorder, rename (double-click), hide, lock, fade and **blend** them (Multiply, Screen, Overlay and more). Give a layer a **mask** to hide parts of it without erasing: tick *Paint on mask*, then the Pencil reveals and the Eraser hides, or use *Hide all* / *Show all*. A layer has its own drawing on every frame; a **shared** layer (marked ∞, like the old background) shows one drawing on every frame. Old projects open with their background as a shared layer.
 - The **Items** list under the layers shows every stroke, text, image and gradient of the selected layer. Select items there (Ctrl/Shift for several) or click strokes with the Select tool, then **Group** them so they select and move together, rename, or delete them. Drag with the Select tool to move a selection. Moving and resizing show **alignment guides** that snap to nearby items (hold Alt to turn snapping off).
@@ -95,15 +98,15 @@ Create a `feature/feature-name` branch and open a pull request against `main`. K
 
 Releases are made by hand from a tagged commit on `main`, and only when requested. The app version comes from `VersionPrefix` and `VersionSuffix` in [`Inklapse.Desktop.csproj`](src/Inklapse.Desktop/Inklapse.Desktop.csproj); the MSI version is derived from it (`preview.N` becomes the MSI build number, so each preview must increase `N`).
 
-1. On a branch, bump `VersionSuffix` (for example `preview.10`), run `dotnet test Inklapse.sln`, and merge to `main`.
-2. Tag the merge commit and push the tag: `git tag v0.1.0-preview.10` then `git push origin v0.1.0-preview.10`.
+1. On a branch, bump `VersionSuffix` (for example `preview.11`), run `dotnet test Inklapse.sln`, and merge to `main`.
+2. Tag the merge commit and push the tag: `git tag v0.1.0-preview.11` then `git push origin v0.1.0-preview.11`.
 3. Run the **Windows build** workflow from the Actions tab (it is manual to conserve Actions minutes). It builds, tests, fetches the pinned FFmpeg, packages the self-contained app and produces `Inklapse-<version>-win-x64.msi` as a one-day artifact. Download it.
-4. Compute its checksum: `Get-FileHash Inklapse-0.1.0-preview.10-win-x64.msi -Algorithm SHA256`.
+4. Compute its checksum: `Get-FileHash Inklapse-0.1.0-preview.11-win-x64.msi -Algorithm SHA256`.
 5. Create the release, attaching the MSI (and, if FFmpeg changed, the source-materials files):
 
    ```powershell
-   gh release create v0.1.0-preview.10 "Inklapse-0.1.0-preview.10-win-x64.msi" --prerelease `
-     --title "Inklapse 0.1.0 Preview 10" --notes-file notes.md
+   gh release create v0.1.0-preview.11 "Inklapse-0.1.0-preview.11-win-x64.msi" --prerelease `
+     --title "Inklapse 0.1.0 Preview 11" --notes-file notes.md
    ```
 
    Mention the MSI SHA-256 in the notes, and keep the FFmpeg license/source paragraph from the previous release. Drop `--prerelease` for a final release.
