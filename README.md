@@ -95,15 +95,15 @@ Create a `feature/feature-name` branch and open a pull request against `main`. K
 
 Releases are made by hand from a tagged commit on `main`, and only when requested. The app version comes from `VersionPrefix` and `VersionSuffix` in [`Inklapse.Desktop.csproj`](src/Inklapse.Desktop/Inklapse.Desktop.csproj); the MSI version is derived from it (`preview.N` becomes the MSI build number, so each preview must increase `N`).
 
-1. On a branch, bump `VersionSuffix` (for example `preview.9`), run `dotnet test Inklapse.sln`, and merge to `main`.
-2. Tag the merge commit and push the tag: `git tag v0.1.0-preview.9` then `git push origin v0.1.0-preview.9`.
+1. On a branch, bump `VersionSuffix` (for example `preview.10`), run `dotnet test Inklapse.sln`, and merge to `main`.
+2. Tag the merge commit and push the tag: `git tag v0.1.0-preview.10` then `git push origin v0.1.0-preview.10`.
 3. Run the **Windows build** workflow from the Actions tab (it is manual to conserve Actions minutes). It builds, tests, fetches the pinned FFmpeg, packages the self-contained app and produces `Inklapse-<version>-win-x64.msi` as a one-day artifact. Download it.
-4. Compute its checksum: `Get-FileHash Inklapse-0.1.0-preview.9-win-x64.msi -Algorithm SHA256`.
+4. Compute its checksum: `Get-FileHash Inklapse-0.1.0-preview.10-win-x64.msi -Algorithm SHA256`.
 5. Create the release, attaching the MSI (and, if FFmpeg changed, the source-materials files):
 
    ```powershell
-   gh release create v0.1.0-preview.9 "Inklapse-0.1.0-preview.9-win-x64.msi" --prerelease `
-     --title "Inklapse 0.1.0 Preview 8" --notes-file notes.md
+   gh release create v0.1.0-preview.10 "Inklapse-0.1.0-preview.10-win-x64.msi" --prerelease `
+     --title "Inklapse 0.1.0 Preview 10" --notes-file notes.md
    ```
 
    Mention the MSI SHA-256 in the notes, and keep the FFmpeg license/source paragraph from the previous release. Drop `--prerelease` for a final release.
