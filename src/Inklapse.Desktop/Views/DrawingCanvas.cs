@@ -8,7 +8,7 @@ namespace Inklapse.Desktop.Views;
 
 
 /// <summary>A fixed-size drawing surface fitted to the available viewport.</summary>
-public sealed class DrawingCanvas : Control
+public sealed partial class DrawingCanvas : Control
 {
     private Cursor? arrowCursor;
     private Cursor? rotateCursor;
@@ -139,7 +139,19 @@ public sealed class DrawingCanvas : Control
 
     /// <summary>1 erases the whole circle cleanly; lower values shrink the erased core towards half the size.</summary>
     public double EraserHardness { get; set; } = 1;
-    public Guid? SelectedObjectId { get; private set; }
+    private Guid? selectedObjectId;
+    /// <summary>The one selected object, or null. Setting it replaces the whole selection (strokes and other objects included).</summary>
+    public Guid? SelectedObjectId
+    {
+        get => selectedObjectId;
+        private set
+        {
+            selectedObjectId = value;
+            selectedStrokes.Clear();
+            selectedObjects.Clear();
+            if (value is { } id) selectedObjects.Add(id);
+        }
+    }
     public CanvasObject? SelectedObject => SelectedObjectId is { } id ? currentObjects.FirstOrDefault(item => item.Id == id) : null;
     public int ObjectCount => currentObjects.Count;
     public Point LastDocumentPoint { get; private set; } = new(320, 180);
@@ -293,7 +305,8 @@ public sealed class DrawingCanvas : Control
                         context.DrawEllipse(null, new Pen(Brushes.Black, 1, DashStyle.Dash), centre, core, core);
                     }
                 }
-                if (SelectedObject is { } selected)
+                DrawItemSelection(context, page);
+                if (SelectedObject is { } selected && selectedStrokes.Count == 0)
                 {
                     var rect = ObjectRect(selected, page);
                     using (context.PushTransform(ObjectTransform(selected, rect)))
@@ -744,6 +757,7 @@ public sealed class DrawingCanvas : Control
     /// <summary>Move, Text and Image tools: select the object under the pointer, start a drag, edit text, or place something new.</summary>
     private void PressObjectTool(PointerPressedEventArgs e, Point position, Point documentPoint)
     {
+        if (Tool == DrawingTool.Select && TryPressItems(e, position, documentPoint)) return;
         var selected = SelectedObject;
         var onRotationHandle = selected != null && IsOnRotationHandle(selected, documentPoint);
         var selectedRect = selected == null ? default : ObjectRect(selected, Page);
@@ -803,7 +817,7 @@ public sealed class DrawingCanvas : Control
     {
         base.OnPointerMoved(e);
         UpdateHoverFeedback(e);
-        if (MovePan(e) || MoveReplace(e) || MoveObjectDrag(e) || MoveEraser(e) || MoveMarquee(e) || MoveGradient(e)) return;
+        if (MovePan(e) || MoveReplace(e) || MoveObjectDrag(e) || MoveItemDrag(e) || MoveEraser(e) || MoveMarquee(e) || MoveGradient(e)) return;
         if (activeStroke == null || e.Pointer != activePointer) return;
         var point = DocumentPoint(e.GetPosition(this));
         if (IsFreehand)
@@ -994,7 +1008,7 @@ public sealed class DrawingCanvas : Control
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
     {
         base.OnPointerReleased(e);
-        if (ReleasePan(e) || ReleaseReplace(e) || ReleaseObjectDrag(e) || ReleaseEraser(e) || ReleaseMarquee(e) || ReleaseGradient(e)) return;
+        if (ReleasePan(e) || ReleaseReplace(e) || ReleaseObjectDrag(e) || ReleaseItemDrag(e) || ReleaseEraser(e) || ReleaseMarquee(e) || ReleaseGradient(e)) return;
         if (e.Pointer != activePointer || e.InitialPressMouseButton != MouseButton.Left) return;
         var point = DocumentPoint(e.GetPosition(this));
         if (activeStroke != null)
@@ -1079,6 +1093,7 @@ public sealed class DrawingCanvas : Control
         if (e.Pointer == replacePointer) { replacePointer = null; if (replaceChanged) history.Record("Color replacement", Capture()); replaceChanged = false; }
         if (e.Pointer == gradientPointer) { gradientPointer = null; gradientEnd = null; }
         FinishObjectDrag();
+        FinishItemDrag();
         FinishStroke();
         Changed();
     }

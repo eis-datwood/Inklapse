@@ -75,6 +75,7 @@ public static class ProjectValidator
     {
         if (item == null || item.Id == Guid.Empty || !ids.Add(item.Id) || !HasValidBounds(item, project))
             throw Invalid("Invalid object bounds or identity.");
+        if (!IsValidLabel(item.Name) || !IsValidLabel(item.Group)) throw Invalid("Invalid item name.");
         switch (item.Kind)
         {
             case ObjectKinds.Text: ValidateText(item); return 0;
@@ -193,8 +194,10 @@ public static class ProjectValidator
             throw Invalid("Invalid background styles.");
     }
 
+    private static bool IsValidLabel(string? label) => label == null || label.Length <= 100;
+
     private static bool IsValidStyle(InkStyle? style) =>
-        style != null && style.Width is >= 0.5 and <= 100 && double.IsFinite(style.Opacity) && style.Opacity is >= 0.01 and <= 1 &&
+        style != null && IsValidLabel(style.Name) && IsValidLabel(style.Group) && style.Width is >= 0.5 and <= 100 && double.IsFinite(style.Opacity) && style.Opacity is >= 0.01 and <= 1 &&
         double.IsFinite(style.Hardness) && style.Hardness is >= 0 and <= 1 && HexColor.IsValid(style.Color);
 
     private static void ValidateStrokes(ProjectFile project)

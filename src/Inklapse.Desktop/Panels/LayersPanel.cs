@@ -23,6 +23,14 @@ public sealed class LayersPanel : UserControl
     private readonly ComboBox blend = new() { Width = 170, FontSize = 14 };
     private readonly CheckBox paintMask = new() { Content = "Paint on mask", FontSize = 14 };
     private readonly List<Border> rows = new();
+    private readonly TextBlock itemsHeader = new() { FontSize = 14, FontWeight = FontWeight.SemiBold, Margin = new Thickness(8, 6, 8, 2), Foreground = Brush.Parse("#B7AFFA") };
+    private readonly ListBox items = new() { SelectionMode = SelectionMode.Multiple | SelectionMode.Toggle, Height = 190, Background = Brush.Parse("#20242E") };
+    private readonly TextBox itemName = new() { PlaceholderText = "Name", FontSize = 14, MinWidth = 150 };
+    private readonly Button groupButton = new() { Content = "Group", FontSize = 14, Padding = new Thickness(8, 3), Margin = new Thickness(0, 0, 4, 4) };
+    private readonly Button ungroupButton = new() { Content = "Ungroup", FontSize = 14, Padding = new Thickness(8, 3), Margin = new Thickness(0, 0, 4, 4) };
+    private readonly Button deleteItems = new() { Content = "Delete", FontSize = 14, Padding = new Thickness(8, 3), Margin = new Thickness(0, 0, 4, 4) };
+    private IReadOnlyList<DrawingCanvas.ItemRow> itemRows = Array.Empty<DrawingCanvas.ItemRow>();
+    private string itemStructure = "";
     private string structure = "";
     private bool refreshing;
 
@@ -46,8 +54,68 @@ public sealed class LayersPanel : UserControl
             if (!refreshing && blend.SelectedIndex >= 0) canvas.SetLayerBlend(canvas.ActiveLayer, BlendModes.All[blend.SelectedIndex]);
         };
         paintMask.IsCheckedChanged += (_, _) => canvas.EditingMask = paintMask.IsChecked == true;
+        items.ItemTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<DrawingCanvas.ItemRow>((row, _) => BuildItemRow(row));
+        items.SelectionChanged += (_, _) =>
+        {
+            if (refreshing) return;
+            canvas.SelectKeys(items.SelectedItems?.OfType<DrawingCanvas.ItemRow>().Select(row => row.Key).ToList() ?? new List<string>());
+        };
+        itemName.KeyDown += (_, e) =>
+        {
+            if (e.Key != Key.Enter || SingleSelectedRow() is not { } row) return;
+            canvas.RenameItem(row.Key, itemName.Text ?? "");
+            canvas.Focus();
+            e.Handled = true;
+        };
+        groupButton.Click += (_, _) => canvas.GroupSelection();
+        ungroupButton.Click += (_, _) => canvas.UngroupSelection();
+        deleteItems.Click += (_, _) => canvas.DeleteSelectedItems();
+        ToolTip.SetTip(groupButton, "Put the selected items into one group that selects and moves together");
+        ToolTip.SetTip(ungroupButton, "Split the selected group back into separate items");
+        ToolTip.SetTip(deleteItems, "Delete the selected items");
+        ToolTip.SetTip(itemName, "Type a new name for the selected item or group and press Enter");
+        ToolTip.SetTip(items, "Click to select, Ctrl or Shift+click for several. With the Select tool, click strokes on the canvas and drag to move them");
         canvas.DrawingChanged += Refresh;
         Refresh();
+    }
+
+    private DrawingCanvas.ItemRow? SingleSelectedRow() => items.SelectedItems?.Count == 1 ? items.SelectedItems[0] as DrawingCanvas.ItemRow? : null;
+
+    private static Control BuildItemRow(DrawingCanvas.ItemRow row) => new StackPanel
+    {
+        Orientation = Orientation.Horizontal, Spacing = 6, Margin = new Thickness(row.Depth * 18, 1, 0, 1),
+        Children =
+        {
+            new TextBlock { Text = row.IsGroup ? "\u25A3" : "\u2022", Foreground = Brush.Parse("#B7AFFA"), VerticalAlignment = VerticalAlignment.Center },
+            new TextBlock { Text = row.Label, FontSize = 14, FontWeight = row.IsGroup ? FontWeight.SemiBold : FontWeight.Normal, VerticalAlignment = VerticalAlignment.Center },
+            new TextBlock { Text = row.Detail, FontSize = 12, Foreground = Brush.Parse("#8B93A5"), VerticalAlignment = VerticalAlignment.Center }
+        }
+    };
+
+    /// <summary>Rebuilds the Items list when what it shows changed, and otherwise only follows the canvas selection.</summary>
+    private void RefreshItems()
+    {
+        var rowsNow = canvas.ItemRows();
+        var structureNow = canvas.ActiveLayer + "|" + string.Join('\n', rowsNow.Select(row => $"{row.Key}\t{row.Label}\t{row.Detail}\t{row.Depth}"));
+        itemsHeader.Text = $"Items in {canvas.ActiveLayerName}";
+        if (structureNow != itemStructure)
+        {
+            itemStructure = structureNow;
+            items.ItemsSource = rowsNow.ToList();
+        }
+        itemRows = rowsNow;
+        for (var i = 0; i < itemRows.Count; i++)
+        {
+            var wanted = itemRows[i].Selected;
+            if (wanted && !items.Selection.IsSelected(i)) items.Selection.Select(i);
+            else if (!wanted && items.Selection.IsSelected(i)) items.Selection.Deselect(i);
+        }
+        groupButton.IsEnabled = canvas.CanGroup;
+        ungroupButton.IsEnabled = canvas.CanUngroup;
+        deleteItems.IsEnabled = canvas.HasItemSelection;
+        if (SingleSelectedRow() is { } single) { if (!itemName.IsFocused) itemName.Text = single.IsGroup ? single.Key[2..] : single.Label; }
+        else itemName.Text = "";
+        itemName.IsEnabled = SingleSelectedRow() != null;
     }
 
     private Control BuildLayout()
@@ -77,7 +145,13 @@ public sealed class LayersPanel : UserControl
         maskRow.Children.Add(Tool("Hide all", "Hide the whole layer, then paint back the parts to show", () => { canvas.FillMask(false); }));
         maskRow.Children.Add(Tool("Show all", "Show the whole layer through its mask", () => { canvas.FillMask(true); }));
         maskRow.Children.Add(Tool("Delete mask", "Remove this layer's mask on this frame", canvas.DeleteMask));
-        var controls = new StackPanel { Children = { fade, blendRow, maskRow } };
+        var itemButtons = new WrapPanel { Margin = new Thickness(8, 2, 8, 4) };
+        itemButtons.Children.Add(groupButton);
+        itemButtons.Children.Add(ungroupButton);
+        itemButtons.Children.Add(deleteItems);
+        itemButtons.Children.Add(itemName);
+        var itemsSection = new StackPanel { Children = { itemsHeader, new Border { Child = items, Margin = new Thickness(6, 0), CornerRadius = new CornerRadius(4) }, itemButtons } };
+        var controls = new StackPanel { Children = { itemsSection, fade, blendRow, maskRow } };
         var layout = new DockPanel();
         DockPanel.SetDock(toolbar, Avalonia.Controls.Dock.Top);
         DockPanel.SetDock(controls, Avalonia.Controls.Dock.Bottom);
@@ -98,6 +172,9 @@ public sealed class LayersPanel : UserControl
     /// <summary>Rebuilds the rows only when a layer was added, removed, renamed, shown, hidden, locked or faded; selecting just moves the highlight.</summary>
     private void Refresh()
     {
+        refreshing = true;
+        RefreshItems();
+        refreshing = false;
         var layers = canvas.Layers;
         var current = string.Join('|', layers.Select(layer => $"{layer.Name}/{layer.Visible}/{layer.Locked}/{layer.Opacity:0.###}/{layer.Shared}/{layer.BlendMode}/{layer.HasMask}"));
         if (current != structure)

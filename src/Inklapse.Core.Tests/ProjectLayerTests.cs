@@ -144,4 +144,24 @@ public sealed class ProjectLayerTests
         Assert.Equal("Multiply", round.Layers![0].BlendMode);
         Assert.True(round.Layers[0].Content[0].Objects[0].MaskReveal);
     }
+
+    [Fact]
+    public void Item_names_and_groups_are_kept_and_must_be_short()
+    {
+        var named = Ink with { Name = "Head", Group = "Group 1" };
+        var content = new LayerContent(new[] { TestProjects.Stroke((10, 10), (20, 20)) }, new[] { named },
+            new[] { new CanvasObject(Guid.NewGuid(), ObjectKinds.Text, 10, 10, 100, 50, "Hi", Name: "Title", Group: "Group 1") });
+        var project = Layered(1, new ProjectLayer("Layer", true, false, 1, false, new[] { content }));
+        Assert.True(IsValid(project));
+
+        var loaded = System.Text.Json.JsonSerializer.Deserialize<ProjectFile>(System.Text.Json.JsonSerializer.Serialize(project))!;
+        Assert.Equal("Head", loaded.Layers![0].Content[0].Styles[0].Name);
+        Assert.Equal("Group 1", loaded.Layers[0].Content[0].Objects[0].Group);
+
+        var longName = new string('x', 101);
+        var badStyle = content with { Styles = new[] { Ink with { Group = longName } } };
+        Assert.False(IsValid(Layered(1, new ProjectLayer("Layer", true, false, 1, false, new[] { badStyle }))));
+        var badObject = content with { Objects = new[] { content.Objects[0] with { Name = longName } } };
+        Assert.False(IsValid(Layered(1, new ProjectLayer("Layer", true, false, 1, false, new[] { badObject }))));
+    }
 }

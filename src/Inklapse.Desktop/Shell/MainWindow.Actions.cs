@@ -88,13 +88,14 @@ public sealed partial class MainWindow
 
     /// <summary>Delete means the marquee contents, the selected timeline block, or the selected object, depending on where focus is.</summary>
     private bool DeleteApplies() =>
-        canvas.IsKeyboardFocusWithin && (canvas.HasMarqueeSelection || canvas.SelectedObject != null) ||
+        canvas.IsKeyboardFocusWithin && (canvas.HasMarqueeSelection || canvas.SelectedObject != null || canvas.HasItemSelection) ||
         timelineView.IsKeyboardFocusWithin && canvas.CanDeleteSelectedExposure;
 
     private void DeleteSelection()
     {
         if (canvas.IsKeyboardFocusWithin && canvas.HasMarqueeSelection) canvas.DeleteMarqueeContents();
         else if (timelineView.IsKeyboardFocusWithin && canvas.CanDeleteSelectedExposure) { StopPlayback(); canvas.DeleteSelectedExposure(); }
+        else if (canvas.IsKeyboardFocusWithin && canvas.HasItemSelection) canvas.DeleteSelectedItems();
         else if (canvas.IsKeyboardFocusWithin && canvas.SelectedObject != null) canvas.DeleteSelectedObject();
     }
 }
