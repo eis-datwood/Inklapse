@@ -20,8 +20,9 @@ public sealed class ToolGlyph : Control
             case DrawingTool.Select: DrawSelect(context, pen); break;
             case DrawingTool.Marquee: context.DrawRectangle(null, DashedPen(), new Rect(P(4, 5), P(20, 19))); break;
             case DrawingTool.EllipticalMarquee: context.DrawEllipse(null, DashedPen(), P(12, 12), 9, 7); break;
-            case DrawingTool.RowMarquee: context.DrawLine(DashedPen(), P(3, 12), P(21, 12)); break;
-            case DrawingTool.ColumnMarquee: context.DrawLine(DashedPen(), P(12, 3), P(12, 21)); break;
+            case DrawingTool.VerticalText: DrawTextTool(context, pen, vertical: true); break;
+            case DrawingTool.TextMask: DrawTextTool(context, DashedPen(), mask: true); break;
+            case DrawingTool.VerticalTextMask: DrawTextTool(context, DashedPen(), vertical: true, mask: true); break;
             case DrawingTool.HardPencil: DrawHardPencil(context, pen); break;
             case DrawingTool.RoundedRectangle: context.DrawRectangle(null, pen, new Rect(P(4, 5), P(20, 19)), 4, 4); break;
             case DrawingTool.Polygon: DrawPolygon(context, pen); break;
@@ -240,11 +241,18 @@ public sealed class ToolGlyph : Control
         context.DrawEllipse(Brushes.White, null, P(21, 18), 2, 2.5);
     }
 
-    private void DrawTextTool(DrawingContext context, Pen pen)
+    /// <summary>A "T"; vertical type adds a downward arrow beside it, and the mask tools draw it dashed like a selection.</summary>
+    private void DrawTextTool(DrawingContext context, Pen pen, bool vertical = false, bool mask = false)
     {
-        context.DrawLine(pen, P(4, 5), P(20, 5));
-        context.DrawLine(pen, P(12, 5), P(12, 20));
-        context.DrawLine(pen, P(7, 20), P(17, 20));
+        var shift = vertical ? 3 : 0;
+        context.DrawLine(pen, P(5 + shift, 5), P(19 + shift, 5));
+        context.DrawLine(pen, P(12 + shift, 5), P(12 + shift, 20));
+        if (!mask) context.DrawLine(pen, P(8 + shift, 20), P(16 + shift, 20));
+        if (!vertical) return;
+        var arrow = new Pen(Ink, 1.6, lineCap: PenLineCap.Round);
+        context.DrawLine(arrow, P(4, 6), P(4, 19));
+        context.DrawLine(arrow, P(2, 16.5), P(4, 19));
+        context.DrawLine(arrow, P(6, 16.5), P(4, 19));
     }
 
     private void DrawImageTool(DrawingContext context, Pen pen)

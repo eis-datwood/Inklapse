@@ -23,6 +23,7 @@ public sealed class ObjectInspector
     private readonly Button editOnCanvas = new() { Content = "Edit on canvas" };
     private readonly ComboBox fontInput;
     private readonly NumericUpDown fontSize = Field(6, 300, 1);
+    private readonly CheckBox vertical = new() { Content = "Vertical text (columns, right to left)" };
     private readonly Button primaryColor = new() { Content = "Text color…" };
     private readonly Button endColor = new() { Content = "End color…" };
     private readonly NumericUpDown width = Field(10, ProjectValidator.SupportedWidth, 1);
@@ -85,10 +86,10 @@ public sealed class ObjectInspector
         var contentLabel = Label("CONTENT");
         var familyLabel = Label("FONT FAMILY");
         var sizeLabel = Label("FONT SIZE");
-        textOnlyControls.AddRange(new Control[] { contentLabel, editOnCanvas, textContent, familyLabel, fontInput, sizeLabel, fontSize });
+        textOnlyControls.AddRange(new Control[] { contentLabel, editOnCanvas, textContent, familyLabel, fontInput, sizeLabel, fontSize, vertical });
         foreach (var control in new Control[]
         {
-            title, contentLabel, editOnCanvas, textContent, familyLabel, fontInput, sizeLabel, fontSize, primaryColor, endColor,
+            title, contentLabel, editOnCanvas, textContent, familyLabel, fontInput, sizeLabel, fontSize, vertical, primaryColor, endColor,
             stackingLabel, stacking, Label("WIDTH"), width, Label("HEIGHT"), height, Label("ROTATION  (degrees)"), rotation, delete
         })
             panel.Children.Add(control);
@@ -101,6 +102,7 @@ public sealed class ObjectInspector
         editOnCanvas.Click += (_, _) => canvas.RequestSelectedTextEdit();
         delete.Click += (_, _) => canvas.DeleteSelectedObject();
         fontSize.ValueChanged += (_, _) => Change(item => item.Kind == ObjectKinds.Text && fontSize.Value is not null, item => item with { FontSize = (double)fontSize.Value! });
+        vertical.IsCheckedChanged += (_, _) => Change(item => item.Kind == ObjectKinds.Text, item => item with { Vertical = vertical.IsChecked == true });
         width.ValueChanged += (_, _) => Change(_ => width.Value is not null, item => item with { Width = Math.Min((double)width.Value!, ProjectValidator.SupportedWidth - item.X) });
         height.ValueChanged += (_, _) => Change(_ => height.Value is not null, item => item with { Height = Math.Min((double)height.Value!, ProjectValidator.SupportedHeight - item.Y) });
         stacking.SelectionChanged += (_, _) => Change(item => item.Kind is ObjectKinds.Gradient or ObjectKinds.Image && stacking.SelectedIndex >= 0,
@@ -150,6 +152,7 @@ public sealed class ObjectInspector
         fontInput.ItemsSource = fontNames;
         fontInput.SelectedItem = item.FontFamily;
         fontSize.Value = (decimal)item.FontSize;
+        vertical.IsChecked = item.Vertical;
         width.Value = (decimal)item.Width;
         height.Value = (decimal)item.Height;
         rotation.Value = (decimal)(item.Rotation > 180 ? item.Rotation - 360 : item.Rotation);

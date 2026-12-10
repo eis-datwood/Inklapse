@@ -70,7 +70,7 @@ public sealed partial class MainWindow
         var button = new Button { Content = SlotGlyph(tool, tool), Height = 36, Width = 38, Margin = new Thickness(1), HorizontalContentAlignment = HorizontalAlignment.Center };
         button.Classes.Add("tool");
         ToolTip.SetTip(button, SlotTip(tool));
-        button.Click += (_, _) => { SelectTool(tool); Activate(); canvas.Focus(); };
+        button.Click += (_, _) => { SelectTool(SlotTool(tool)); Activate(); canvas.Focus(); };
         return button;
     }
 
@@ -90,10 +90,16 @@ public sealed partial class MainWindow
     private static ToolGlyph SlotGlyph(DrawingTool slot, DrawingTool shown) =>
         new() { Tool = shown, ShowFlyoutIndicator = ToolCatalog.HasFlyout(slot), Width = 24, Height = 24 };
 
+    /// <summary>The tool each slot last used, so its key and a click on it return to that tool (Pencil, say) rather than the slot's first tool.</summary>
+    private readonly Dictionary<DrawingTool, DrawingTool> lastInSlot = new();
+
+    private DrawingTool SlotTool(DrawingTool slot) => lastInSlot.GetValueOrDefault(slot, slot);
+
     private void SelectTool(DrawingTool selected)
     {
         canvas.Tool = selected;
         var group = ToolCatalog.GroupOf(selected);
+        lastInSlot[group] = selected;
         // A slot shows whichever of its hidden tools was used last.
         if (toolButtons.TryGetValue(group, out var slot) && slot.Content is ToolGlyph glyph && glyph.Tool != selected)
             slot.Content = SlotGlyph(group, selected);

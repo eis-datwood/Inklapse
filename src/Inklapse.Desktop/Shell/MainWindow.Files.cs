@@ -145,6 +145,7 @@ public sealed partial class MainWindow
     private void MarkDocumentSaved(string? path, double framesPerSecond)
     {
         currentPath = path;
+        if (path != null) SettingsService.Update(settings => settings with { RecentFiles = RecentFiles.Add(settings.RecentFiles, path) });
         savedState = canvas.DocumentState;
         savedFps = framesPerSecond;
         UpdateStatus();
@@ -165,13 +166,44 @@ public sealed partial class MainWindow
         catch (Exception ex) { await EditorDialog.Show(this, "Could not import image", ex.Message, "OK"); }
     }
 
-    /// <summary>Pastes a bitmap or the first image file from the clipboard at the last pointer position.</summary>
+    private RegionCopy? copiedRegion;
+
+    /// <summary>Copies (or cuts) the Marquee region. The picture goes on the system clipboard too, so other apps can paste it.</summary>
+    private async Task CopyRegion(bool cut)
+    {
+        if (canvas.CopyRegion() is not { } copy)
+        {
+            if (cut) canvas.CutRegionContents();
+            return;
+        }
+        copiedRegion = copy;
+        try
+        {
+            if (Clipboard is { } clipboard)
+            {
+                using var memory = new MemoryStream(copy.Png);
+                using var bitmap = new Avalonia.Media.Imaging.Bitmap(memory);
+                await clipboard.SetBitmapAsync(bitmap);
+            }
+        }
+        catch (Exception) { /* the in-app copy still works */ }
+        if (cut) canvas.CutRegionContents();
+    }
+
+    /// <summary>Pastes the last Marquee copy, or a bitmap or the first image file from the clipboard at the last pointer position.</summary>
     private async Task PasteImage()
     {
         try
         {
             if (Clipboard is not { } clipboard) return;
             using var bitmap = await clipboard.TryGetBitmapAsync();
+            // The system clipboard can lose transparency, so a copy made here is pasted from our own PNG while the clipboard still holds it.
+            if (bitmap != null && copiedRegion is { } copied && bitmap.PixelSize.Width == copied.Width && bitmap.PixelSize.Height == copied.Height)
+            {
+                canvas.PasteRegion(copied);
+                SelectTool(DrawingTool.Select);
+                return;
+            }
             if (bitmap != null)
             {
                 using var memory = new MemoryStream();

@@ -51,6 +51,30 @@ public sealed class ErasePathTests
         Assert.False(Valid(good with { EraseHardness = 2 }));
     }
 
+    [Fact]
+    public void Region_cuts_are_two_corners_of_a_known_shape()
+    {
+        var cut = new CanvasObject(Guid.NewGuid(), ObjectKinds.Erase, 0, 0, 1280, 720, EraseRadius: 1, EraseHardness: 1, ErasePoints: "100,100;300,200", EraseShape: ObjectKinds.RegionEllipse);
+        Assert.True(Valid(cut));
+        Assert.True(Valid(cut with { EraseShape = ObjectKinds.RegionRectangle }));
+        Assert.False(Valid(cut with { EraseShape = "Star" }));
+        Assert.False(Valid(cut with { ErasePoints = "100,100" }));
+        Assert.False(Valid(cut with { ErasePoints = "1,1;2,2;3,3" }));
+        Assert.False(Valid(cut with { Kind = ObjectKinds.Mask }));
+    }
+
+    [Fact]
+    public void Type_mask_cuts_carry_their_text()
+    {
+        var cut = new CanvasObject(Guid.NewGuid(), ObjectKinds.Erase, 100, 100, 300, 100, "Hello", "Arial", 48, "#E03C3C", EraseRadius: 1, EraseHardness: 1, ErasePoints: "100,100;400,200", EraseShape: ObjectKinds.RegionText);
+        Assert.True(Valid(cut));
+        Assert.True(Valid(cut with { Vertical = true }));
+        Assert.False(Valid(cut with { Text = null }));
+        Assert.False(Valid(cut with { FontSize = 2 }));
+        Assert.False(Valid(cut with { Kind = ObjectKinds.Mask }));
+        Assert.False(Valid(cut with { ErasePoints = "100,100" }));
+    }
+
     private static bool Valid(CanvasObject erase)
     {
         var project = new ProjectFile(1, 1280, 720, 12, new[] { Array.Empty<InkPoint[]>() },

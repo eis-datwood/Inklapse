@@ -152,7 +152,15 @@ public static class ProjectValidator
     {
         if (!double.IsFinite(item.EraseRadius) || item.EraseRadius < 0.5 || item.EraseRadius > maxRadius ||
             !double.IsFinite(item.EraseHardness) || item.EraseHardness is < 0 or > 1 ||
-            item.EraseAfterStrokes < 0 || ErasePath.Parse(item.ErasePoints) == null)
+            item.EraseAfterStrokes < 0 || ErasePath.Parse(item.ErasePoints) is not { } points)
+            throw Invalid("Invalid eraser mark.");
+        // A region cut is one rectangle or ellipse given by two corners; only Erase marks may be one.
+        if (item.EraseShape == ObjectKinds.RegionText)
+        {
+            if (item.Kind != ObjectKinds.Erase || points.Length != 2) throw Invalid("Invalid eraser mark.");
+            ValidateText(item);
+        }
+        else if (item.EraseShape != null && (item.Kind != ObjectKinds.Erase || !ObjectKinds.IsRegionShape(item.EraseShape) || points.Length != 2))
             throw Invalid("Invalid eraser mark.");
     }
 

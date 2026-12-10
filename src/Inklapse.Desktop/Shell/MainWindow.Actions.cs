@@ -27,7 +27,7 @@ public sealed partial class MainWindow
         foreach (var slot in ToolCatalog.Slots)
         {
             var tool = slot;
-            AddSync(ShortcutCatalog.ToolId(tool), () => { SelectTool(tool); canvas.Focus(); });
+            AddSync(ShortcutCatalog.ToolId(tool), () => { SelectTool(SlotTool(tool)); canvas.Focus(); });
         }
         AddSync("colors.reset", colors.Reset);
         AddSync("colors.swap", colors.Swap);
@@ -47,7 +47,11 @@ public sealed partial class MainWindow
         AddSync("edit.undo", Undo);
         AddSync("edit.redo", Redo);
         AddSync("edit.redoAlt", Redo);
+        Add("edit.cut", () => CopyRegion(cut: true), () => canvas.IsKeyboardFocusWithin && canvas.HasMarqueeSelection);
+        Add("edit.copy", () => CopyRegion(cut: false), () => canvas.IsKeyboardFocusWithin && canvas.CanCopyRegion);
         Add("edit.paste", () => PasteImage(), () => canvas.IsKeyboardFocusWithin);
+        AddSync("edit.selectAll", canvas.SelectAllRegion, () => canvas.IsKeyboardFocusWithin);
+        AddSync("edit.fill", canvas.FillRegion, () => canvas.IsKeyboardFocusWithin && canvas.CanCopyRegion);
         AddSync("edit.delete", DeleteSelection, DeleteApplies);
         AddSync("edit.deselect", canvas.ClearMarqueeSelection, () => canvas.HasMarqueeSelection);
         AddSync("edit.properties", inspector.Show, () => canvas.SelectedObject != null);

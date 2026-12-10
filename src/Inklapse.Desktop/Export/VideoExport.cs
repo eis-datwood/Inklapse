@@ -300,12 +300,18 @@ public static class VideoExport
             paint.Style = SKPaintStyle.Fill;
             surface.Save();
             surface.ClipRect(rect);
-            var y = (float)(item.Y + item.FontSize);
-            foreach (var line in (item.Text ?? "").Split('\n'))
+            if (item.Vertical)
             {
-                surface.DrawText(line, (float)item.X, y, font, paint);
-                y += (float)(item.FontSize * 1.2);
-                if (y > rect.Bottom + item.FontSize) break;
+                foreach (var (glyph, centre, top) in TextLayout.VerticalGlyphs(item.Text, item.X + item.Width, item.Y, item.FontSize))
+                    surface.DrawText(glyph, (float)(centre - font.MeasureText(glyph) / 2), (float)(top + item.FontSize), font, paint);
+            }
+            else
+            {
+                foreach (var (line, top) in TextLayout.Lines(item.Text, item.Y, item.FontSize))
+                {
+                    if (top > rect.Bottom) break;
+                    surface.DrawText(line, (float)item.X, (float)(top + item.FontSize), font, paint);
+                }
             }
             surface.Restore();
         }

@@ -74,13 +74,14 @@ public sealed class OptionsBar : Border
         paintBucketGroup = Group(16, Field("Gap closing", gapClosing));
 
         gradientGroup = BuildGradientGroup();
+        typeMaskGroup = BuildTypeMaskGroup();
 
         Background = Brush.Parse("#3C3C3C");
         BorderBrush = Brush.Parse("#262626");
         BorderThickness = new Thickness(0, 0, 0, 1);
         Padding = new Thickness(12, 4);
         Height = 44;
-        Child = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 18, Children = { toolName, brushGroup, eraserGroup, polygonGroup, paintBucketGroup, customShapeGroup, gradientGroup, hint } };
+        Child = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 18, Children = { toolName, brushGroup, eraserGroup, polygonGroup, paintBucketGroup, customShapeGroup, gradientGroup, typeMaskGroup, hint } };
 
         canvas.DrawingChanged += Refresh;
         Refresh();
@@ -122,10 +123,41 @@ public sealed class OptionsBar : Border
         customShapeGroup.IsVisible = tool == DrawingTool.Star;
         shapePreview.Child = ShapePreview.Create(canvas.CustomShapeName, 36, 26);
         gradientGroup.IsVisible = tool == DrawingTool.Gradient;
+        typeMaskGroup.IsVisible = tool is DrawingTool.TextMask or DrawingTool.VerticalTextMask;
+        SyncTypeMask();
         hint.Text = HintFor(tool);
         hint.IsVisible = hint.Text != "";
         gradientPreview.Background = GradientBrushes.Strip(canvas.ActiveGradientColors);
         foreach (var (type, button) in typeButtons) button.Background = Brush.Parse(type == canvas.GradientType ? "#1E1E1E" : "#5A5A5A");
+    }
+
+    private readonly Control typeMaskGroup;
+    private ComboBox typeMaskFont = null!;
+    private NumericUpDown typeMaskSize = null!;
+    private bool syncingTypeMask;
+
+    private Control BuildTypeMaskGroup()
+    {
+        var fonts = FontManager.Current.SystemFonts.Select(f => f.Name).Distinct().OrderBy(name => name, StringComparer.CurrentCultureIgnoreCase).ToList();
+        if (!fonts.Contains(canvas.TypeMaskFont)) fonts.Insert(0, canvas.TypeMaskFont);
+        typeMaskFont = new ComboBox { ItemsSource = fonts, SelectedItem = canvas.TypeMaskFont, Width = 190, Height = FieldHeight, MaxDropDownHeight = 320 };
+        typeMaskSize = new NumericUpDown { Minimum = 6, Maximum = 300, Increment = 2, Value = (decimal)canvas.TypeMaskFontSize, FormatString = "0\" px\"" };
+        void Apply()
+        {
+            if (!syncingTypeMask && typeMaskFont.SelectedItem is string family) canvas.SetTypeMaskFont(family, (double)(typeMaskSize.Value ?? 48));
+        }
+        typeMaskFont.SelectionChanged += (_, _) => Apply();
+        typeMaskSize.ValueChanged += (_, _) => Apply();
+        return Group(16, Group(8, new TextBlock { Text = "Font", VerticalAlignment = VerticalAlignment.Center, Foreground = Brush.Parse("#D8D8D8"), FontSize = 15 }, typeMaskFont), Field("Size", typeMaskSize));
+    }
+
+    private void SyncTypeMask()
+    {
+        if (typeMaskFont == null) return;
+        syncingTypeMask = true;
+        typeMaskFont.SelectedItem = canvas.TypeMaskFont;
+        typeMaskSize.Value = (decimal)Math.Round(canvas.TypeMaskFontSize);
+        syncingTypeMask = false;
     }
 
     /// <summary>The Custom Shape picker: the current shape on a button that opens a grid of every shape.</summary>
@@ -200,6 +232,8 @@ public sealed class OptionsBar : Border
         DrawingTool.ColorReplacement => "Drag over strokes, text or gradients to recolour them with the foreground colour",
         DrawingTool.Polygon => "Drag from the centre · the drag angle rotates the shape · tick Star for pointed stars",
         DrawingTool.Star => "Drag out a box · pick the shape from the list",
+        DrawingTool.TextMask or DrawingTool.VerticalTextMask => "Click and type to turn text into a selection · drag it to move · drag a corner to resize · drag the round handle to rotate (Shift snaps) · double-click to retype",
+        DrawingTool.Marquee or DrawingTool.EllipticalMarquee => "Drag a box to select what is inside · drag handles to resize · Ctrl+X cut, Ctrl+C copy, Delete clears",
         DrawingTool.Select => "Click to select · drag to move · corner handles resize · round handle rotates",
         _ => ""
     };

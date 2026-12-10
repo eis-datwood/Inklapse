@@ -29,9 +29,9 @@ public class ToolCatalogTests
     }
 
     [Fact]
-    public void OnlyMarqueePencilGradientAndShapeSlotsHaveFlyouts() =>
+    public void OnlyMarqueeBrushEraserGradientTypeAndShapeSlotsHaveFlyouts() =>
         Assert.Equal(
-            new[] { DrawingTool.Marquee, DrawingTool.Pencil, DrawingTool.Eraser, DrawingTool.Gradient, DrawingTool.Rectangle },
+            new[] { DrawingTool.Marquee, DrawingTool.Pencil, DrawingTool.Eraser, DrawingTool.Gradient, DrawingTool.Text, DrawingTool.Rectangle },
             ToolCatalog.Slots.Where(ToolCatalog.HasFlyout));
 
     [Theory]
