@@ -279,6 +279,7 @@ public sealed partial class DrawingCanvas
         itemDragStrokes = Enumerable.Range(0, strokes.Count).Where(i => selectedStrokes.Contains(strokes[i])).Select(i => (i, strokes[i])).ToList();
         itemDragObjects = currentObjects.Where(item => selectedObjects.Contains(item.Id)).ToList();
         itemDragBounds = SelectionBounds() ?? default;
+        BuildSnapTargets(selectedStrokes, selectedObjects);
         itemDragStart = documentPoint;
         itemDragMoved = false;
         itemDragPointer = e.Pointer;
@@ -312,6 +313,9 @@ public sealed partial class DrawingCanvas
         // Points and objects must stay on the page, so the whole selection stops at the edge together.
         var dx = Math.Clamp(raw.X, -Math.Max(0, itemDragBounds.Left), Math.Max(0, DocumentWidth - itemDragBounds.Right));
         var dy = Math.Clamp(raw.Y, -Math.Max(0, itemDragBounds.Top), Math.Max(0, DocumentHeight - itemDragBounds.Bottom));
+        var (snapX, snapY) = SnapMove(new Rect(itemDragBounds.X + dx, itemDragBounds.Y + dy, itemDragBounds.Width, itemDragBounds.Height), !e.KeyModifiers.HasFlag(KeyModifiers.Alt));
+        dx = Math.Clamp(dx + snapX, -Math.Max(0, itemDragBounds.Left), Math.Max(0, DocumentWidth - itemDragBounds.Right));
+        dy = Math.Clamp(dy + snapY, -Math.Max(0, itemDragBounds.Top), Math.Max(0, DocumentHeight - itemDragBounds.Bottom));
         ApplyItemOffset(dx, dy);
         itemDragMoved |= dx != 0 || dy != 0;
         InvalidateVisual();
@@ -346,6 +350,7 @@ public sealed partial class DrawingCanvas
         if (itemDragPointer == null) return;
         var pointer = itemDragPointer;
         itemDragPointer = null;
+        ClearGuides();
         strokeGeometryCache.Clear(); stampCache.Clear();
         if (itemDragMoved) history.Record("Move items", Capture());
         itemDragMoved = false;

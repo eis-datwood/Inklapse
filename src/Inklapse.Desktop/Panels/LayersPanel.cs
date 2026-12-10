@@ -24,13 +24,15 @@ public sealed class LayersPanel : UserControl
     private readonly CheckBox paintMask = new() { Content = "Paint on mask", FontSize = 14 };
     private readonly List<Border> rows = new();
     private readonly TextBlock itemsHeader = new() { FontSize = 14, FontWeight = FontWeight.SemiBold, Margin = new Thickness(8, 6, 8, 2), Foreground = Brush.Parse("#B7AFFA") };
-    private readonly ListBox items = new() { SelectionMode = SelectionMode.Multiple | SelectionMode.Toggle, Height = 190, Background = Brush.Parse("#20242E") };
+    private readonly ListBox items = new() { SelectionMode = SelectionMode.Multiple | SelectionMode.Toggle, MaxHeight = 190, Background = Brush.Parse("#20242E") };
     private readonly TextBox itemName = new() { PlaceholderText = "Name", FontSize = 14, MinWidth = 150 };
     private readonly Button groupButton = new() { Content = "Group", FontSize = 14, Padding = new Thickness(8, 3), Margin = new Thickness(0, 0, 4, 4) };
     private readonly Button ungroupButton = new() { Content = "Ungroup", FontSize = 14, Padding = new Thickness(8, 3), Margin = new Thickness(0, 0, 4, 4) };
     private readonly Button deleteItems = new() { Content = "Delete", FontSize = 14, Padding = new Thickness(8, 3), Margin = new Thickness(0, 0, 4, 4) };
     private IReadOnlyList<DrawingCanvas.ItemRow> itemRows = Array.Empty<DrawingCanvas.ItemRow>();
     private string itemStructure = "";
+    private Control itemsSection = null!;
+    private int itemsPlacedFor = -1;
     private string structure = "";
     private bool refreshing;
 
@@ -96,8 +98,9 @@ public sealed class LayersPanel : UserControl
     private void RefreshItems()
     {
         var rowsNow = canvas.ItemRows();
+        var itemCountText = rowsNow.Count(row => !row.IsGroup).ToString();
         var structureNow = canvas.ActiveLayer + "|" + string.Join('\n', rowsNow.Select(row => $"{row.Key}\t{row.Label}\t{row.Detail}\t{row.Depth}"));
-        itemsHeader.Text = $"Items in {canvas.ActiveLayerName}";
+        itemsHeader.Text = $"Items ({itemCountText})";
         if (structureNow != itemStructure)
         {
             itemStructure = structureNow;
@@ -150,8 +153,12 @@ public sealed class LayersPanel : UserControl
         itemButtons.Children.Add(ungroupButton);
         itemButtons.Children.Add(deleteItems);
         itemButtons.Children.Add(itemName);
-        var itemsSection = new StackPanel { Children = { itemsHeader, new Border { Child = items, Margin = new Thickness(6, 0), CornerRadius = new CornerRadius(4) }, itemButtons } };
-        var controls = new StackPanel { Children = { itemsSection, fade, blendRow, maskRow } };
+        itemsSection = new Border
+        {
+            Margin = new Thickness(22, 0, 0, 4), Padding = new Thickness(0, 0, 0, 2), BorderBrush = Brush.Parse("#4B4F7A"), BorderThickness = new Thickness(2, 0, 0, 0),
+            Child = new StackPanel { Children = { itemsHeader, new Border { Child = items, Margin = new Thickness(6, 0), CornerRadius = new CornerRadius(4) }, itemButtons } }
+        };
+        var controls = new StackPanel { Children = { fade, blendRow, maskRow } };
         var layout = new DockPanel();
         DockPanel.SetDock(toolbar, Avalonia.Controls.Dock.Top);
         DockPanel.SetDock(controls, Avalonia.Controls.Dock.Bottom);
@@ -182,6 +189,7 @@ public sealed class LayersPanel : UserControl
             structure = current;
             Rebuild(layers);
         }
+        PlaceItemsSection();
         refreshing = true;
         for (var i = 0; i < rows.Count; i++) rows[i].Background = Brush.Parse(rows[i].Tag as int? == canvas.ActiveLayer ? ActiveColor : "#2D3342");
         if (canvas.ActiveLayer < layers.Count)
@@ -193,8 +201,21 @@ public sealed class LayersPanel : UserControl
         refreshing = false;
     }
 
+    /// <summary>Keeps the Items list directly under the selected layer's row, indented, as that layer's children.</summary>
+    private void PlaceItemsSection()
+    {
+        var row = rows.FirstOrDefault(candidate => candidate.Tag as int? == canvas.ActiveLayer);
+        if (row == null) return;
+        var wanted = list.Children.IndexOf(row) + 1;
+        if (itemsPlacedFor == canvas.ActiveLayer && list.Children.IndexOf(itemsSection) == wanted) return;
+        list.Children.Remove(itemsSection);
+        list.Children.Insert(list.Children.IndexOf(row) + 1, itemsSection);
+        itemsPlacedFor = canvas.ActiveLayer;
+    }
+
     private void Rebuild(IReadOnlyList<DrawingCanvas.LayerView> layers)
     {
+        itemsPlacedFor = -1;
         list.Children.Clear();
         rows.Clear();
         for (var index = layers.Count - 1; index >= 0; index--)

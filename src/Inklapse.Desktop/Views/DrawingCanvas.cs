@@ -306,6 +306,7 @@ public sealed partial class DrawingCanvas : Control
                     }
                 }
                 DrawItemSelection(context, page);
+                DrawGuides(context, page);
                 if (SelectedObject is { } selected && selectedStrokes.Count == 0)
                 {
                     var rect = ObjectRect(selected, page);
@@ -799,6 +800,7 @@ public sealed partial class DrawingCanvas : Control
         resizeCorner = onRotationHandle ? -1 : ResizeCorner(rect, RotatePoint(position, rect.Center, -hit.Rotation));
         resizeObject = resizeCorner >= 0;
         rotateObject = onRotationHandle;
+        BuildSnapTargets(new HashSet<List<Point>>(), new HashSet<Guid> { hit.Id });
         e.Pointer.Capture(this);
     }
 
@@ -866,9 +868,12 @@ public sealed partial class DrawingCanvas : Control
         if (e.Pointer != activeObjectPointer || objectBeforeDrag == null) return false;
         var delta = DocumentPoint(e.GetPosition(this)) - objectDragStart;
         var item = objectBeforeDrag;
+        var snapping = !e.KeyModifiers.HasFlag(KeyModifiers.Alt);
+        var keepAspect = e.KeyModifiers.HasFlag(KeyModifiers.Control);
+        if (rotateObject) ClearGuides();
         var proposed = rotateObject ? RotatedBy(item, DocumentPoint(e.GetPosition(this)))
-            : resizeObject ? ResizedBy(item, delta, e.KeyModifiers.HasFlag(KeyModifiers.Control))
-            : MovedBy(item, delta);
+            : resizeObject ? SnapResized(item, ResizedBy(item, delta, keepAspect), snapping && !keepAspect)
+            : SnapMoved(MovedBy(item, delta), snapping);
         ReplaceObject(proposed);
         InvalidateVisual();
         e.Handled = true;
@@ -1198,6 +1203,7 @@ public sealed partial class DrawingCanvas : Control
         if (objectBeforeDrag != null && SelectedObject is { } current && current != objectBeforeDrag)
             history.Record(rotateObject ? "Rotate object" : resizeObject ? "Resize object" : "Move object", Capture());
         objectBeforeDrag = null;
+        ClearGuides();
         rotateObject = false;
         resizeCorner = -1;
         pointer.Capture(null);
