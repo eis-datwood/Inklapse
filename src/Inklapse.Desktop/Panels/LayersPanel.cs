@@ -23,6 +23,17 @@ public sealed class LayersPanel : UserControl
     private readonly ComboBox blend = new() { Width = 170, FontSize = 14 };
     private readonly CheckBox paintMask = new() { Content = "Paint on mask", FontSize = 14 };
     private readonly List<Border> rows = new();
+    private readonly TextBlock itemsHeader = new() { FontSize = 14, FontWeight = FontWeight.SemiBold, Margin = new Thickness(8, 6, 8, 2), Foreground = Brush.Parse("#B7AFFA") };
+    private readonly ListBox items = new() { SelectionMode = SelectionMode.Multiple | SelectionMode.Toggle, MaxHeight = 190, Background = Brush.Parse("#20242E") };
+    private readonly TextBox itemName = new() { PlaceholderText = "Name", FontSize = 14, MinWidth = 150 };
+    private readonly Button groupButton = new() { Content = "Group", FontSize = 14, Padding = new Thickness(8, 3), Margin = new Thickness(0, 0, 4, 4) };
+    private readonly Button ungroupButton = new() { Content = "Ungroup", FontSize = 14, Padding = new Thickness(8, 3), Margin = new Thickness(0, 0, 4, 4) };
+    private readonly Button deleteItems = new() { Content = "Delete", FontSize = 14, Padding = new Thickness(8, 3), Margin = new Thickness(0, 0, 4, 4) };
+    private IReadOnlyList<DrawingCanvas.ItemRow> itemRows = Array.Empty<DrawingCanvas.ItemRow>();
+    private string itemStructure = "";
+    private readonly HashSet<string> collapsedGroups = new();
+    private Control itemsSection = null!;
+    private int itemsPlacedFor = -1;
     private string structure = "";
     private bool refreshing;
 
@@ -46,8 +57,142 @@ public sealed class LayersPanel : UserControl
             if (!refreshing && blend.SelectedIndex >= 0) canvas.SetLayerBlend(canvas.ActiveLayer, BlendModes.All[blend.SelectedIndex]);
         };
         paintMask.IsCheckedChanged += (_, _) => canvas.EditingMask = paintMask.IsChecked == true;
+        items.ItemTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<DrawingCanvas.ItemRow>((row, _) => BuildItemRow(row));
+        items.SelectionChanged += (_, _) =>
+        {
+            if (refreshing) return;
+            canvas.SelectKeys(items.SelectedItems?.OfType<DrawingCanvas.ItemRow>().Select(row => row.Key).ToList() ?? new List<string>());
+        };
+        itemName.KeyDown += (_, e) =>
+        {
+            if (e.Key != Key.Enter || SingleSelectedRow() is not { } row) return;
+            canvas.RenameItem(row.Key, itemName.Text ?? "");
+            canvas.Focus();
+            e.Handled = true;
+        };
+        BuildItemMenu();
+        groupButton.Click += (_, _) => canvas.GroupSelection();
+        ungroupButton.Click += (_, _) => canvas.UngroupSelection();
+        deleteItems.Click += (_, _) => canvas.DeleteSelectedItems();
+        ToolTip.SetTip(groupButton, "Put the selected items into one group that selects and moves together");
+        ToolTip.SetTip(ungroupButton, "Split the selected group back into separate items");
+        ToolTip.SetTip(deleteItems, "Delete the selected items");
+        ToolTip.SetTip(itemName, "Type a new name for the selected item or group and press Enter");
+        ToolTip.SetTip(items, "Click to select, Ctrl or Shift+click for several, right-click (or press and hold) for more, such as Remove from group. With the Select tool, click strokes on the canvas and drag to move them");
         canvas.DrawingChanged += Refresh;
         Refresh();
+    }
+
+    /// <summary>Right-click (or press and hold) an item: remove it from its group, group, ungroup, rename or delete.</summary>
+    private void BuildItemMenu()
+    {
+        MenuItem Entry(string header, Action action)
+        {
+            var entry = new MenuItem { Header = header };
+            entry.Click += (_, _) => action();
+            return entry;
+        }
+        var remove = Entry("Remove from group", canvas.RemoveSelectionFromGroup);
+        var group = Entry("Group selected items", canvas.GroupSelection);
+        var ungroup = Entry("Ungroup (dissolve the group)", canvas.UngroupSelection);
+        var rename = Entry("Rename", () => { itemName.Focus(); itemName.SelectAll(); });
+        var delete = Entry("Delete", canvas.DeleteSelectedItems);
+        var menu = new ContextMenu { ItemsSource = new object[] { remove, group, ungroup, new Separator(), rename, delete } };
+        menu.Opening += (_, _) =>
+        {
+            remove.IsEnabled = canvas.CanRemoveFromGroup;
+            group.IsEnabled = canvas.CanGroup;
+            ungroup.IsEnabled = canvas.CanUngroup;
+            rename.IsEnabled = SingleSelectedRow() != null;
+            delete.IsEnabled = canvas.HasItemSelection;
+        };
+        items.ContextMenu = menu;
+    }
+
+    /// <summary>The row the Name box renames: the one selected row, or a group when its heading and members are what is selected.</summary>
+    private DrawingCanvas.ItemRow? SingleSelectedRow()
+    {
+        var selected = items.SelectedItems?.OfType<DrawingCanvas.ItemRow>().ToList() ?? new List<DrawingCanvas.ItemRow>();
+        if (selected.Count == 1) return selected[0];
+        var groups = selected.Where(row => row.IsGroup).ToList();
+        return groups.Count == 1 && selected.All(row => row.IsGroup || row.Depth == 1) ? groups[0] : null;
+    }
+
+    private Control BuildItemRow(DrawingCanvas.ItemRow row) => new StackPanel
+    {
+        Orientation = Orientation.Horizontal, Spacing = 6, Margin = new Thickness(row.Depth * 18, 1, 0, 1),
+        Children =
+        {
+            row.IsGroup ? GroupToggle(row) : new TextBlock { Text = "\u2022", Foreground = Brush.Parse("#B7AFFA"), VerticalAlignment = VerticalAlignment.Center },
+            new TextBlock { Text = row.Label, FontSize = 14, FontWeight = row.IsGroup ? FontWeight.SemiBold : FontWeight.Normal, VerticalAlignment = VerticalAlignment.Center },
+            new TextBlock { Text = row.Detail, FontSize = 12, Foreground = Brush.Parse("#8B93A5"), VerticalAlignment = VerticalAlignment.Center }
+        }
+    };
+
+    /// <summary>The arrow in front of a group: a large touch target. Tap it to collapse the group to one row, or expand it again.</summary>
+    private Control GroupToggle(DrawingCanvas.ItemRow row)
+    {
+        var collapsed = collapsedGroups.Contains(row.Label);
+        var target = new Border
+        {
+            MinWidth = 48, MinHeight = 44, Margin = new Thickness(-6, -4, 0, -4), CornerRadius = new CornerRadius(6), Background = Brushes.Transparent,
+            Cursor = new Cursor(StandardCursorType.Hand), VerticalAlignment = VerticalAlignment.Center,
+            Child = new StackPanel
+            {
+                Orientation = Orientation.Horizontal, Spacing = 4, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+                Children =
+                {
+                    new TextBlock { Text = collapsed ? "\u25B6" : "\u25BC", FontSize = 18, Foreground = Brush.Parse("#D5D0FF"), VerticalAlignment = VerticalAlignment.Center },
+                    new TextBlock { Text = "\u25A3", FontSize = 16, Foreground = Brush.Parse("#B7AFFA"), VerticalAlignment = VerticalAlignment.Center }
+                }
+            }
+        };
+        ToolTip.SetTip(target, "Collapse or expand this group");
+        target.PointerPressed += (_, e) =>
+        {
+            if (!collapsedGroups.Remove(row.Label)) collapsedGroups.Add(row.Label);
+            e.Handled = true;
+            refreshing = true;
+            RefreshItems();
+            refreshing = false;
+        };
+        return target;
+    }
+
+    /// <summary>Rebuilds the Items list when what it shows changed, and otherwise only follows the canvas selection.</summary>
+    private void RefreshItems()
+    {
+        var allRows = canvas.ItemRows();
+        var itemCountText = allRows.Count(row => !row.IsGroup).ToString();
+        var rowsNow = new List<DrawingCanvas.ItemRow>();
+        var hidingMembers = false;
+        foreach (var row in allRows)
+        {
+            if (row.IsGroup) hidingMembers = collapsedGroups.Contains(row.Label);
+            else if (row.Depth == 0) hidingMembers = false;
+            else if (hidingMembers) continue;
+            rowsNow.Add(row);
+        }
+        var structureNow = canvas.ActiveLayer + "|" + string.Join('\n', rowsNow.Select(row => $"{row.Key}\t{row.Label}\t{row.Detail}\t{row.Depth}\t{(row.IsGroup && collapsedGroups.Contains(row.Label))}"));
+        itemsHeader.Text = $"Items ({itemCountText})";
+        if (structureNow != itemStructure)
+        {
+            itemStructure = structureNow;
+            items.ItemsSource = rowsNow.ToList();
+        }
+        itemRows = rowsNow;
+        for (var i = 0; i < itemRows.Count; i++)
+        {
+            var wanted = itemRows[i].Selected;
+            if (wanted && !items.Selection.IsSelected(i)) items.Selection.Select(i);
+            else if (!wanted && items.Selection.IsSelected(i)) items.Selection.Deselect(i);
+        }
+        groupButton.IsEnabled = canvas.CanGroup;
+        ungroupButton.IsEnabled = canvas.CanUngroup;
+        deleteItems.IsEnabled = canvas.HasItemSelection;
+        if (SingleSelectedRow() is { } single) { if (!itemName.IsFocused) itemName.Text = single.IsGroup ? single.Key[2..] : single.Label; }
+        else itemName.Text = "";
+        itemName.IsEnabled = SingleSelectedRow() != null;
     }
 
     private Control BuildLayout()
@@ -77,6 +222,16 @@ public sealed class LayersPanel : UserControl
         maskRow.Children.Add(Tool("Hide all", "Hide the whole layer, then paint back the parts to show", () => { canvas.FillMask(false); }));
         maskRow.Children.Add(Tool("Show all", "Show the whole layer through its mask", () => { canvas.FillMask(true); }));
         maskRow.Children.Add(Tool("Delete mask", "Remove this layer's mask on this frame", canvas.DeleteMask));
+        var itemButtons = new WrapPanel { Margin = new Thickness(8, 2, 8, 4) };
+        itemButtons.Children.Add(groupButton);
+        itemButtons.Children.Add(ungroupButton);
+        itemButtons.Children.Add(deleteItems);
+        itemButtons.Children.Add(itemName);
+        itemsSection = new Border
+        {
+            Margin = new Thickness(22, 0, 0, 4), Padding = new Thickness(0, 0, 0, 2), BorderBrush = Brush.Parse("#4B4F7A"), BorderThickness = new Thickness(2, 0, 0, 0),
+            Child = new StackPanel { Children = { itemsHeader, new Border { Child = items, Margin = new Thickness(6, 0), CornerRadius = new CornerRadius(4) }, itemButtons } }
+        };
         var controls = new StackPanel { Children = { fade, blendRow, maskRow } };
         var layout = new DockPanel();
         DockPanel.SetDock(toolbar, Avalonia.Controls.Dock.Top);
@@ -98,6 +253,9 @@ public sealed class LayersPanel : UserControl
     /// <summary>Rebuilds the rows only when a layer was added, removed, renamed, shown, hidden, locked or faded; selecting just moves the highlight.</summary>
     private void Refresh()
     {
+        refreshing = true;
+        RefreshItems();
+        refreshing = false;
         var layers = canvas.Layers;
         var current = string.Join('|', layers.Select(layer => $"{layer.Name}/{layer.Visible}/{layer.Locked}/{layer.Opacity:0.###}/{layer.Shared}/{layer.BlendMode}/{layer.HasMask}"));
         if (current != structure)
@@ -105,6 +263,7 @@ public sealed class LayersPanel : UserControl
             structure = current;
             Rebuild(layers);
         }
+        PlaceItemsSection();
         refreshing = true;
         for (var i = 0; i < rows.Count; i++) rows[i].Background = Brush.Parse(rows[i].Tag as int? == canvas.ActiveLayer ? ActiveColor : "#2D3342");
         if (canvas.ActiveLayer < layers.Count)
@@ -116,8 +275,21 @@ public sealed class LayersPanel : UserControl
         refreshing = false;
     }
 
+    /// <summary>Keeps the Items list directly under the selected layer's row, indented, as that layer's children.</summary>
+    private void PlaceItemsSection()
+    {
+        var row = rows.FirstOrDefault(candidate => candidate.Tag as int? == canvas.ActiveLayer);
+        if (row == null) return;
+        var wanted = list.Children.IndexOf(row) + 1;
+        if (itemsPlacedFor == canvas.ActiveLayer && list.Children.IndexOf(itemsSection) == wanted) return;
+        list.Children.Remove(itemsSection);
+        list.Children.Insert(list.Children.IndexOf(row) + 1, itemsSection);
+        itemsPlacedFor = canvas.ActiveLayer;
+    }
+
     private void Rebuild(IReadOnlyList<DrawingCanvas.LayerView> layers)
     {
+        itemsPlacedFor = -1;
         list.Children.Clear();
         rows.Clear();
         for (var index = layers.Count - 1; index >= 0; index--)

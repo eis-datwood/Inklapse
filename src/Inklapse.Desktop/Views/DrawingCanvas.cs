@@ -8,7 +8,7 @@ namespace Inklapse.Desktop.Views;
 
 
 /// <summary>A fixed-size drawing surface fitted to the available viewport.</summary>
-public sealed class DrawingCanvas : Control
+public sealed partial class DrawingCanvas : Control
 {
     private Cursor? arrowCursor;
     private Cursor? rotateCursor;
@@ -139,7 +139,19 @@ public sealed class DrawingCanvas : Control
 
     /// <summary>1 erases the whole circle cleanly; lower values shrink the erased core towards half the size.</summary>
     public double EraserHardness { get; set; } = 1;
-    public Guid? SelectedObjectId { get; private set; }
+    private Guid? selectedObjectId;
+    /// <summary>The one selected object, or null. Setting it replaces the whole selection (strokes and other objects included).</summary>
+    public Guid? SelectedObjectId
+    {
+        get => selectedObjectId;
+        private set
+        {
+            selectedObjectId = value;
+            selectedStrokes.Clear();
+            selectedObjects.Clear();
+            if (value is { } id) selectedObjects.Add(id);
+        }
+    }
     public CanvasObject? SelectedObject => SelectedObjectId is { } id ? currentObjects.FirstOrDefault(item => item.Id == id) : null;
     public int ObjectCount => currentObjects.Count;
     public Point LastDocumentPoint { get; private set; } = new(320, 180);
@@ -293,7 +305,9 @@ public sealed class DrawingCanvas : Control
                         context.DrawEllipse(null, new Pen(Brushes.Black, 1, DashStyle.Dash), centre, core, core);
                     }
                 }
-                if (SelectedObject is { } selected)
+                DrawItemSelection(context, page);
+                DrawGuides(context, page);
+                if (SelectedObject is { } selected && selectedStrokes.Count == 0)
                 {
                     var rect = ObjectRect(selected, page);
                     using (context.PushTransform(ObjectTransform(selected, rect)))
@@ -579,7 +593,7 @@ public sealed class DrawingCanvas : Control
         base.OnPointerPressed(e);
         var position = e.GetPosition(this);
         var properties = e.GetCurrentPoint(this).Properties;
-        if (TryShowImageMenu(e, position, properties) || TryStartPan(e, position, properties)) return;
+        if (TryShowItemMenu(e, position, properties) || TryShowImageMenu(e, position, properties) || TryStartPan(e, position, properties)) return;
         if (IsPlaying || activePointer != null || eraserPointer != null || !properties.IsLeftButtonPressed || !Page.Contains(position))
             return;
         if (LayerBlocksEditing()) return;
@@ -606,19 +620,24 @@ public sealed class DrawingCanvas : Control
 
         SelectedObjectId = image.Id;
         InvalidateVisual();
-        var fill = new MenuItem { Header = "Stretch image to fill frame" };
-        fill.Click += (_, _) => UpdateSelectedObject(image with { X = 0, Y = 0, Width = DocumentWidth, Height = DocumentHeight, Rotation = 0 });
-        var resetRotation = new MenuItem { Header = "Reset rotation", IsEnabled = image.Rotation != 0 };
-        resetRotation.Click += (_, _) => UpdateSelectedObject(image with { Rotation = 0 });
+        var menu = new ContextMenu();
+        foreach (var entry in ImageMenuEntries(image)) menu.Items.Add(entry);
         var delete = new MenuItem { Header = "Delete image" };
         delete.Click += (_, _) => DeleteSelectedObject();
-        var menu = new ContextMenu();
-        menu.Items.Add(fill);
-        menu.Items.Add(resetRotation);
         menu.Items.Add(delete);
         menu.Open(this);
         e.Handled = true;
         return true;
+    }
+
+    /// <summary>Image-only commands for a context menu: fill the frame and reset rotation.</summary>
+    private List<MenuItem> ImageMenuEntries(CanvasObject image)
+    {
+        var fill = new MenuItem { Header = "Stretch image to fill frame" };
+        fill.Click += (_, _) => UpdateSelectedObject(image with { X = 0, Y = 0, Width = DocumentWidth, Height = DocumentHeight, Rotation = 0 });
+        var resetRotation = new MenuItem { Header = "Reset rotation", IsEnabled = image.Rotation != 0 };
+        resetRotation.Click += (_, _) => UpdateSelectedObject(image with { Rotation = 0 });
+        return new List<MenuItem> { fill, resetRotation };
     }
 
     /// <summary>Middle-drag (or left-drag with the Hand tool) pans a zoomed-in stage.</summary>
@@ -744,6 +763,7 @@ public sealed class DrawingCanvas : Control
     /// <summary>Move, Text and Image tools: select the object under the pointer, start a drag, edit text, or place something new.</summary>
     private void PressObjectTool(PointerPressedEventArgs e, Point position, Point documentPoint)
     {
+        if (Tool == DrawingTool.Select && TryPressItems(e, position, documentPoint)) return;
         var selected = SelectedObject;
         var onRotationHandle = selected != null && IsOnRotationHandle(selected, documentPoint);
         var selectedRect = selected == null ? default : ObjectRect(selected, Page);
@@ -785,6 +805,7 @@ public sealed class DrawingCanvas : Control
         resizeCorner = onRotationHandle ? -1 : ResizeCorner(rect, RotatePoint(position, rect.Center, -hit.Rotation));
         resizeObject = resizeCorner >= 0;
         rotateObject = onRotationHandle;
+        BuildSnapTargets(new HashSet<List<Point>>(), new HashSet<Guid> { hit.Id });
         e.Pointer.Capture(this);
     }
 
@@ -803,7 +824,7 @@ public sealed class DrawingCanvas : Control
     {
         base.OnPointerMoved(e);
         UpdateHoverFeedback(e);
-        if (MovePan(e) || MoveReplace(e) || MoveObjectDrag(e) || MoveEraser(e) || MoveMarquee(e) || MoveGradient(e)) return;
+        if (MovePan(e) || MoveReplace(e) || MoveObjectDrag(e) || MoveItemDrag(e) || MoveEraser(e) || MoveMarquee(e) || MoveGradient(e)) return;
         if (activeStroke == null || e.Pointer != activePointer) return;
         var point = DocumentPoint(e.GetPosition(this));
         if (IsFreehand)
@@ -852,9 +873,12 @@ public sealed class DrawingCanvas : Control
         if (e.Pointer != activeObjectPointer || objectBeforeDrag == null) return false;
         var delta = DocumentPoint(e.GetPosition(this)) - objectDragStart;
         var item = objectBeforeDrag;
+        var snapping = !e.KeyModifiers.HasFlag(KeyModifiers.Alt);
+        var keepAspect = e.KeyModifiers.HasFlag(KeyModifiers.Control);
+        if (rotateObject) ClearGuides();
         var proposed = rotateObject ? RotatedBy(item, DocumentPoint(e.GetPosition(this)))
-            : resizeObject ? ResizedBy(item, delta, e.KeyModifiers.HasFlag(KeyModifiers.Control))
-            : MovedBy(item, delta);
+            : resizeObject ? SnapResized(item, ResizedBy(item, delta, keepAspect), snapping && !keepAspect)
+            : SnapMoved(MovedBy(item, delta), snapping);
         ReplaceObject(proposed);
         InvalidateVisual();
         e.Handled = true;
@@ -994,7 +1018,7 @@ public sealed class DrawingCanvas : Control
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
     {
         base.OnPointerReleased(e);
-        if (ReleasePan(e) || ReleaseReplace(e) || ReleaseObjectDrag(e) || ReleaseEraser(e) || ReleaseMarquee(e) || ReleaseGradient(e)) return;
+        if (ReleasePan(e) || ReleaseReplace(e) || ReleaseObjectDrag(e) || ReleaseItemDrag(e) || ReleaseEraser(e) || ReleaseMarquee(e) || ReleaseGradient(e)) return;
         if (e.Pointer != activePointer || e.InitialPressMouseButton != MouseButton.Left) return;
         var point = DocumentPoint(e.GetPosition(this));
         if (activeStroke != null)
@@ -1079,6 +1103,7 @@ public sealed class DrawingCanvas : Control
         if (e.Pointer == replacePointer) { replacePointer = null; if (replaceChanged) history.Record("Color replacement", Capture()); replaceChanged = false; }
         if (e.Pointer == gradientPointer) { gradientPointer = null; gradientEnd = null; }
         FinishObjectDrag();
+        FinishItemDrag();
         FinishStroke();
         Changed();
     }
@@ -1183,6 +1208,7 @@ public sealed class DrawingCanvas : Control
         if (objectBeforeDrag != null && SelectedObject is { } current && current != objectBeforeDrag)
             history.Record(rotateObject ? "Rotate object" : resizeObject ? "Resize object" : "Move object", Capture());
         objectBeforeDrag = null;
+        ClearGuides();
         rotateObject = false;
         resizeCorner = -1;
         pointer.Capture(null);
