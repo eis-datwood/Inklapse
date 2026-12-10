@@ -102,16 +102,26 @@ public sealed class LayersPanel : UserControl
         }
     };
 
-    /// <summary>The arrow in front of a group: click it to collapse the group to one row, or expand it again.</summary>
+    /// <summary>The arrow in front of a group: a large touch target. Tap it to collapse the group to one row, or expand it again.</summary>
     private Control GroupToggle(DrawingCanvas.ItemRow row)
     {
-        var arrow = new TextBlock
+        var collapsed = collapsedGroups.Contains(row.Label);
+        var target = new Border
         {
-            Text = (collapsedGroups.Contains(row.Label) ? "\u25B8" : "\u25BE") + " \u25A3", Foreground = Brush.Parse("#B7AFFA"), VerticalAlignment = VerticalAlignment.Center,
-            Cursor = new Cursor(StandardCursorType.Hand)
+            MinWidth = 48, MinHeight = 44, Margin = new Thickness(-6, -4, 0, -4), CornerRadius = new CornerRadius(6), Background = Brushes.Transparent,
+            Cursor = new Cursor(StandardCursorType.Hand), VerticalAlignment = VerticalAlignment.Center,
+            Child = new StackPanel
+            {
+                Orientation = Orientation.Horizontal, Spacing = 4, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+                Children =
+                {
+                    new TextBlock { Text = collapsed ? "\u25B6" : "\u25BC", FontSize = 18, Foreground = Brush.Parse("#D5D0FF"), VerticalAlignment = VerticalAlignment.Center },
+                    new TextBlock { Text = "\u25A3", FontSize = 16, Foreground = Brush.Parse("#B7AFFA"), VerticalAlignment = VerticalAlignment.Center }
+                }
+            }
         };
-        ToolTip.SetTip(arrow, "Collapse or expand this group");
-        arrow.PointerPressed += (_, e) =>
+        ToolTip.SetTip(target, "Collapse or expand this group");
+        target.PointerPressed += (_, e) =>
         {
             if (!collapsedGroups.Remove(row.Label)) collapsedGroups.Add(row.Label);
             e.Handled = true;
@@ -119,7 +129,7 @@ public sealed class LayersPanel : UserControl
             RefreshItems();
             refreshing = false;
         };
-        return arrow;
+        return target;
     }
 
     /// <summary>Rebuilds the Items list when what it shows changed, and otherwise only follows the canvas selection.</summary>
