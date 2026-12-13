@@ -1,3 +1,4 @@
+using Inklapse.Core.Animation;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
@@ -211,9 +212,67 @@ public sealed class OptionsBar : Border
         objectSizeField = Field("Size", objectSize);
         var panel = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 14, IsVisible = false };
         foreach (var control in new Control[] { objectKind, objectFont, objectSizeField, objectColor, objectEndColor, objectVertical, objectEdit, objectStacking,
-                     Field("W", objectWidth), Field("H", objectHeight), Field("Rotate", objectRotation) })
+                     Field("W", objectWidth), Field("H", objectHeight), Field("Rotate", objectRotation), BuildAnimationControls() })
             panel.Children.Add(control);
         return panel;
+    }
+
+    private ToggleButton autoKey = null!;
+    private ComboBox keyEasing = null!;
+    private Button removeKey = null!, clearAnimation = null!;
+    private TextBlock tickReadout = null!;
+
+    private static readonly (string Name, Easing Curve)[] EasingChoices =
+    {
+        ("Linear", Easing.Linear), ("Ease in", Easing.EaseIn), ("Ease out", Easing.EaseOut), ("Ease in-out", Easing.EaseInOut),
+        ("Bounce", new Easing(EasingKinds.BounceOut)), ("Elastic", new Easing(EasingKinds.ElasticOut)), ("Hold", new Easing(EasingKinds.Hold))
+    };
+
+    /// <summary>A small drawing of how an easing curve moves a value over time (time across, value up), shown in place of its name.</summary>
+    private static Control EasingSample(Easing curve)
+    {
+        const double width = 44, height = 20, pad = 3;
+        var points = new Avalonia.Collections.AvaloniaList<Point>();
+        for (var i = 0; i <= 24; i++)
+        {
+            var t = i / 24.0;
+            // Bounce and elastic overshoot a little, so the drawing leaves room above and below the 0..1 range.
+            var value = Math.Clamp(curve.Apply(t), -0.25, 1.25);
+            points.Add(new Point(pad + t * (width - 2 * pad), height - pad - (value + 0.25) / 1.5 * (height - 2 * pad)));
+        }
+        return new Avalonia.Controls.Shapes.Polyline { Points = points, Stroke = Brushes.White, StrokeThickness = 1.75, StrokeLineCap = PenLineCap.Round, StrokeJoin = PenLineJoin.Round, Width = width, Height = height };
+    }
+
+    /// <summary>Animation controls for the selected object: Auto-key, the easing for new keys, removing keys at the playhead, and clearing the animation.</summary>
+    private Control BuildAnimationControls()
+    {
+        autoKey = new ToggleButton { Content = "● Auto-key", Height = FieldHeight, MinHeight = FieldHeight, FontSize = 14, Padding = new Thickness(12, 0), VerticalContentAlignment = VerticalAlignment.Center };
+        keyEasing = new ComboBox
+        {
+            ItemsSource = EasingChoices.Select(choice => choice.Name).ToList(), SelectedIndex = 3, Width = 92, Height = FieldHeight,
+            ItemTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<string>((name, _) => EasingSample(EasingChoices.First(choice => choice.Name == name).Curve))
+        };
+        removeKey = BarButton("◆ Remove key");
+        clearAnimation = BarButton("Clear animation");
+        tickReadout = new TextBlock { VerticalAlignment = VerticalAlignment.Center, Foreground = Brush.Parse("#FFC65C"), FontSize = 15, MinWidth = 60 };
+        ToolTip.SetTip(autoKey, "Record keyframes when you move, resize or turn the object at a tick other than where it began. Properties that already have keys always record.");
+        ToolTip.SetTip(keyEasing, "How fast the object moves between keys: the curve is time across, value up");
+        ToolTip.SetTip(removeKey, "Remove this object's keys at the playhead");
+        ToolTip.SetTip(clearAnimation, "Remove all animation, leaving the object as it looks at the playhead");
+        autoKey.IsCheckedChanged += (_, _) => canvas.AutoKey = autoKey.IsChecked == true;
+        keyEasing.SelectionChanged += (_, _) => { if (keyEasing.SelectedIndex >= 0) canvas.KeyEasing = EasingChoices[keyEasing.SelectedIndex].Curve; };
+        removeKey.Click += (_, _) => canvas.RemoveKeysAtPlayhead();
+        clearAnimation.Click += (_, _) => canvas.ClearSelectedAnimation();
+        canvas.KeyEasing = EasingChoices[3].Curve;
+        return Group(10, tickReadout, autoKey, keyEasing, removeKey, clearAnimation);
+    }
+
+    private void SyncAnimation(CanvasObject item)
+    {
+        tickReadout.Text = $"Tick {canvas.CurrentTick}";
+        var animated = item.Tweens is { Length: > 0 };
+        removeKey.IsVisible = clearAnimation.IsVisible = animated;
+        removeKey.IsEnabled = animated && canvas.SelectedKeyTicks.Contains(canvas.CurrentTick);
     }
 
     private void SyncObject()
@@ -223,6 +282,7 @@ public sealed class OptionsBar : Border
         objectGroup.IsVisible = item != null && showFor;
         if (item == null || !showFor) return;
         syncingObject = true;
+        SyncAnimation(item);
         objectKind.Text = item.Kind;
         var text = item.Kind == ObjectKinds.Text;
         var gradient = item.Kind == ObjectKinds.Gradient;

@@ -1,3 +1,4 @@
+using Inklapse.Core.Animation;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -419,16 +420,16 @@ public sealed partial class DrawingCanvas : Control
         ProjectLayer Build() => ToProjectLayer(layer, shown.ToHashSet());
         if (EditingMask && layerIndex == activeLayer && NeedsMask(layer, frames))
         {
-            var ghost = rasters.Get("ghost" + layerIndex, key, width, height, Build, shown, ignoreMask: true);
+            var ghost = rasters.Get("ghost" + layerIndex, key, width, height, Build, shown, ignoreMask: true, DisplayTick);
             using (context.PushOpacity(0.3)) context.DrawImage(ghost, new Rect(ghost.Size), page);
         }
-        var picture = rasters.Get("layer" + layerIndex, key, width, height, Build, shown, ignoreMask: false);
+        var picture = rasters.Get("layer" + layerIndex, key, width, height, Build, shown, ignoreMask: false, DisplayTick);
         using (context.PushRenderOptions(new RenderOptions { BitmapBlendingMode = BlendMapping.ToAvalonia(layer.BlendMode) }))
             context.DrawImage(picture, new Rect(picture.Size), page);
     }
 
     /// <summary>A cheap fingerprint of everything that changes how a layer looks, so its picture is remade only when needed.</summary>
-    private static int PictureKey(CanvasLayer layer, int[] frames, int width)
+    private int PictureKey(CanvasLayer layer, int[] frames, int width)
     {
         var hash = new HashCode();
         hash.Add(width);
@@ -444,6 +445,7 @@ public sealed partial class DrawingCanvas : Control
             {
                 hash.Add(item.Id); hash.Add(item.X); hash.Add(item.Y); hash.Add(item.Width); hash.Add(item.Height); hash.Add(item.Rotation);
                 hash.Add(item.Text); hash.Add(item.FontSize); hash.Add(item.Color); hash.Add(item.EndColor); hash.Add(item.GradientStops);
+                hash.Add(item.Tweens != null || item.Parent != null ? DisplayTick : 0); hash.Add(item.Opacity); hash.Add(item.Parent);
                 hash.Add(item.StackAfter); hash.Add(item.EraseAfterStrokes); hash.Add(item.EraseRadius); hash.Add(item.EraseHardness);
                 hash.Add(item.ErasePoints?.Length); hash.Add(item.MaskReveal); hash.Add(item.PngBase64?.Length);
             }
@@ -481,6 +483,7 @@ public sealed partial class DrawingCanvas : Control
             if (position is { } at ? ObjectKinds.StackPosition(item, strokeCount) != at : item.Kind == ObjectKinds.Fill) continue;
             var rect = ObjectRect(item, page);
             using var transform = context.PushTransform(ObjectTransform(item, rect));
+            using var fade = context.PushOpacity(Math.Clamp(item.Opacity, 0, 1));
             if (item.Kind is ObjectKinds.Image or ObjectKinds.Fill && item.PngBase64 != null)
             {
                 if (!imageCache.TryGetValue(item.Id, out var image))
@@ -521,6 +524,13 @@ public sealed partial class DrawingCanvas : Control
         }
     }
 
+    /// <summary>The timeline tick the canvas shows: the playhead while playing, otherwise the start of the selected frame.</summary>
+    private double DisplayTick => CurrentTick;
+
+    /// <summary>The objects posed for the tick on show (tweens and parent motion applied); the list itself when nothing is animated.</summary>
+    private List<CanvasObject> Posed(List<CanvasObject> items) =>
+        items.Any(item => item.Tweens != null || item.Parent != null) ? ObjectAnimator.Pose(items, DisplayTick).ToList() : items;
+
     private const int EraseMaskWidth = 1920;
 
     /// <summary>
@@ -529,6 +539,7 @@ public sealed partial class DrawingCanvas : Control
     /// </summary>
     private void DrawLayer(DrawingContext context, List<List<Point>> content, List<InkStyle> layerStyles, List<CanvasObject> items, Rect page)
     {
+        items = Posed(items);
         var count = content.Count;
         var positions = ObjectStacking.Positions(items, count);
         DrawObjects(context, items, page, count, 0);
@@ -1265,10 +1276,10 @@ public sealed partial class DrawingCanvas : Control
         Changed();
     }
 
-    private void ReplaceObject(CanvasObject item)
+    private void ReplaceObject(CanvasObject item, bool keyEdits = true)
     {
         var index = currentObjects.FindIndex(existing => existing.Id == item.Id);
-        if (index >= 0) currentObjects[index] = item;
+        if (index >= 0) currentObjects[index] = keyEdits ? KeyEdits(currentObjects[index], item) : item;
     }
 
     /// <summary>Adds outline points, kept inside the page so the project can always be saved.</summary>
@@ -2010,6 +2021,7 @@ public sealed partial class DrawingCanvas : Control
 
     private void Changed()
     {
+        SyncAnimatedBases();
         TimelineRevision++;
         InvalidateVisual();
         DrawingChanged?.Invoke();

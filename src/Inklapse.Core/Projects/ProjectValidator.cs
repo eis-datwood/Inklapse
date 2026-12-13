@@ -1,3 +1,4 @@
+using Inklapse.Core.Animation;
 namespace Inklapse.Core.Projects;
 
 /// <summary>
@@ -76,6 +77,7 @@ public static class ProjectValidator
         if (item == null || item.Id == Guid.Empty || !ids.Add(item.Id) || !HasValidBounds(item, project))
             throw Invalid("Invalid object bounds or identity.");
         if (!IsValidLabel(item.Name) || !IsValidLabel(item.Group)) throw Invalid("Invalid item name.");
+        if (!ObjectAnimator.IsValid(item)) throw Invalid("Invalid object animation.");
         switch (item.Kind)
         {
             case ObjectKinds.Text: ValidateText(item); return 0;

@@ -32,6 +32,20 @@ public sealed class TimelineView : Grid
     private bool backgroundSelected;
     private double frameRate = 12;
     public Action<int>? SelectFrame { get; set; }
+    /// <summary>Called with the tick under the pointer while the ruler is pressed or dragged: moves the playhead.</summary>
+    public Action<int>? Scrub { get; set; }
+    private int[] keyTicks = Array.Empty<int>();
+    private bool scrubbing;
+
+    private void ScrubAt(PointerEventArgs e) => Scrub?.Invoke((int)Math.Floor(Math.Max(0, e.GetPosition(rows).X - LabelWidth) / tickWidth));
+
+    /// <summary>The ticks to mark with diamonds on the ruler (the selected object's keyframes).</summary>
+    public void SetKeyTicks(IReadOnlyList<int> ticks)
+    {
+        if (keyTicks.AsSpan().SequenceEqual(ticks.ToArray())) return;
+        keyTicks = ticks.ToArray();
+        contentRevision = -1;
+    }
     public Action<int, int>? ChangeDuration { get; set; }
     public Action<int, int>? ShiftBoundary { get; set; }
     public Action<int, int>? ReorderFrame { get; set; }
@@ -62,6 +76,9 @@ public sealed class TimelineView : Grid
         Grid.SetColumn(corner, 1);
         Children.Add(corner);
         viewport.ScrollChanged += (_, _) => SyncBars();
+        PointerMoved += (_, e) => { if (scrubbing) ScrubAt(e); };
+        PointerReleased += (_, e) => { if (scrubbing) { scrubbing = false; e.Pointer.Capture(null); } };
+        PointerCaptureLost += (_, _) => scrubbing = false;
         viewport.PropertyChanged += (_, e) =>
         {
             if (e.Property == ScrollViewer.ExtentProperty || e.Property == ScrollViewer.ViewportProperty)
@@ -127,6 +144,8 @@ public sealed class TimelineView : Grid
     {
         // ExportProject completes an active stroke; refresh thumbnails only after pointer release.
         if (source.HasActiveStroke) return;
+        SetKeyTicks(source.SelectedKeyTicks);
+        if (!source.IsPlaying && source.CurrentTick != playheadTick) SetPlayheadTick(source.CurrentTick);
         if (frameRate == fps && contentRevision == source.TimelineRevision && backgroundSelected == source.EditBackground) return;
         var selectionChanged = source.SelectedExposure != selectedExposure || source.SelectedFrame != selected || backgroundSelected != source.EditBackground;
         backgroundSelected = source.EditBackground;
@@ -191,6 +210,25 @@ public sealed class TimelineView : Grid
             Canvas.SetTop(label, 2);
             ruler.Children.Add(label);
         }
+        foreach (var key in keyTicks)
+        {
+            var diamond = new Border { Width = 9, Height = 9, Background = Brush.Parse("#FFC65C"), BorderBrush = Brush.Parse("#1B1E25"), BorderThickness = new Thickness(1), RenderTransform = new RotateTransform(45), IsHitTestVisible = false };
+            Canvas.SetLeft(diamond, key * tickWidth + tickWidth / 2 - 4.5);
+            Canvas.SetTop(diamond, 15);
+            ruler.Children.Add(diamond);
+        }
+        // Press or drag along the ruler to move the playhead to that tick.
+        ruler.Cursor = new Cursor(StandardCursorType.Hand);
+        ToolTip.SetTip(ruler, "Click or drag to move the playhead");
+        ruler.PointerPressed += (_, e) =>
+        {
+            if (!e.GetCurrentPoint(ruler).Properties.IsLeftButtonPressed) return;
+            // The view itself holds the pointer: the rows are rebuilt as the playhead crosses frames, which would drop a capture held by the ruler.
+            scrubbing = true;
+            e.Pointer.Capture(this);
+            ScrubAt(e);
+            e.Handled = true;
+        };
         AddPlayhead(ruler, 26);
         return row;
     }

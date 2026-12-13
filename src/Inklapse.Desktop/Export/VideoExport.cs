@@ -1,3 +1,4 @@
+using Inklapse.Core.Animation;
 using System.Diagnostics;
 using System.Globalization;
 using SkiaSharp;
@@ -74,7 +75,7 @@ public static class VideoExport
     /// Draws one layer on its own onto a transparent canvas scaled to fit the page, with its opacity and mask applied but not its blend
     /// mode (the screen applies that when it lays the picture over the page).
     /// </summary>
-    public static void DrawLayerOnly(SKCanvas canvas, ProjectLayer layer, int width, int height, IReadOnlyList<int> frames, float scale, bool ignoreMask)
+    public static void DrawLayerOnly(SKCanvas canvas, ProjectLayer layer, int width, int height, IReadOnlyList<int> frames, float scale, bool ignoreMask, double tick = 0)
     {
         if (layerImages.Count > 64) { foreach (var image in layerImages.Values) image.Dispose(); layerImages.Clear(); }
         var content = ignoreMask
@@ -86,7 +87,7 @@ public static class VideoExport
         canvas.Clear(SKColors.Transparent);
         canvas.Save();
         canvas.Scale(scale);
-        new FrameRenderer(project, canvas, paint, layerImages).DrawSingleLayer(frames);
+        new FrameRenderer(project, canvas, paint, layerImages) { Tick = tick }.DrawSingleLayer(frames);
         canvas.Restore();
     }
 
@@ -188,9 +189,13 @@ public static class VideoExport
         /// <summary>Draws the project's layers over whatever the canvas already holds (the on-screen blended and masked layers use it for one layer).</summary>
         public void DrawSingleLayer(IEnumerable<int> activeFrames) => DrawLayers(activeFrames);
 
+        /// <summary>The timeline tick being drawn: animated objects are posed for it.</summary>
+        public double Tick { get; set; }
+
         public void DrawTick(int tick, FrameExposure[] clips, int outputWidth)
         {
             surface.Clear(SKColors.White);
+            Tick = tick;
             surface.Save();
             surface.Scale((float)outputWidth / project.Width);
             DrawLayers(PlaybackTiming.ActiveFramesAt(tick, clips));
@@ -238,7 +243,7 @@ public static class VideoExport
         /// </summary>
         private void DrawLayer(InkPoint[][] strokes, Func<int, InkStyle> styleOf, IEnumerable<CanvasObject>? items)
         {
-            var all = (items ?? Enumerable.Empty<CanvasObject>()).ToList();
+            var all = ObjectAnimator.Pose((items ?? Enumerable.Empty<CanvasObject>()).ToList(), Tick).ToList();
             var objects = all.Where(item => !ObjectKinds.IsMark(item.Kind) && (!linesOnly || IsLine(item, strokes.Length))).ToList();
             var marks = all.Where(item => item.Kind == ObjectKinds.Erase)
                 .OrderBy(mark => ErasePath.StrokesAffected(mark.EraseAfterStrokes, strokes.Length)).ToList();
@@ -274,9 +279,13 @@ public static class VideoExport
             var rect = new SKRect((float)item.X, (float)item.Y, (float)(item.X + item.Width), (float)(item.Y + item.Height));
             surface.Save();
             surface.RotateDegrees((float)item.Rotation, rect.MidX, rect.MidY);
+            // An object faded by its Opacity tween is drawn as a group so overlapping parts do not show through each other.
+            using var fade = new SKPaint { Color = new SKColor(255, 255, 255, (byte)Math.Round(255 * item.Opacity)) };
+            if (item.Opacity < 0.999) surface.SaveLayer(fade);
             if (item.Kind is ObjectKinds.Image or ObjectKinds.Fill && item.PngBase64 != null) DrawImageObject(item, rect);
             else if (item.Kind == "Text") DrawTextObject(item, rect);
             else if (item.Kind == "Gradient") DrawGradientObject(item, rect);
+            if (item.Opacity < 0.999) surface.Restore();
             surface.Restore();
         }
 

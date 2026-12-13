@@ -1,3 +1,4 @@
+using Inklapse.Core.Animation;
 namespace Inklapse.Core.Model;
 
 public sealed record InkPoint(double X, double Y);
@@ -71,7 +72,8 @@ public static class ObjectKinds
 public sealed record CanvasObject(Guid Id, string Kind, double X, double Y, double Width, double Height, string? Text = null,
     string FontFamily = "Arial", double FontSize = 48, string Color = "#161923", string? PngBase64 = null, double Rotation = 0, string EndColor = "#FFFFFF",
     string GradientType = "Linear", string? GradientStops = null,
-    double EraseRadius = 0, double EraseHardness = 1, string? ErasePoints = null, int EraseAfterStrokes = 0, int? StackAfter = null, bool MaskReveal = false, string? Name = null, string? Group = null, string? EraseShape = null, bool Vertical = false);
+    double EraseRadius = 0, double EraseHardness = 1, string? ErasePoints = null, int EraseAfterStrokes = 0, int? StackAfter = null, bool MaskReveal = false, string? Name = null, string? Group = null, string? EraseShape = null, bool Vertical = false,
+    ObjectTween[]? Tweens = null, Guid? Parent = null, double? PivotX = null, double? PivotY = null, double Opacity = 1);
 
 /// <summary>What one layer holds on one frame (or, for a shared layer, on every frame): strokes with their styles, and objects.</summary>
 public sealed record LayerContent(InkPoint[][] Strokes, InkStyle[] Styles, CanvasObject[] Objects);

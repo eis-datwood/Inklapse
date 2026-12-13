@@ -1,0 +1,140 @@
+using Inklapse.Core.Animation;
+using Inklapse.Core.Model;
+using Inklapse.Core.Timeline;
+
+namespace Inklapse.Desktop.Views;
+
+/// <summary>
+/// Keyframing from the canvas. The playhead (<see cref="CurrentTick"/>) can sit on any tick; with Auto-key on, moving, resizing or turning an
+/// object records keys for those properties at the playhead, and a property that already has keys keeps recording whether Auto-key is on or not.
+/// The first key of a property also records the object's earlier value at the start of its frame (or tick 0 on a shared layer), so one edit
+/// makes a tween from where it was to where you put it.
+/// </summary>
+public sealed partial class DrawingCanvas
+{
+    private int? editTick;
+
+    /// <summary>When on, edits to an object's position, size and rotation are recorded as keyframes at the playhead.</summary>
+    public bool AutoKey { get; set; }
+
+    /// <summary>The easing given to keys the canvas records.</summary>
+    public Easing KeyEasing { get; set; } = Easing.EaseInOut;
+
+    /// <summary>The tick the canvas shows: the playhead while playing, otherwise the scrubbed tick, or the start of the selected frame.</summary>
+    public int CurrentTick
+    {
+        get
+        {
+            if (IsPlaying) return PlaybackTick;
+            var clip = GetExposure(SelectedExposure);
+            return editTick is { } tick && tick >= clip.Start && tick < clip.Start + clip.Duration ? tick : clip.Start;
+        }
+    }
+
+    private static readonly string[] Animatable = { TweenProperties.X, TweenProperties.Y, TweenProperties.Width, TweenProperties.Height, TweenProperties.Rotation, TweenProperties.Opacity };
+
+    private static double ValueOf(CanvasObject item, string property) => property switch
+    {
+        TweenProperties.X => item.X,
+        TweenProperties.Y => item.Y,
+        TweenProperties.Width => item.Width,
+        TweenProperties.Height => item.Height,
+        TweenProperties.Rotation => item.Rotation,
+        _ => item.Opacity
+    };
+
+    /// <summary>
+    /// Moves the playhead to <paramref name="tick"/> and shows the frame that is on screen there, so you can scrub through the animation and edit at
+    /// any moment. Objects on shared layers stay selected; others belong to their frame.
+    /// </summary>
+    public void ScrubTo(int tick)
+    {
+        tick = Math.Clamp(tick, 0, Math.Max(0, PlaybackTiming.TotalTicks(Exposures) - 1));
+        FinishStroke();
+        var frame = PlaybackTiming.ActiveFramesAt(tick, Exposures).Cast<int?>().FirstOrDefault();
+        if (frame is { } onScreen && onScreen != SelectedFrame)
+        {
+            SelectedFrame = onScreen;
+            SelectedExposure = Enumerable.Range(0, ExposureCount)
+                .Where(id => GetExposure(id) is var clip && clip.Frame == onScreen && tick >= clip.Start && tick < clip.Start + clip.Duration)
+                .DefaultIfEmpty(onScreen).First();
+            SelectedObjectId = null;
+            marqueeSelection = null;
+            PlaybackFrameIndex = onScreen;
+        }
+        editTick = tick;
+        Changed();
+    }
+
+    /// <summary>The ticks at which the selected object has keys, for the markers on the timeline ruler.</summary>
+    public IReadOnlyList<int> SelectedKeyTicks =>
+        SelectedObject?.Tweens?.SelectMany(tween => tween.Keys).Select(key => (int)Math.Round(key.Time)).Distinct().OrderBy(tick => tick).ToArray() ?? Array.Empty<int>();
+
+    /// <summary>True when the selected object has a track for <paramref name="property"/>.</summary>
+    public bool SelectedHasTrack(string property) => SelectedObject?.Tweens?.Any(tween => tween.Property == property) == true;
+
+    /// <summary>Turns an edit of an object into keys: each animatable property that changed and is keyed (or all, with Auto-key) gets a key at the playhead.</summary>
+    private CanvasObject KeyEdits(CanvasObject old, CanvasObject edited)
+    {
+        var tweens = (edited.Tweens ?? old.Tweens)?.ToList() ?? new List<ObjectTween>();
+        var tick = CurrentTick;
+        var anchor = Active.Shared ? 0 : SelectedExposureStart;
+        var changed = false;
+        foreach (var property in Animatable)
+        {
+            var before = ValueOf(old, property);
+            var after = ValueOf(edited, property);
+            if (Math.Abs(after - before) < 1e-9) continue;
+            var existing = tweens.FindIndex(tween => tween.Property == property);
+            if (existing < 0 && !AutoKey) continue;
+            var keys = existing >= 0 ? tweens[existing].Keys : Array.Empty<Keyframe>();
+            if (keys.Length == 0 && anchor < tick) keys = new[] { new Keyframe(anchor, before, KeyEasing) };
+            var easing = keys.FirstOrDefault(key => key.Time == tick)?.Easing ?? KeyEasing;
+            keys = KeyframeTrack.SetKey(keys, new Keyframe(tick, after, easing));
+            var track = new ObjectTween(property, keys);
+            if (existing >= 0) tweens[existing] = track; else tweens.Add(track);
+            changed = true;
+        }
+        return changed ? edited with { Tweens = tweens.ToArray() } : edited;
+    }
+
+    /// <summary>Removes the selected object's keys at the playhead (every property), dropping tracks left with none.</summary>
+    public void RemoveKeysAtPlayhead()
+    {
+        if (SelectedObject is not { Tweens: { } tweens } item) return;
+        var tick = CurrentTick;
+        var left = tweens.Select(tween => tween with { Keys = KeyframeTrack.RemoveKey(tween.Keys, tick) }).Where(tween => tween.Keys.Length > 0).ToArray();
+        if (left.Length == tweens.Length && left.Zip(tweens).All(pair => pair.First.Keys.Length == pair.Second.Keys.Length)) return;
+        FinishStroke();
+        ReplaceObject(item with { Tweens = left.Length == 0 ? null : left }, keyEdits: false);
+        history.Record("Remove keys", Capture());
+        Changed();
+    }
+
+    /// <summary>Removes all animation from the selected object, leaving it as it looks at the playhead.</summary>
+    public void ClearSelectedAnimation()
+    {
+        if (SelectedObject is not { Tweens: not null } item) return;
+        FinishStroke();
+        ReplaceObject(ObjectAnimator.At(item, CurrentTick) with { Tweens = null }, keyEdits: false);
+        history.Record("Clear animation", Capture());
+        Changed();
+    }
+
+    /// <summary>
+    /// A keyed property's stored value is only a fallback; keep it equal to what the playhead shows so every editing path (handles, drags, the
+    /// properties bar) starts from the value the user sees.
+    /// </summary>
+    private void SyncAnimatedBases()
+    {
+        var tick = CurrentTick;
+        foreach (var layer in layers)
+        {
+            var slot = layer.Shared ? 0 : SelectedFrame;
+            if (slot < 0 || slot >= layer.Objects.Count) continue;
+            var items = layer.Objects[slot];
+            for (var i = 0; i < items.Count; i++)
+                if (items[i].Tweens != null) items[i] = ObjectAnimator.At(items[i], tick);
+        }
+    }
+}

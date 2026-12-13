@@ -54,7 +54,7 @@ public sealed class PlaybackController
         clock.Stop();
         canvas.IsPlaying = false;
         canvas.PlaybackFrameIndex = canvas.SelectedFrame;
-        timeline.SetPlayheadTick(null);
+        timeline.SetPlayheadTick(canvas.CurrentTick);
         PlayButton.Content = "Play";
         canvas.InvalidateVisual();
         stateChanged();
