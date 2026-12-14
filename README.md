@@ -65,25 +65,55 @@ Each animation below is an editable `.inklapse` project in the [`samples`](sampl
 
 ## Make your first character
 
-A character is a set of **parts** (head, body, arms, legs, ...) that hang from each other like a skeleton. You draw each part as a shape, link the parts, give each joint a pivot, and then animate. This walks through a simple one. The cats in [`samples/cat-family.inklapse`](samples/cat-family.inklapse) are built the same way, so open it alongside.
+A character is a set of **parts** (head, body, arms, ...) that hang from each other like a skeleton. You draw each part as a shape, link the parts, set each joint, and then animate. The steps below build a small one; the screenshots are from the real app, with the buttons to press highlighted.
 
-**1. Draw the parts.** Pick the **Pen** (**P**). Click to place corner points, or click and drag to pull out a smooth curve. Click the first point to close the shape, or press **Enter** to finish an open line (**Backspace** takes back a point). Set the fill and outline in the options bar: tick **Fill** and pick a color, tick **Outline** and set the width (the outline uses the foreground color). Draw one shape per part: a body, a head, two arms, two legs, a tail. Use the **Direct Selection** tool (**A**) to refine a shape.
+**[Watch it as a video](docs/tutorial/make-a-character.mp4)** (about 80 seconds, one step every four seconds), or follow the pictures:
 
-**2. Name every part.** Select a part, then right-click it in the **Items** list under the layers and choose **Rename** ("Body", "Head", "Arm L", ...). Clips find parts by name, so keep names short and consistent, and use the same names on every character you want to share clips between.
+<div align="center">
+  <img src="docs/tutorial/character-wave.gif" alt="A small blue character waves its arm, which swings from the shoulder" width="360">
+</div>
 
-**3. Link the parts.** Select a part (Move tool, **V**). In the options bar choose its **Parent**: the head hangs from the body, an arm from the body, a hand from its arm. When a parent moves or turns, its children follow.
+**1. Pick the Pen and turn on Fill.** Press **P** (or click the Pen in the toolbox), then tick **Fill** in the options bar. The outline uses the foreground color.
 
-**4. Set the joints.** With a part selected, click **⌖ Set pivot**, then click the page where that part bends: the shoulder for an arm, the neck for a head, the hip for a leg. Do this before animating, while the part is at rest. The ring and cross on the canvas show the pivot, and a dashed line shows the link to the parent.
+![Choose the Pen tool](docs/tutorial/step-02.png)
 
-**5. Polish with shading, if you like.** Draw a shape for a cheek or a shadow, make the part it sits on its **Parent**, and tick **Clip to parent** so it shows only inside that shape. Open lines (brows, whiskers) can **taper**: set **Taper start %** and **end %**.
+**2. Draw the parts.** Click and drag at each point to pull out a curve handle, and click the first point again to close the shape. Press **Enter** to finish an open line, **Backspace** to take back a point. Reshape a shape later with the **Direct Selection** tool (**A**).
 
-**6. Animate a pose.** Click the **ruler** at the top of the timeline to put the **playhead** on a tick. Select a part, tick **● Auto-key**, move the playhead to a later tick and turn or move the part (drag the round handle to rotate). The first edit keys the starting pose at the start of the frame and your change at the playhead; gold diamonds on the ruler show keys. Choose an **easing** (the curve boxes show how the movement speeds up and slows down). Turn Auto-key on, change more parts at the same tick, and play it back. A frame must be long enough to hold the animation: drag the end of its block on the timeline to lengthen it.
+![Draw the body](docs/tutorial/step-04.png)
 
-**7. Swap drawings.** For mouths, eyes and blinks, draw each version as its own shape, give them the same swap-set name in the options bar (**Add to set**), and then at any tick select one and click **Show this one here**. The others hide with a hard cut.
+**3. Name every part.** With the part selected, type its name in the box under the **Items** list on the right and press Enter ("Body", "Head", "Arm"). Clips find parts by name, so keep names short, and use the same names on characters that should share clips.
 
-**8. Save the character.** Select all the parts (click one, or drag a box around them with the Marquee tool), choose **View → Characters…**, type a name and click **Save selection as character**. Parent links, pivots and any animation come with it, and it is kept for every animation you make.
+![Name the part](docs/tutorial/step-05.png)
 
-**9. Reuse it.** In any project, open **View → Characters…**, pick the character and click **Place in scene**. Put the playhead where a motion should start, select the placed character, pick a clip (such as a walk) and click **Apply clip to selection**, with a **Speed**, a **Repeat** count and **Play backwards** if you want. To make your own clip, animate the parts with Auto-key, select them and click **Save selection's animation as clip**; to keep a pose (surprised, angry) put the parts in it at the playhead and click **Save selection's pose at the playhead**. **Import characters…** adds the cats in `samples/cat-characters.json`.
+**4. Link the parts.** With the Move tool (**V**), pick the part's **Parent** in the options bar: the head hangs from the body, an arm from the body. When a parent moves or turns, its children follow.
+
+![Set the parent](docs/tutorial/step-06.png)
+
+**5. Set the joints.** Select a part, click **⌖ Set pivot**, then click where it bends: the shoulder for an arm, the neck for a head. Do this before animating. A ring and cross show the joint, and a dashed line shows the link to the parent.
+
+![Set the pivot](docs/tutorial/step-07.png)
+
+**6. Shade with Clip to parent.** Draw a shape for shading or a marking, make the part it sits on its **Parent**, tick **Clip to parent** and untick **Outline**. The shape now shows only inside its parent. Open lines (eyebrows, whiskers) can **taper**: set **Taper start %** and **end %**.
+
+![Clip the shading to the head](docs/tutorial/step-11.png)
+
+**7. Make room to animate.** A frame needs to be long enough to hold the motion. Set **Hold (ticks)** under the canvas to 24, or drag the end of the frame's block on the timeline.
+
+![Set the hold](docs/tutorial/step-13.png)
+
+**8. Animate with Auto-key.** Click the **ruler** at the top of the timeline to put the playhead on a tick, select a part and turn on **● Auto-key**. Turn or move the part (drag the round handle to rotate it). The first change keys the starting pose and your new one, and gold diamonds on the ruler mark the keys. Move the playhead to a later tick and turn the part back to make a wave. The curve box beside Auto-key picks the easing.
+
+![Turn the arm](docs/tutorial/step-15.png)
+
+**9. Scrub or play.** Click along the ruler to scrub, or press **Play**. Every part follows its parent and the arm swings from the shoulder.
+
+**10. Save the character.** Select all the parts (the Marquee tool, **M**, dragged around them), choose **View → Characters…**, type a name and click **Save selection as character**. Parent links, pivots and the animation (as a clip) come with it, and it is kept for every animation you make.
+
+![Save the character](docs/tutorial/step-19.png)
+
+**11. Reuse it.** In any project, open **View → Characters…**, pick the character and click **Place in scene**. Put the playhead where a motion should start, select the placed character, pick a clip and click **Apply clip to selection**, with a **Speed**, a **Repeat** count and **Play backwards** if you want. To make another clip, animate the parts with Auto-key, select them and click **Save selection's animation as clip**; to keep a pose (surprised, angry), put the parts in it and click **Save selection's pose at the playhead**. **Import characters…** adds the cats in [`samples/cat-characters.json`](samples/cat-characters.json), which are built the same way as [`samples/cat-family.inklapse`](samples/cat-family.inklapse).
+
+**Swap drawings.** For mouths, blinks and other changes of drawing, draw each version as its own shape, give them the same swap-set name in the options bar (**Add to set**), and at any tick select one and click **Show this one here**. The others hide with a hard cut.
 
 **Another view or outfit.** Select the character's parts and choose **Duplicate rig** to copy them beside the original (names and links are kept, so every saved clip also fits the copy). **Duplicate as swap view** copies them exactly on top of the original, hidden. Redraw the copy with the Direct Selection tool as a 3/4 turn or a side view, then at the tick where the camera should change select the copy's parts and click **Show these here** to cut to that view.
 

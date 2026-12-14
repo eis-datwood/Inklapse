@@ -55,7 +55,7 @@ public sealed class CharacterLibraryWindow : Window
         var heading = new TextBlock { Text = "Library", FontSize = 20, FontWeight = FontWeight.SemiBold, Margin = new Thickness(0, 0, 0, 8) };
         DockPanel.SetDock(heading, Avalonia.Controls.Dock.Top);
         left.Children.Add(heading);
-        import.Margin = new Thickness(0, 0, 0, 10);
+        import.Margin = new Thickness(0, 12, 0, 0);
         ToolTip.SetTip(import, "Add the characters from another library file (such as the cats in the samples folder)");
         DockPanel.SetDock(import, Avalonia.Controls.Dock.Bottom);
         left.Children.Add(import);
