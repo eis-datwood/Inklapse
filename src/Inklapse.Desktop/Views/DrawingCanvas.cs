@@ -1575,12 +1575,48 @@ public sealed partial class DrawingCanvas : Control
     {
         var current = SelectedObject;
         if (current == null || current.Id != updated.Id || current.Kind != updated.Kind || current == updated) return;
-        if (updated.X < 0 || updated.Y < 0 || updated.Width < 10 || updated.Height < 10 ||
+        // A hidden anchor (a pair of eyes) is a thin invisible line: its width scales everything hanging from it, and its height is ignored.
+        if (current.Hidden && currentObjects.Any(item => item.Parent == current.Id) && (updated.Width != current.Width || updated.Height != current.Height))
+        {
+            if (updated.Width != current.Width && current.Width > 0) ScaleGroup(current, updated.Width / current.Width);
+            return;
+        }
+        if (updated.X < 0 || updated.Y < 0 || (updated.Width < 10 && updated.Width != current.Width) || (updated.Height < 10 && updated.Height != current.Height) ||
             updated.X + updated.Width > DocumentWidth || updated.Y + updated.Height > DocumentHeight ||
             updated.FontSize is < 6 or > 300 || updated.FontFamily.Length is < 1 or > 100 || updated.Text?.Length > 10000 || !double.IsFinite(updated.Rotation)) return;
         FinishStroke();
         ReplaceObject(updated);
         history.Record("Edit object", Capture());
+        Changed();
+    }
+
+    /// <summary>Scales a part and everything hanging from it by <paramref name="factor"/> about the part's centre.</summary>
+    private void ScaleGroup(CanvasObject root, double factor)
+    {
+        factor = Math.Clamp(factor, 0.1, 10);
+        var members = new HashSet<Guid> { root.Id };
+        for (var grew = true; grew;)
+        {
+            grew = false;
+            foreach (var item in currentObjects)
+                if (item.Parent is { } parentId && members.Contains(parentId) && members.Add(item.Id)) grew = true;
+        }
+        var centre = new Point(root.X + root.Width / 2, root.Y + root.Height / 2);
+        var scaled = new List<CanvasObject>();
+        foreach (var item in currentObjects.Where(item => members.Contains(item.Id)))
+        {
+            var width = item.Width * factor;
+            var height = item.Height * factor;
+            var cx = centre.X + (item.X + item.Width / 2 - centre.X) * factor;
+            var cy = centre.Y + (item.Y + item.Height / 2 - centre.Y) * factor;
+            var x = cx - width / 2;
+            var y = cy - height / 2;
+            if (x < 0 || y < 0 || x + width > DocumentWidth || y + height > DocumentHeight) return;
+            scaled.Add(item with { X = x, Y = y, Width = width, Height = height });
+        }
+        FinishStroke();
+        foreach (var item in scaled) ReplaceObject(item);
+        history.Record("Scale group", Capture());
         Changed();
     }
 
