@@ -44,8 +44,22 @@ public sealed partial class DrawingCanvas
     }
 
     /// <summary>The part under the pointer that a feature would hang from: the topmost visible part that is not itself a swappable feature.</summary>
-    private CanvasObject? FaceTarget(Point point) =>
-        RiggableObjects.LastOrDefault(item => !item.Hidden && item.SwapSet == null && HitsObject(item, point));
+    private CanvasObject? FaceTarget(Point point)
+    {
+        var candidates = RiggableObjects.Where(item => !item.Hidden && item.SwapSet == null && item.Opacity > 0.01).ToList();
+        if (candidates.LastOrDefault(item => HitsObject(item, point)) is { } hit) return hit;
+        // Not directly over a part (for example the empty middle of an outline): hang from the nearest one within reach, so a face is not left loose.
+        var reach = 60 / Scale;
+        return candidates.Select(item => (Item: item, Distance: Distance(point, new Rect(item.X, item.Y, item.Width, item.Height))))
+            .Where(pair => pair.Distance <= reach).OrderBy(pair => pair.Distance).Select(pair => pair.Item).FirstOrDefault();
+    }
+
+    private static double Distance(Point point, Rect rect)
+    {
+        var dx = Math.Max(Math.Max(rect.X - point.X, 0), point.X - rect.Right);
+        var dy = Math.Max(Math.Max(rect.Y - point.Y, 0), point.Y - rect.Bottom);
+        return Math.Sqrt(dx * dx + dy * dy);
+    }
 
     private CanvasObject[] FacePreview(FaceSet set, Point point, CanvasObject? target)
     {
@@ -129,6 +143,13 @@ public sealed partial class DrawingCanvas
         if (PlacingFace is not { } set || !faceHovering) return;
         var target = FaceTarget(faceHover);
         if (target != null) context.DrawRectangle(null, new Pen(Brush.Parse("#6258DC"), 2.5, dashStyle: DashStyle.Dash), ObjectRect(target, page).Inflate(2));
+        // Say where it will hang, so there is no guessing which character it joins.
+        var targetName = target == null ? null : string.IsNullOrWhiteSpace(target.Name) ? target.Kind : target.Name;
+        var caption = new FormattedText(target == null ? "No part here: it will be placed loose on the page" : $"Joins \"{targetName}\"", System.Globalization.CultureInfo.CurrentCulture,
+            FlowDirection.LeftToRight, new Typeface("Segoe UI"), 14, Brushes.White);
+        var captionAt = new Point(page.X + faceHover.X * Scale + 18, page.Y + faceHover.Y * Scale + 18);
+        context.DrawRectangle(new SolidColorBrush(Color.Parse(target == null ? "#B3503A" : "#6258DC"), 0.95), null, new Rect(captionAt.X - 6, captionAt.Y - 3, caption.Width + 12, caption.Height + 6), 4, 4);
+        context.DrawText(caption, captionAt);
         foreach (var part in FacePreview(set, faceHover, target).Where(p => !p.Hidden && p.Opacity > 0.5 && p.Nodes != null))
         {
             var points = BezierShapes.Flatten(part.Nodes!, part.PathClosed);
