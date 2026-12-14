@@ -92,6 +92,12 @@ public sealed class CharacterLibraryPanel : Border
         var faceButtons = gallery;
         canvas.FacePlacementEnded += message => status.Text = message;
         column.Children.Add(Section("Face parts", "Choose a style and click a drawing. Move over the head to see it before you place it, then click where it goes. It hangs from the part you click. Pupils and glints go on top of eyes.", styleBox, faceButtons));
+        var blinkTicks = new NumericUpDown { Minimum = 1, Maximum = 12, Increment = 1, Value = 2, FormatString = "0", Width = 110 };
+        var blinkEvery = new NumericUpDown { Minimum = 0, Maximum = 400, Increment = 5, Value = 0, FormatString = "0", Width = 110 };
+        var blink = new Button { Content = "Blink at the playhead" };
+        blink.Click += (_, _) => status.Text = canvas.AddBlinks((int)(blinkTicks.Value ?? 2), (int)(blinkEvery.Value ?? 0));
+        column.Children.Add(Section("Blink", "Select the face (or leave nothing selected) and put the playhead where the eyes should close. They close for a few ticks, then reopen. Set Repeat above 0 to keep blinking through the whole animation.",
+            Wrapped(Labelled("Closed for (ticks)", blinkTicks), Labelled("Repeat every (ticks, 0 = once)", blinkEvery)), Wrapped(blink)));
         column.Children.Add(Section("Clips", "Select the character on the canvas, put the playhead where a motion should start, then apply a clip.",
             clips, Wrapped(Labelled("Speed", speed), Labelled("Repeat", repeats), reversed), Wrapped(apply, deleteClip)));
         column.Children.Add(Section("Save from the selection", "Animate the selected parts with Auto-key, or pose them, then save to the character chosen above. Parts are matched by name.",
