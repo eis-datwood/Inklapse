@@ -139,7 +139,12 @@ public sealed partial class DrawingCanvas
         parts = NumberedAgainstExisting(parts);
         // Hair, ears and necks that sit behind the head go in under it, so only what sticks out shows.
         var behindIndex = set.Behind && target != null ? currentObjects.FindIndex(item => item.Id == target.Id) : -1;
-        if (behindIndex >= 0) currentObjects.InsertRange(behindIndex, parts); else currentObjects.AddRange(parts);
+        // Front hair (the fringe) always stays above the face, so a feature placed after it goes in under it.
+        var underFringe = !set.Behind && set.Name != "Fringe" && target != null
+            ? currentObjects.FindIndex(item => item.SwapSet == "Fringe" && HeadOf(item) == target.Id) : -1;
+        if (behindIndex >= 0) currentObjects.InsertRange(behindIndex, parts);
+        else if (underFringe >= 0) currentObjects.InsertRange(underFringe, parts);
+        else currentObjects.AddRange(parts);
         selectedStrokes.Clear();
         selectedObjects.Clear();
         // A pair is selected as one unit (its anchor), so dragging moves both; a single feature selects itself.
