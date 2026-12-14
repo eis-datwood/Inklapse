@@ -80,6 +80,7 @@ public sealed class OptionsBar : Border
         shapeGroup = BuildShapeGroup();
         objectGroup = BuildObjectGroup();
         strokeGroup = BuildStrokeGroup();
+        partsGroup = BuildPartsGroup();
         BrushSize.ValueChanged += (_, _) => SyncShapeWidth();
 
         Background = Brush.Parse("#3C3C3C");
@@ -87,7 +88,7 @@ public sealed class OptionsBar : Border
         BorderThickness = new Thickness(0, 0, 0, 1);
         Padding = new Thickness(12, 4);
         Height = 44;
-        Child = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 18, Children = { toolName, brushGroup, eraserGroup, polygonGroup, paintBucketGroup, customShapeGroup, gradientGroup, typeMaskGroup, shapeGroup, regionGroup, objectGroup, strokeGroup, hint } };
+        Child = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 18, Children = { toolName, brushGroup, eraserGroup, polygonGroup, paintBucketGroup, customShapeGroup, gradientGroup, typeMaskGroup, shapeGroup, regionGroup, objectGroup, strokeGroup, partsGroup, hint } };
 
         canvas.DrawingChanged += Refresh;
         canvas.RegionChanged += Refresh;
@@ -138,6 +139,10 @@ public sealed class OptionsBar : Border
         SyncObject();
         var strokesSelected = canvas.SelectedStrokeCount > 0 && canvas.Tool is DrawingTool.Select or DrawingTool.Marquee or DrawingTool.EllipticalMarquee;
         strokeGroup.IsVisible = strokesSelected;
+        var partCount = canvas.SelectedObjectList.Count;
+        var partsShown = partCount >= 2 && canvas.Tool is DrawingTool.Select or DrawingTool.Marquee or DrawingTool.EllipticalMarquee or DrawingTool.NodeEdit;
+        partsGroup.IsVisible = partsShown;
+        if (partsShown) { partsCount.Text = $"{partCount} parts"; showView.IsVisible = canvas.CanShowSelectedView; }
         if (strokesSelected) strokeCount.Text = canvas.SelectedStrokeCount == 1 ? "1 stroke" : $"{canvas.SelectedStrokeCount} strokes";
         regionGroup.IsVisible = tool is DrawingTool.Marquee or DrawingTool.EllipticalMarquee or DrawingTool.TextMask or DrawingTool.VerticalTextMask && canvas.MarqueeRegion != null;
         hint.Text = HintFor(tool);
@@ -219,6 +224,31 @@ public sealed class OptionsBar : Border
         foreach (var control in new Control[] { objectKind, objectFont, objectSizeField, objectColor, objectEndColor, objectVertical, objectEdit, objectStacking,
                      Field("W", objectWidth), Field("H", objectHeight), Field("Rotate", objectRotation), BuildShapeLook(), BuildSwapControls(), BuildRigControls(), BuildAnimationControls() })
             panel.Children.Add(control);
+        return panel;
+    }
+
+    private readonly StackPanel partsGroup;
+    private TextBlock partsCount = null!;
+    private Button duplicateRig = null!, duplicateView = null!, showView = null!;
+
+    /// <summary>Shown when several parts are selected: copy the rig for another view, or cut a whole view in at the playhead.</summary>
+    private StackPanel BuildPartsGroup()
+    {
+        partsCount = new TextBlock { VerticalAlignment = VerticalAlignment.Center, Foreground = Brush.Parse("#B7AFFA"), FontSize = 15, FontWeight = FontWeight.SemiBold };
+        duplicateRig = BarButton("Duplicate rig");
+        duplicateView = BarButton("Duplicate as swap view");
+        showView = BarButton("Show these here");
+        ToolTip.SetTip(duplicateRig, "Copy the selected parts (their parent links and names too) beside the originals, to redraw as another character or outfit");
+        ToolTip.SetTip(duplicateView, "Copy the selected parts exactly on top of the originals, hidden. Redraw the copy (a 3/4 turn, a side view), then cut between the views.");
+        ToolTip.SetTip(showView, "From the playhead on, show the selected parts and hide the other views of them (a hard cut)");
+        duplicateRig.Click += (_, _) => canvas.DuplicateRig(swapView: false);
+        duplicateView.Click += (_, _) => canvas.DuplicateRig(swapView: true);
+        showView.Click += (_, _) => canvas.ShowSelectedView();
+        var panel = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 14, IsVisible = false };
+        panel.Children.Add(partsCount);
+        panel.Children.Add(duplicateRig);
+        panel.Children.Add(duplicateView);
+        panel.Children.Add(showView);
         return panel;
     }
 

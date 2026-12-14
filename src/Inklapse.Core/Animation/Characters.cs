@@ -67,6 +67,28 @@ public static class CharacterRules
     }
 
     /// <summary>
+    /// Copies parts to start another view of them (a 3/4 turn, a side view, an outfit). The copies get new ids with their parent links following, keep their
+    /// names (so every saved clip still fits them), and go under <paramref name="group"/>. A swap view shares a swap set with each original, named
+    /// "<paramref name="family"/>/part name", and starts hidden; a plain copy is moved by (<paramref name="dx"/>, <paramref name="dy"/>) and shows.
+    /// Returns the originals (given their swap sets, for a swap view) followed by the copies.
+    /// </summary>
+    public static (CanvasObject[] Originals, CanvasObject[] Copies) DuplicateRig(IReadOnlyList<CanvasObject> parts, string group, string family, bool swapView, double dx, double dy)
+    {
+        var map = parts.ToDictionary(part => part.Id, _ => Guid.NewGuid());
+        string SetOf(CanvasObject part) => $"{family}/{(string.IsNullOrWhiteSpace(part.Name) ? part.Kind : part.Name)}";
+        var originals = parts.Select(part => swapView && part.SwapSet == null ? part with { SwapSet = SetOf(part) } : part).ToArray();
+        var copies = parts.Select(part => part with
+        {
+            Id = map[part.Id], Group = group, Tweens = null,
+            Parent = part.Parent is { } parent && map.TryGetValue(parent, out var mapped) ? mapped : null,
+            X = swapView ? part.X : part.X + dx, Y = swapView ? part.Y : part.Y + dy,
+            SwapSet = swapView ? part.SwapSet ?? SetOf(part) : null,
+            Opacity = swapView ? 0 : part.Opacity
+        }).ToArray();
+        return (originals, copies);
+    }
+
+    /// <summary>
     /// A fresh copy of the character's parts for dropping into a layer: new ids with parents following, moved so the whole is centred on
     /// (<paramref name="centreX"/>, <paramref name="centreY"/>) and kept inside the page, grouped under <paramref name="group"/>, and drawn in front.
     /// </summary>

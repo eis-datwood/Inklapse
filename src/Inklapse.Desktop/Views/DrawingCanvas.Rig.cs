@@ -116,12 +116,35 @@ public sealed partial class DrawingCanvas
     {
         if (!CanShowSwapVariant || SelectedObject is not { } chosen) return;
         FinishStroke();
+        ShowVariants(new[] { chosen });
+        history.Record("Show drawing", Capture());
+        Changed();
+    }
+
+    /// <summary>True when any selected part is in a swap set, so "Show these here" can switch a whole view.</summary>
+    public bool CanShowSelectedView => CanEditItems && !IsPlaying && SelectedObjectList.Any(item => item.SwapSet != null);
+
+    /// <summary>From the playhead on, shows every selected part that is in a swap set and hides the other members of its set: a whole view in one cut.</summary>
+    public void ShowSelectedView()
+    {
+        if (!CanShowSelectedView) return;
+        FinishStroke();
+        ShowVariants(SelectedObjectList.Where(item => item.SwapSet != null).ToList());
+        history.Record("Show view", Capture());
+        Changed();
+    }
+
+    private void ShowVariants(IReadOnlyList<CanvasObject> chosen)
+    {
         var tick = CurrentTick;
         var anchor = Active.Shared ? 0 : SelectedExposureStart;
         var hold = new Easing(EasingKinds.Hold);
-        foreach (var member in currentObjects.Where(item => item.SwapSet == chosen.SwapSet).ToList())
+        // Only one drawing of a set shows: of several chosen from the same set, the one that is visible at rest (else the first).
+        var shown = chosen.GroupBy(item => item.SwapSet).Select(set => set.FirstOrDefault(item => item.Opacity > 0.5) ?? set.First()).Select(item => item.Id).ToHashSet();
+        var sets = chosen.Select(item => item.SwapSet).ToHashSet();
+        foreach (var member in currentObjects.Where(item => item.SwapSet != null && sets.Contains(item.SwapSet)).ToList())
         {
-            var value = member.Id == chosen.Id ? 1.0 : 0.0;
+            var value = shown.Contains(member.Id) ? 1.0 : 0.0;
             var tweens = (member.Tweens ?? Array.Empty<ObjectTween>()).ToList();
             var index = tweens.FindIndex(tween => tween.Property == TweenProperties.Opacity);
             var keys = index >= 0 ? tweens[index].Keys : Array.Empty<Keyframe>();
@@ -131,7 +154,38 @@ public sealed partial class DrawingCanvas
             if (index >= 0) tweens[index] = track; else tweens.Add(track);
             ReplaceObject(member with { Tweens = tweens.ToArray() }, keyEdits: false);
         }
-        history.Record("Show drawing", Capture());
+    }
+
+    // ---- Duplicating a rig for another view ----
+
+    public bool CanDuplicateRig => CanEditItems && !IsPlaying && SelectedObjectList.Count >= 1;
+
+    /// <summary>
+    /// Copies the selected parts as a second rig. A plain copy appears beside the original; a swap view sits exactly on it, hidden, and shares swap sets with it
+    /// so the two can be cut between with "Show these here". Names are kept, so saved clips apply to the copy too.
+    /// </summary>
+    public void DuplicateRig(bool swapView)
+    {
+        if (!CanDuplicateRig) return;
+        FinishStroke();
+        var parts = SelectedObjectList;
+        var family = parts.Select(part => part.Group).FirstOrDefault(group => !string.IsNullOrEmpty(group)) ?? "Rig";
+        var taken = currentObjects.Select(item => item.Group).Where(group => group != null).ToHashSet();
+        var label = swapView ? "view" : "copy";
+        var group = $"{family} {label}";
+        for (var n = 2; taken.Contains(group); n++) group = $"{family} {label} {n}";
+        var (originals, copies) = CharacterRules.DuplicateRig(parts, group, family, swapView, 60, 0);
+        // Keep each copy inside the page.
+        var shift = swapView ? 0 : Math.Min(0, DocumentWidth - copies.Max(copy => copy.X + copy.Width));
+        if (shift != 0) copies = copies.Select(copy => copy with { X = copy.X + shift }).ToArray();
+        for (var i = 0; i < originals.Length; i++)
+            if (!ReferenceEquals(originals[i], parts[i])) ReplaceObject(originals[i], keyEdits: false);
+        currentObjects.AddRange(copies);
+        selectedStrokes.Clear();
+        selectedObjects.Clear();
+        foreach (var copy in copies) selectedObjects.Add(copy.Id);
+        SelectedObjectId = copies[0].Id;
+        history.Record(swapView ? "Duplicate as swap view" : "Duplicate rig", Capture());
         Changed();
     }
 
