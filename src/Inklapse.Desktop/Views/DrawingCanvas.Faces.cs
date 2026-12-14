@@ -59,19 +59,36 @@ public sealed partial class DrawingCanvas
         if (PlacingFace is not { } set) return false;
         var target = FaceTarget(point);
         var parts = FacePreview(set, point, target);
+        // Placing the same feature on the same part again replaces the earlier one, instead of stacking a second pair on top.
+        var replaced = false;
+        var anchorName = FaceParts.Plural(set.Name);
+        foreach (var old in currentObjects.Where(item => item.Hidden && item.Name == anchorName && item.Parent == target?.Id).ToList())
+        {
+            var doomed = new HashSet<Guid> { old.Id };
+            for (var grew = true; grew;)
+            {
+                grew = false;
+                foreach (var item in currentObjects)
+                    if (item.Parent is { } parentId && doomed.Contains(parentId) && doomed.Add(item.Id)) grew = true;
+            }
+            currentObjects.RemoveAll(item => doomed.Contains(item.Id));
+            replaced = true;
+        }
         currentObjects.AddRange(parts);
         selectedStrokes.Clear();
         selectedObjects.Clear();
-        var first = parts.First(part => !part.Hidden);
+        // A pair is selected as one unit (its anchor), so dragging moves both; a single feature selects itself.
+        var first = parts.FirstOrDefault(part => part.Hidden) ?? parts.First(part => !part.Hidden);
         SelectedObjectId = first.Id;
         selectedObjects.Add(first.Id);
+        Tool = DrawingTool.Select;
         history.Record($"Add {set.Name.ToLowerInvariant()} drawings", Capture());
         PlacingFace = null;
         Cursor = Cursor.Default;
         Changed();
         var onto = target == null ? "the page" : string.IsNullOrWhiteSpace(target.Name) ? target.Kind : target.Name;
         FacePlacementEnded?.Invoke($"Placed {FaceParts.Plural(set.Name).ToLowerInvariant()} on {onto}, linked to it" + (set.Pair ? " (both sides hang from \"" + FaceParts.Plural(set.Name) + "\")" : "") +
-            ". Drag one to move it with all its drawings, Shift-click the other to move both. To change the drawing, pick it in the Parts panel and click Show this one here.");
+            (replaced ? ". Replaced the earlier ones." : ".") + (set.Pair ? " Drag either one to move both; click empty canvas first to move just one." : " Drag it to move it.") + " To change the drawing, pick it in the Parts panel and click Show this one here.");
         return true;
     }
 

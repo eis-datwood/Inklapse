@@ -305,6 +305,13 @@ public sealed partial class DrawingCanvas
             if (IsOnRotationHandle(selected, documentPoint) || ResizeCorner(rect, RotatePoint(position, rect.Center, -selected.Rotation)) >= 0) return false;
         }
         var hitObject = currentObjects.LastOrDefault(item => HitsObject(item, documentPoint));
+        // A hidden anchor (a pair of eyes) is selected: grabbing anything that hangs from it drags the anchor, so both move together.
+        if (selected is { Hidden: true } anchor && hitObject != null && !e.KeyModifiers.HasFlag(KeyModifiers.Shift) && IsDescendantOf(hitObject.Id, anchor.Id))
+        {
+            BeginObjectDrag(e, position, documentPoint, anchor, false);
+            Changed();
+            return true;
+        }
         var strokeIndex = StrokeIndexAt(documentPoint);
         var useObject = hitObject != null && (strokeIndex < 0 || ObjectKinds.StackPosition(hitObject, strokes.Count) > strokeIndex);
         // Inside the selection box, something behind it that is not selected does not take over the click.
