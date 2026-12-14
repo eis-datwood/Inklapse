@@ -30,7 +30,7 @@ public sealed class OptionsBar : Border
     private readonly Control paintBucketGroup;
     private readonly Control customShapeGroup;
     private readonly Border shapePreview = new() { Width = 40, Height = 30 };
-    private readonly TextBlock hint = new() { VerticalAlignment = VerticalAlignment.Center, Foreground = Brush.Parse("#B8B8B8"), FontSize = 15 };
+    private readonly TextBlock hint = new() { VerticalAlignment = VerticalAlignment.Center, Foreground = Brush.Parse("#B8B8B8"), FontSize = 15, TextWrapping = TextWrapping.Wrap, MaxWidth = 760 };
     private readonly Control gradientGroup;
     private readonly Border gradientPreview = new() { Width = 150, Height = FieldHeight, BorderBrush = Brush.Parse("#1E1E1E"), BorderThickness = new Thickness(1) };
     private readonly List<(string Type, Button Button)> typeButtons = new();
@@ -87,8 +87,8 @@ public sealed class OptionsBar : Border
         BorderBrush = Brush.Parse("#262626");
         BorderThickness = new Thickness(0, 0, 0, 1);
         Padding = new Thickness(12, 4);
-        Height = 44;
-        Child = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 18, Children = { toolName, brushGroup, eraserGroup, polygonGroup, paintBucketGroup, customShapeGroup, gradientGroup, typeMaskGroup, shapeGroup, regionGroup, objectGroup, strokeGroup, partsGroup, hint } };
+        MinHeight = 44;
+        Child = new WrapPanel { Orientation = Orientation.Horizontal, ItemSpacing = 18, LineSpacing = 6, Children = { toolName, brushGroup, eraserGroup, polygonGroup, paintBucketGroup, customShapeGroup, gradientGroup, typeMaskGroup, shapeGroup, regionGroup, objectGroup, strokeGroup, partsGroup, hint } };
 
         canvas.DrawingChanged += Refresh;
         canvas.RegionChanged += Refresh;
@@ -153,7 +153,7 @@ public sealed class OptionsBar : Border
 
     private readonly Control regionGroup;
     private readonly Control shapeGroup;
-    private readonly StackPanel objectGroup;
+    private readonly Panel objectGroup;
     private TextBlock objectKind = null!;
     private ComboBox objectFont = null!, objectStacking = null!;
     private NumericUpDown objectSize = null!, objectWidth = null!, objectHeight = null!, objectRotation = null!;
@@ -171,7 +171,7 @@ public sealed class OptionsBar : Border
     /// The selected object's properties, in the bar like Photoshop's Move tool: size and rotation for every object, plus font, size, colour and
     /// orientation for text, the colours of a gradient, and where an image or gradient sits among the strokes.
     /// </summary>
-    private StackPanel BuildObjectGroup()
+    private Panel BuildObjectGroup()
     {
         var label = (string text) => new TextBlock { Text = text, VerticalAlignment = VerticalAlignment.Center, Foreground = Brush.Parse("#D8D8D8"), FontSize = 15 };
         objectKind = new TextBlock { VerticalAlignment = VerticalAlignment.Center, Foreground = Brush.Parse("#B7AFFA"), FontSize = 15, FontWeight = FontWeight.SemiBold };
@@ -220,7 +220,7 @@ public sealed class OptionsBar : Border
         };
 
         objectSizeField = Field("Size", objectSize);
-        var panel = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 14, IsVisible = false };
+        var panel = new WrapPanel { Orientation = Orientation.Horizontal, ItemSpacing = 14, LineSpacing = 6, IsVisible = false };
         foreach (var control in new Control[] { objectKind, objectFont, objectSizeField, objectColor, objectEndColor, objectVertical, objectEdit, objectStacking,
                      Field("W", objectWidth), Field("H", objectHeight), Field("Rotate", objectRotation), BuildShapeLook(), BuildSwapControls(), BuildRigControls(), BuildAnimationControls() })
             panel.Children.Add(control);

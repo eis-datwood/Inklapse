@@ -595,7 +595,8 @@ public sealed partial class DrawingCanvas : Control
         var nodes = item.Nodes!;
         using (var path = geometry.Open())
         {
-            path.BeginFigure(new Point(nodes[0].X, nodes[0].Y), item.FillColor != null);
+            // Always a fillable figure: whether it is filled is up to the brush, so switching Fill on later still works with this cached geometry.
+            path.BeginFigure(new Point(nodes[0].X, nodes[0].Y), true);
             for (var s = 0; s < BezierShapes.SegmentCount(nodes, item.PathClosed); s++)
             {
                 var a = nodes[s];
