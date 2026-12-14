@@ -81,7 +81,7 @@ internal sealed class DockWorkspace
         };
         historyDock = new ToolDock
         {
-            Id = "HistoryDock", Alignment = Alignment.Right, Proportion = HistoryProportion, MinWidth = HistoryMinWidth, IsCollapsable = true,
+            Id = "HistoryDock", Alignment = Alignment.Right, Proportion = 0.74, MinWidth = HistoryMinWidth, IsCollapsable = true,
             VisibleDockables = factory.CreateList<IDockable>(layers, parts, characters, history), ActiveDockable = layers
         };
         propertiesDock = new ToolDock
