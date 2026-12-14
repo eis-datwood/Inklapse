@@ -17,7 +17,7 @@ public static partial class FaceParts
     private const string Ink = "#27304A";
     private const double Kappa = 0.5523;
 
-    internal static PathNode[] Ellipse(double cx, double cy, double rx, double ry) => new[]
+    public static PathNode[] Ellipse(double cx, double cy, double rx, double ry) => new[]
     {
         new PathNode(cx, cy - ry, -Kappa * rx, 0, Kappa * rx, 0),
         new PathNode(cx + rx, cy, 0, -Kappa * ry, 0, Kappa * ry),

@@ -93,6 +93,9 @@ public sealed class CharacterLibraryPanel : Border
         ShowStyle();
         var faceButtons = gallery;
         canvas.FacePlacementEnded += message => status.Text = message;
+        var addHead = new Button { Content = "Add a head" };
+        addHead.Click += (_, _) => status.Text = canvas.AddHead();
+        faceColumn.Children.Add(Section("Start a character", "Faces hang from a head. Add one here (or draw your own shape), then place eyes, brows and a mouth on it. Add a second head for a second character.", Wrapped(addHead)));
         faceColumn.Children.Add(Section("Face parts", "Pick a drawing, move over the head to preview, then click to place it. It hangs from the part you click.", styleBox, faceButtons));
         var blinkTicks = new NumericUpDown { Minimum = 1, Maximum = 12, Increment = 1, Value = 2, FormatString = "0", Width = 110 };
         var blinkEvery = new NumericUpDown { Minimum = 0, Maximum = 400, Increment = 5, Value = 0, FormatString = "0", Width = 110 };

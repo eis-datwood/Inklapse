@@ -80,6 +80,28 @@ public sealed partial class DrawingCanvas
         }
     }
 
+    /// <summary>Adds a plain head (a skin-toned oval named "Head", "Head 2"...) for faces to be placed on, and selects it.</summary>
+    public string AddHead()
+    {
+        if (!CanEditItems || IsPlaying) return "Stop playback first.";
+        FinishStroke();
+        var count = currentObjects.Count(item => item.Name != null && (item.Name == "Head" || item.Name.StartsWith("Head ", StringComparison.Ordinal)) && item.SwapSet == null);
+        var name = count == 0 ? "Head" : $"Head {count + 1}";
+        var centreX = DocumentWidth * (count == 0 ? 0.5 : count % 2 == 1 ? 0.28 : 0.72);
+        var head = BezierShapes.Lift(FaceParts.Ellipse(centreX, DocumentHeight * 0.5, DocumentHeight * 0.28, DocumentHeight * 0.34), true, "#F4D2B8", "#27304A", 3,
+            Guid.NewGuid(), DocumentWidth, DocumentHeight, name);
+        if (head == null) return "Could not add a head.";
+        currentObjects.Add(head);
+        selectedStrokes.Clear();
+        selectedObjects.Clear();
+        SelectedObjectId = head.Id;
+        selectedObjects.Add(head.Id);
+        Tool = DrawingTool.Select;
+        history.Record("Add head", Capture());
+        Changed();
+        return $"Added \"{name}\". Pick a face part, then click on the head to place it. Drag the head to move it with everything on it; rename it in the Parts panel.";
+    }
+
     private CanvasObject[] NumberedAgainstExisting(CanvasObject[] parts)
     {
         var used = currentObjects.Select(item => item.SwapSet).Where(name => name != null).ToHashSet();
@@ -118,6 +140,8 @@ public sealed partial class DrawingCanvas
         SelectedObjectId = first.Id;
         selectedObjects.Add(first.Id);
         if (first.Hidden) SelectWithDescendants(first);
+        // A single feature (a mouth) selects all its drawings, so resizing or moving it takes every drawing along, not just the visible one.
+        else if (first.SwapSet != null) foreach (var mate in parts.Where(part => part.SwapSet == first.SwapSet)) selectedObjects.Add(mate.Id);
         Tool = DrawingTool.Select;
         history.Record($"Add {set.Name.ToLowerInvariant()} drawings", Capture());
         PlacingFace = null;

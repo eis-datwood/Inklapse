@@ -340,6 +340,14 @@ public sealed partial class DrawingCanvas
             SelectEntryMembers(group, useObject ? null : strokes[strokeIndex], useObject ? hitObject!.Id : null);
             SyncPrimarySelection();
         }
+        // A part with others hanging from it (a head with its face) is dragged together with them: a part that is not animated does not carry its children by itself.
+        if (useObject && !add && currentObjects.Any(item => item.Parent == hitObject!.Id))
+        {
+            SelectWithDescendants(hitObject!);
+            BeginItemDrag(e, documentPoint);
+            Changed();
+            return true;
+        }
         if (useObject && string.IsNullOrEmpty(group) && SelectedItemCount == 1)
         {
             // A lone object keeps its handles: hand over to the ordinary object drag.
