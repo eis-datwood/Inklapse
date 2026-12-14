@@ -56,6 +56,19 @@ public sealed class CharacterLibraryPanel : Border
         column.Children.Add(title);
         column.Children.Add(detail);
         column.Children.Add(Wrapped(place, deleteCharacter));
+        var faceButtons = new WrapPanel { Orientation = Orientation.Horizontal, ItemSpacing = 8, LineSpacing = 8 };
+        foreach (var set in FaceParts.Sets)
+        {
+            var add = new Button { Content = set.Name == "Mouth" || set.Name == "Nose" ? set.Name : set.Name + "s" };
+            add.Click += (_, _) =>
+            {
+                var count = canvas.AddFaceParts(set);
+                status.Text = count == 0 ? "Could not add those." : $"Added {set.Variants.Length} {set.Name.ToLowerInvariant()} drawings" + (set.Pair ? " per side" : "") +
+                    ", linked to the selected part. Select one and use Show this one here to switch.";
+            };
+            faceButtons.Children.Add(add);
+        }
+        column.Children.Add(Section("Face parts", "Select a head, then add a starter set of eyes, brows, noses, mouths or cheeks. Each is a swap set you can cut between.", faceButtons));
         column.Children.Add(Section("Clips", "Select the character on the canvas, put the playhead where a motion should start, then apply a clip.",
             clips, Wrapped(Labelled("Speed", speed), Labelled("Repeat", repeats), reversed), Wrapped(apply, deleteClip)));
         column.Children.Add(Section("Save from the selection", "Animate the selected parts with Auto-key, or pose them, then save to the character chosen above. Parts are matched by name.",
