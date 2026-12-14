@@ -236,10 +236,13 @@ internal static class DetailedFaces
             Brows("Worried", 3, 14, 47, 7, 2.5, 4.5, BrowDark),
             Brows("Flat", 3, 11, 47, 11, 0.5, 4, BrowDark)
         }, "Detailed Anime"),
-        new FaceSet("Nose", false, 16, 12, 0, 0.71, 0.04, new[]
+        new FaceSet("Nose", false, 16, 12, 0, 0.71, 0.075, new[]
         {
             new FaceVariant("Dot", Ell(8, 6, 3, 2.2), true, "#C98B80", null, 0),
-            new FaceVariant("Tick", FaceParts.Curve(3, 5, 13, 5, 3), false, null, "#C98B80", 1.6)
+            new FaceVariant("Tick", FaceParts.Curve(3, 5, 13, 5, 3), false, null, "#C98B80", 1.6),
+            new FaceVariant("Wedge", new[] { new PathNode(8, 1.5), new PathNode(4.5, 9), new PathNode(8, 9) }, false, null, "#C98B80", 1.4),
+            new FaceVariant("Nostrils", Ell(5.5, 7, 1.4, 1), true, "#C98B80", null, 0, new[] { Fill(Ell(10.5, 7, 1.4, 1), "#C98B80") }),
+            new FaceVariant("Shadow", new[] { new PathNode(5, 3, 0, 0, 0, 3), new PathNode(8, 9, -2, 0, 3, 0), new PathNode(12, 8, -2, 1, 0, 0) }, false, null, "#D9A397", 1.5)
         }, "Detailed Anime"),
         new FaceSet("Mouth", false, 56, 36, 0, 0.83, 0.22, new[]
         {
@@ -262,6 +265,30 @@ internal static class DetailedFaces
             new FaceVariant("Surprised", Ell(28, 20, 6.5, 9.5), true, "#B8394F", "#6E2234", 2.2, new[] { Fill(Ell(28, 26, 4.5, 3), "#F08A9B") }),
             new FaceVariant("Pout", Ell(28, 18, 8, 4.5), true, "#E0707F", "#8A3F4A", 2, new[] { Stroke(Seg(22, 18, 34, 18), "#8A3F4A", 1.6) }),
             new FaceVariant("Flat", FaceParts.Curve(14, 18, 42, 18, 1), false, null, "#8A3F4A", 3)
+            ,
+            new FaceVariant("Frown", FaceParts.Curve(10, 20, 46, 20, -9), false, null, "#8A3F4A", 3.2),
+            new FaceVariant("Smirk", new[] { new PathNode(10, 16, 0, 0, 10, 2), new PathNode(34, 17, -10, -1, 8, 0), new PathNode(48, 9, -6, 3, 0, 0) }, false, null, "#8A3F4A", 3.2),
+            new FaceVariant("Small open", FaceParts.DShape(17, 39, 10, 23), true, "#B8394F", "#6E2234", 2, new[] { Fill(Ell(28, 20, 5.5, 2.6), "#F08A9B") }),
+            new FaceVariant("Tongue", FaceParts.Curve(10, 12, 46, 12, 12), false, null, "#8A3F4A", 3.2, new[]
+            {
+                Fill(new[] { new PathNode(23, 17, 0, 0, 0, 0), new PathNode(33, 17, 0, 0, 0, 0), new PathNode(33, 22, 0, 0, -1, 4), new PathNode(28, 27, 3, 0, -3, 0), new PathNode(23, 22, 1, 4, 0, 0) }, "#F08A9B"),
+                Stroke(Seg(28, 17, 28, 24), "#C9566B", 1.3)
+            }),
+            new FaceVariant("Fang", FaceParts.DShape(8, 48, 8, 28), true, "#B8394F", "#6E2234", 2.2, new[]
+            {
+                Fill(Ell(28, 23.5, 9, 3.5), "#F08A9B"),
+                Fill(new[] { new PathNode(12, 9), new PathNode(19, 9), new PathNode(15.5, 18) }, "#FFFFFF"),
+                Fill(new[] { new PathNode(37, 9), new PathNode(44, 9), new PathNode(40.5, 18) }, "#FFFFFF")
+            }),
+            new FaceVariant("Wavy", new[]
+            {
+                new PathNode(8, 12, 0, 0, 4, 0), new PathNode(18, 18, -4, 0, 4, 0), new PathNode(28, 12, -4, 0, 4, 0), new PathNode(38, 18, -4, 0, 4, 0), new PathNode(48, 12, -4, 0, 0, 0)
+            }, false, null, "#8A3F4A", 3),
+            new FaceVariant("Shout", FaceParts.DShape(6, 50, 4, 34), true, "#B8394F", "#6E2234", 2.4, new[]
+            {
+                Fill(Ell(28, 29, 11, 5), "#F08A9B"),
+                Fill(new[] { new PathNode(9, 5), new PathNode(47, 5), new PathNode(44, 12), new PathNode(12, 12) }, "#FFFFFF")
+            })
         }, "Detailed Anime"),
 
         // ---- Detailed Human ----
@@ -282,7 +309,7 @@ internal static class DetailedFaces
             Brows("Worried", 3, 15, 53, 8, 3, 5.5, "#3B2A24"),
             Brows("Flat", 3, 12, 53, 12, 0.5, 5, "#3B2A24")
         }, "Detailed Human"),
-        new FaceSet("Nose", false, 36, 34, 0, 0.68, 0.12, new[]
+        new FaceSet("Nose", false, 36, 34, 0, 0.68, 0.16, new[]
         {
             new FaceVariant("Soft", new[] { new PathNode(16, 3, 0, 0, 0, 6), new PathNode(12, 21, 0, -6, 0, 0) }, false, null, "#C48B7C", 2.2, new[]
             {
@@ -294,7 +321,19 @@ internal static class DetailedFaces
             {
                 Fill(Ell(14.5, 25, 2.4, 1.6), "#8A4F46", 0.7), Fill(Ell(21.5, 25, 2.4, 1.6), "#8A4F46", 0.7), Fill(Ell(15, 19, 3, 2), "#FFFFFF", 0.35)
             }),
-            new FaceVariant("Line", new[] { new PathNode(17, 4, 0, 0, 0, 7), new PathNode(13, 22), new PathNode(20, 26, -3, 0, 3, 0) }, false, null, "#B77F72", 2.4)
+            new FaceVariant("Line", new[] { new PathNode(17, 4, 0, 0, 0, 7), new PathNode(13, 22), new PathNode(20, 26, -3, 0, 3, 0) }, false, null, "#B77F72", 2.4),
+            new FaceVariant("Narrow", new[] { new PathNode(17, 3, 0, 0, 0, 7), new PathNode(15, 22, 0, -7, 0, 0) }, false, null, "#C48B7C", 2, new[]
+            {
+                Fill(Ell(13.5, 26, 2.4, 1.6), "#8A4F46", 0.75), Fill(Ell(21.5, 26, 2.4, 1.6), "#8A4F46", 0.75), Stroke(FaceParts.Curve(12, 29, 23, 29, 2), "#C48B7C", 1.6, 0.8)
+            }),
+            new FaceVariant("Upturned", new[] { new PathNode(17, 8, 0, 0, 0, 5), new PathNode(15, 21, 0, -5, 0, 0) }, false, null, "#C48B7C", 2, new[]
+            {
+                Fill(Ell(12, 24, 3.2, 2.2), "#8A4F46", 0.7), Fill(Ell(23, 24, 3.2, 2.2), "#8A4F46", 0.7), Stroke(FaceParts.Curve(8, 22, 27, 22, -3), "#C48B7C", 1.8, 0.9)
+            }),
+            new FaceVariant("Broad", Ell(18, 23, 13, 8), true, "#EDB7A3", null, 0, new[]
+            {
+                Fill(Ell(12.5, 25.5, 3, 1.8), "#8A4F46", 0.7), Fill(Ell(23.5, 25.5, 3, 1.8), "#8A4F46", 0.7), Fill(Ell(14, 19.5, 4, 2.2), "#FFFFFF", 0.3)
+            })
         }, "Detailed Human"),
         new FaceSet("Mouth", false, 70, 40, 0, 0.81, 0.3, new[]
         {
