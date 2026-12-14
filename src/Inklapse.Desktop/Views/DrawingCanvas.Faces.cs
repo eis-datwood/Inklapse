@@ -66,26 +66,36 @@ public sealed partial class DrawingCanvas
         }
     }
 
+    private CanvasObject[] NumberedAgainstExisting(CanvasObject[] parts)
+    {
+        var used = currentObjects.Select(item => item.SwapSet).Where(name => name != null).ToHashSet();
+        var anchorNames = currentObjects.Where(item => item.Hidden).Select(item => item.Name).ToHashSet();
+        var renames = new Dictionary<string, string>();
+        foreach (var name in parts.Select(part => part.SwapSet).Where(name => name != null).Distinct())
+        {
+            if (!used.Contains(name)) continue;
+            var n = 2;
+            while (used.Contains($"{name} {n}")) n++;
+            renames[name!] = $"{name} {n}";
+        }
+        if (renames.Count == 0) return parts;
+        var suffix = renames.Values.First()[^1..];
+        return parts.Select(part =>
+        {
+            if (part.SwapSet is { } swap && renames.TryGetValue(swap, out var renamed))
+                return part with { SwapSet = renamed, Name = renamed + (part.Name!.Length > swap.Length ? part.Name[swap.Length..] : "") };
+            if (part.Hidden && part.Name != null && anchorNames.Contains(part.Name)) return part with { Name = part.Name + " " + suffix };
+            return part;
+        }).ToArray();
+    }
+
     private bool PlaceFaceAt(Point point)
     {
         if (PlacingFace is not { } set) return false;
         var target = FaceTarget(point);
         var parts = FacePreview(set, point, target);
-        // Placing the same feature on the same part again replaces the earlier one, instead of stacking a second pair on top.
-        var replaced = false;
-        var anchorName = FaceParts.Plural(set.Name);
-        foreach (var old in currentObjects.Where(item => item.Hidden && item.Name == anchorName && item.Parent == target?.Id).ToList())
-        {
-            var doomed = new HashSet<Guid> { old.Id };
-            for (var grew = true; grew;)
-            {
-                grew = false;
-                foreach (var item in currentObjects)
-                    if (item.Parent is { } parentId && doomed.Contains(parentId) && doomed.Add(item.Id)) grew = true;
-            }
-            currentObjects.RemoveAll(item => doomed.Contains(item.Id));
-            replaced = true;
-        }
+        // A second pair of the same feature keeps the first and gets its own names ("Eye L 2"), so the pairs never share a swap set.
+        parts = NumberedAgainstExisting(parts);
         currentObjects.AddRange(parts);
         selectedStrokes.Clear();
         selectedObjects.Clear();
@@ -101,7 +111,7 @@ public sealed partial class DrawingCanvas
         Changed();
         var onto = target == null ? "the page" : string.IsNullOrWhiteSpace(target.Name) ? target.Kind : target.Name;
         FacePlacementEnded?.Invoke($"Placed {FaceParts.Plural(set.Name).ToLowerInvariant()} on {onto}, linked to it" + (set.Pair ? " (both sides hang from \"" + FaceParts.Plural(set.Name) + "\")" : "") +
-            (replaced ? ". Replaced the earlier ones." : ".") + (set.Pair ? " Drag either one to move both; click empty canvas first to move just one." : " Drag it to move it.") + " To change the drawing, pick it in the Parts panel and click Show this one here.");
+            "." + (set.Pair ? " Drag either one to move both; click empty canvas first to move just one." : " Drag it to move it.") + " To change the drawing, pick it in the Parts panel and click Show this one here.");
         return true;
     }
 
