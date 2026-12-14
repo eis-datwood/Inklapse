@@ -34,13 +34,13 @@ public sealed class TimelineView : Grid
     public Action<int>? SelectFrame { get; set; }
     /// <summary>Called with the tick under the pointer while the ruler is pressed or dragged: moves the playhead.</summary>
     public Action<int>? Scrub { get; set; }
-    private int[] keyTicks = Array.Empty<int>();
+    private (int Tick, bool Selected)[] keyTicks = Array.Empty<(int, bool)>();
     private bool scrubbing;
 
     private void ScrubAt(PointerEventArgs e) => Scrub?.Invoke((int)Math.Floor(Math.Max(0, e.GetPosition(rows).X - LabelWidth) / tickWidth));
 
     /// <summary>The ticks to mark with diamonds on the ruler (the selected object's keyframes).</summary>
-    public void SetKeyTicks(IReadOnlyList<int> ticks)
+    public void SetKeyTicks(IReadOnlyList<(int Tick, bool Selected)> ticks)
     {
         if (keyTicks.AsSpan().SequenceEqual(ticks.ToArray())) return;
         keyTicks = ticks.ToArray();
@@ -144,7 +144,7 @@ public sealed class TimelineView : Grid
     {
         // ExportProject completes an active stroke; refresh thumbnails only after pointer release.
         if (source.HasActiveStroke) return;
-        SetKeyTicks(source.SelectedKeyTicks);
+        SetKeyTicks(source.KeyMarkers);
         if (!source.IsPlaying && source.CurrentTick != playheadTick) SetPlayheadTick(source.CurrentTick);
         if (frameRate == fps && contentRevision == source.TimelineRevision && backgroundSelected == source.EditBackground) return;
         var selectionChanged = source.SelectedExposure != selectedExposure || source.SelectedFrame != selected || backgroundSelected != source.EditBackground;
@@ -210,9 +210,9 @@ public sealed class TimelineView : Grid
             Canvas.SetTop(label, 2);
             ruler.Children.Add(label);
         }
-        foreach (var key in keyTicks)
+        foreach (var (key, isSelected) in keyTicks)
         {
-            var diamond = new Border { Width = 9, Height = 9, Background = Brush.Parse("#FFC65C"), BorderBrush = Brush.Parse("#1B1E25"), BorderThickness = new Thickness(1), RenderTransform = new RotateTransform(45), IsHitTestVisible = false };
+            var diamond = new Border { Width = 9, Height = 9, Background = Brush.Parse(isSelected ? "#FFC65C" : "#8C7C58"), BorderBrush = Brush.Parse("#1B1E25"), BorderThickness = new Thickness(1), RenderTransform = new RotateTransform(45), IsHitTestVisible = false };
             Canvas.SetLeft(diamond, key * tickWidth + tickWidth / 2 - 4.5);
             Canvas.SetTop(diamond, 15);
             ruler.Children.Add(diamond);

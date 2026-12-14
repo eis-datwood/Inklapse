@@ -66,9 +66,32 @@ public sealed partial class DrawingCanvas
         Changed();
     }
 
-    /// <summary>The ticks at which the selected object has keys, for the markers on the timeline ruler.</summary>
-    public IReadOnlyList<int> SelectedKeyTicks =>
-        SelectedObject?.Tweens?.SelectMany(tween => tween.Keys).Select(key => (int)Math.Round(key.Time)).Distinct().OrderBy(tick => tick).ToArray() ?? Array.Empty<int>();
+    /// <summary>The ticks at which the selected object has keys.</summary>
+    public IReadOnlyList<int> SelectedKeyTicks => KeyTicksOf(SelectedObject);
+
+    private static int[] KeyTicksOf(CanvasObject? item) =>
+        item?.Tweens?.SelectMany(tween => tween.Keys).Select(key => (int)Math.Round(key.Time)).Distinct().OrderBy(tick => tick).ToArray() ?? Array.Empty<int>();
+
+    /// <summary>
+    /// The key markers for the timeline ruler: the selected object's keys, and the keys of every other animated object on screen, so the
+    /// markers stay visible when nothing is selected.
+    /// </summary>
+    public IReadOnlyList<(int Tick, bool Selected)> KeyMarkers
+    {
+        get
+        {
+            var selected = KeyTicksOf(SelectedObject).ToHashSet();
+            var others = new HashSet<int>();
+            foreach (var layer in layers)
+            {
+                var slot = layer.Shared ? 0 : SelectedFrame;
+                if (!layer.Visible || slot < 0 || slot >= layer.Objects.Count) continue;
+                foreach (var item in layer.Objects[slot])
+                    if (item.Id != SelectedObjectId) foreach (var tick in KeyTicksOf(item)) others.Add(tick);
+            }
+            return selected.Select(tick => (tick, true)).Concat(others.Where(tick => !selected.Contains(tick)).Select(tick => (tick, false))).OrderBy(marker => marker.Item1).ToArray();
+        }
+    }
 
     /// <summary>True when the selected object has a track for <paramref name="property"/>.</summary>
     public bool SelectedHasTrack(string property) => SelectedObject?.Tweens?.Any(tween => tween.Property == property) == true;
@@ -76,7 +99,9 @@ public sealed partial class DrawingCanvas
     /// <summary>Turns an edit of an object into keys: each animatable property that changed and is keyed (or all, with Auto-key) gets a key at the playhead.</summary>
     private CanvasObject KeyEdits(CanvasObject old, CanvasObject edited)
     {
-        var tweens = (edited.Tweens ?? old.Tweens)?.ToList() ?? new List<ObjectTween>();
+        // A drag builds its edits from the object as it was when the drag began, so its tweens are stale after the first move; the keys
+        // recorded so far live on the stored object.
+        var tweens = old.Tweens?.ToList() ?? new List<ObjectTween>();
         var tick = CurrentTick;
         var anchor = Active.Shared ? 0 : SelectedExposureStart;
         var changed = false;
@@ -95,7 +120,7 @@ public sealed partial class DrawingCanvas
             if (existing >= 0) tweens[existing] = track; else tweens.Add(track);
             changed = true;
         }
-        return changed ? edited with { Tweens = tweens.ToArray() } : edited;
+        return edited with { Tweens = changed || tweens.Count > 0 ? tweens.ToArray() : null };
     }
 
     /// <summary>Removes the selected object's keys at the playhead (every property), dropping tracks left with none.</summary>
