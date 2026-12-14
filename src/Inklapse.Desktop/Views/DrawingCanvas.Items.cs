@@ -401,13 +401,34 @@ public sealed partial class DrawingCanvas
         itemDragStrokes = Enumerable.Range(0, strokes.Count).Where(i => selectedStrokes.Contains(strokes[i])).Select(i => (i, strokes[i])).ToList();
         itemDragStyles = itemDragStrokes.Select(entry => currentStyles[entry.Item1]).ToList();
         itemTransform = ItemTransform.None;
-        itemDragObjects = currentObjects.Where(item => selectedObjects.Contains(item.Id)).ToList();
+        itemDragObjects = currentObjects.Where(item => selectedObjects.Contains(item.Id) && !FollowsMovingParent(item)).ToList();
         itemDragBounds = SelectionBounds() ?? default;
         BuildSnapTargets(selectedStrokes, selectedObjects);
         itemDragStart = documentPoint;
         itemDragMoved = false;
         itemDragPointer = e.Pointer;
         e.Pointer.Capture(this);
+    }
+
+    /// <summary>
+    /// True when a selected part hangs from another selected part that will carry it. With Auto-key on, moving the parent after its first key keys a shift that
+    /// its children follow, so moving the child as well would shift it twice. At or before the parent's first key the move redefines its rest pose, which
+    /// children do not follow, and with Auto-key off nothing is keyed; in those cases every part is moved directly.
+    /// </summary>
+    private bool FollowsMovingParent(CanvasObject item)
+    {
+        if (!AutoKey) return false;
+        var anchor = Active.Shared ? 0 : SelectedExposureStart;
+        var current = item;
+        for (var depth = 0; current.Parent is { } parentId && depth < 64; depth++)
+        {
+            var parent = currentObjects.FirstOrDefault(other => other.Id == parentId);
+            if (parent == null) return false;
+            var first = parent.Tweens?.FirstOrDefault(t => t.Property == Inklapse.Core.Animation.TweenProperties.X)?.Keys.FirstOrDefault()?.Time ?? anchor;
+            if (selectedObjects.Contains(parent.Id) && CurrentTick > first + 1e-6) return true;
+            current = parent;
+        }
+        return false;
     }
 
     /// <summary>The box around everything selected, in document coordinates.</summary>
