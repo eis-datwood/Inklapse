@@ -340,6 +340,17 @@ public sealed partial class DrawingCanvas
             SelectEntryMembers(group, useObject ? null : strokes[strokeIndex], useObject ? hitObject!.Id : null);
             SyncPrimarySelection();
         }
+        // Double-click a shape to edit its points (the same as picking the Node tool with it selected).
+        if (useObject && e.ClickCount >= 2 && hitObject is { Kind: ObjectKinds.Shape, Nodes: not null, SwapSet: null })
+        {
+            ClearItemSelection();
+            selectedObjectId = hitObject.Id;
+            selectedObjects.Add(hitObject.Id);
+            Tool = DrawingTool.NodeEdit;
+            Changed();
+            e.Handled = true;
+            return true;
+        }
         // A part with others hanging from it (a head with its face) is dragged together with them: a part that is not animated does not carry its children by itself.
         if (useObject && !add && currentObjects.Any(item => item.Parent == hitObject!.Id))
         {

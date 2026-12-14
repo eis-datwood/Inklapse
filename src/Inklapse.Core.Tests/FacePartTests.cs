@@ -91,6 +91,6 @@ public class FacePartTests
             Assert.True(left >= -3 && top >= -3 && right <= 103 && bottom <= 103, $"{head.Name}: {left:0},{top:0},{right:0},{bottom:0}");
             Assert.True(right - left > 80 && bottom - top > 80, head.Name);
         }
-        Assert.Equal("Human", HeadShapes.Find("nonsense").Name);
+        Assert.Equal(HeadShapes.All[0].Name, HeadShapes.Find("nonsense").Name);
     }
 }

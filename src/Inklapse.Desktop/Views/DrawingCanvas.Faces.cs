@@ -81,7 +81,7 @@ public sealed partial class DrawingCanvas
     }
 
     /// <summary>Adds a plain head (a skin-toned oval named "Head", "Head 2"...) for faces to be placed on, and selects it.</summary>
-    public string AddHead(string shapeName = "Human")
+    public string AddHead(string shapeName = "Adult")
     {
         if (!CanEditItems || IsPlaying) return "Stop playback first.";
         FinishStroke();
@@ -101,10 +101,10 @@ public sealed partial class DrawingCanvas
         selectedObjects.Clear();
         SelectedObjectId = head.Id;
         selectedObjects.Add(head.Id);
-        Tool = DrawingTool.Select;
+        Tool = DrawingTool.NodeEdit;
         history.Record("Add head", Capture());
         Changed();
-        return $"Added \"{name}\". Pick a face part, then click on the head to place it. Drag the head to move it with everything on it; rename it in the Parts panel.";
+        return $"Added \"{name}\". Drag its points to reshape it (click the outline to add a point). When it looks right, pick a face part and click on the head to place it; press V to move the head instead. Double-click any shape later to edit its points again.";
     }
 
     private CanvasObject[] NumberedAgainstExisting(CanvasObject[] parts)
