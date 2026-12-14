@@ -1,3 +1,4 @@
+using Avalonia.Platform.Storage;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
@@ -23,8 +24,8 @@ public sealed class CharacterLibraryWindow : Window
     private readonly TextBlock title = new() { FontSize = 20, FontWeight = FontWeight.SemiBold };
     private readonly TextBlock detail = new() { FontSize = 14, Foreground = Brush.Parse("#A8AFBF"), TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock status = new() { FontSize = 14, Foreground = Brush.Parse("#B7AFFA"), TextWrapping = TextWrapping.Wrap };
-    private readonly TextBox characterName = new() { Watermark = "Name for the new character", MinWidth = 200 };
-    private readonly TextBox clipName = new() { Watermark = "Name for the new clip", MinWidth = 160 };
+    private readonly TextBox characterName = new() { PlaceholderText = "Name for the new character", MinWidth = 200 };
+    private readonly TextBox clipName = new() { PlaceholderText = "Name for the new clip", MinWidth = 160 };
     private readonly NumericUpDown speed = new() { Minimum = 0.25m, Maximum = 4, Increment = 0.25m, Value = 1, FormatString = "0.##", Width = 110 };
     private readonly NumericUpDown repeats = new() { Minimum = 1, Maximum = 50, Increment = 1, Value = 1, FormatString = "0", Width = 110 };
     private readonly CheckBox reversed = new() { Content = "Play backwards" };
@@ -34,6 +35,7 @@ public sealed class CharacterLibraryWindow : Window
     private readonly Button deleteClip = new() { Content = "Delete clip" };
     private readonly Button saveCharacter = new() { Content = "Save selection as character" };
     private readonly Button saveClip = new() { Content = "Save selection's animation as clip" };
+    private readonly Button import = new() { Content = "Import characters…" };
 
     private CharacterLibraryWindow(DrawingCanvas canvas)
     {
@@ -52,6 +54,10 @@ public sealed class CharacterLibraryWindow : Window
         var heading = new TextBlock { Text = "Library", FontSize = 20, FontWeight = FontWeight.SemiBold, Margin = new Thickness(0, 0, 0, 8) };
         DockPanel.SetDock(heading, Avalonia.Controls.Dock.Top);
         left.Children.Add(heading);
+        import.Margin = new Thickness(0, 0, 0, 10);
+        ToolTip.SetTip(import, "Add the characters from another library file (such as the cats in the samples folder)");
+        DockPanel.SetDock(import, Avalonia.Controls.Dock.Bottom);
+        left.Children.Add(import);
         DockPanel.SetDock(newCharacter, Avalonia.Controls.Dock.Bottom);
         left.Children.Add(newCharacter);
         characters.Margin = new Thickness(0, 0, 0, 12);
@@ -75,6 +81,7 @@ public sealed class CharacterLibraryWindow : Window
         Content = split;
 
         characters.SelectionChanged += (_, _) => ShowCharacter();
+        import.Click += async (_, _) => await Import();
         place.Click += (_, _) => Place();
         deleteCharacter.Click += (_, _) => DeleteCharacter();
         saveCharacter.Click += (_, _) => SaveCharacter();
@@ -182,6 +189,23 @@ public sealed class CharacterLibraryWindow : Window
         Refill(character.Name);
         clipName.Text = "";
         status.Text = $"Saved clip {name} ({clip.Length:0.#} ticks, {matched.Count} parts).";
+    }
+
+    private async Task Import()
+    {
+        var files = await StorageProvider.OpenFilePickerAsync(new Avalonia.Platform.Storage.FilePickerOpenOptions
+        {
+            Title = "Import characters",
+            AllowMultiple = false,
+            FileTypeFilter = new[] { new Avalonia.Platform.Storage.FilePickerFileType("Character library") { Patterns = new[] { "*.json" } } }
+        });
+        if (files.Count == 0 || files[0].TryGetLocalPath() is not { } path) return;
+        var incoming = CharacterLibrary.Load(path);
+        if (incoming.Length == 0) { status.Text = "That file has no valid characters in it."; return; }
+        foreach (var character in incoming) library = CharacterLibrary.Upsert(library, character);
+        Persist();
+        Refill(incoming[0].Name);
+        status.Text = $"Imported {incoming.Length} characters: {string.Join(", ", incoming.Select(c => c.Name))}.";
     }
 
     private void Place()
