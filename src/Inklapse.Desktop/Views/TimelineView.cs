@@ -614,6 +614,7 @@ public sealed class TimelineView : Grid
         /// <summary>Draws one object scaled from the 1280x720 project space into the thumbnail.</summary>
         private void DrawItem(DrawingContext context, CanvasObject item)
         {
+            if (item.Hidden) return;
             var rect = new Rect(item.X * Bounds.Width / 1280, item.Y * Bounds.Height / 720,
                 item.Width * Bounds.Width / 1280, item.Height * Bounds.Height / 720);
             using var transform = context.PushTransform(Matrix.CreateTranslation(-rect.Center.X, -rect.Center.Y) *

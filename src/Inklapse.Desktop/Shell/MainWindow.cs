@@ -33,6 +33,7 @@ public sealed partial class MainWindow : Window
     private readonly InlineTextEditor inlineEditor;
     private readonly PlaybackController playback;
     private readonly LayersPanel layersPanel;
+    private readonly PartsPanel partsPanel;
     private DockWorkspace dock = null!;
     private Menu menu = null!;
     private Control topBar = null!;
@@ -47,6 +48,7 @@ public sealed partial class MainWindow : Window
         optionsBar.AddObjectMoreButton(inspector.Button);
         inlineEditor = new InlineTextEditor(canvas);
         layersPanel = new LayersPanel(canvas);
+        partsPanel = new PartsPanel(canvas);
         playback = new PlaybackController(canvas, timelineView, () => CurrentFps, UpdateStatus);
         play = playback.PlayButton;
 
@@ -57,7 +59,7 @@ public sealed partial class MainWindow : Window
         WireFrameButtons();
         WireTimelineView();
         WireBrushAndColors();
-        dock = new DockWorkspace(() => new WindowFrame(new PixelRect(Position, PixelSize.FromSize(ClientSize, RenderScaling)), RenderScaling), toolboxScroll, workspace, layersPanel, historyPanel, timelinePanel);
+        dock = new DockWorkspace(() => new WindowFrame(new PixelRect(Position, PixelSize.FromSize(ClientSize, RenderScaling)), RenderScaling), toolboxScroll, workspace, layersPanel, partsPanel, historyPanel, timelinePanel);
         menu = BuildMenu();
         topBar = BuildTopBar();
         Content = BuildRoot();

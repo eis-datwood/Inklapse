@@ -294,6 +294,7 @@ public static class VideoExport
 
         private void DrawObject(CanvasObject item)
         {
+            if (item.Hidden) return;
             var clipped = PushParentClip(item);
             try { DrawObjectBody(item); }
             finally { if (clipped) surface.Restore(); }

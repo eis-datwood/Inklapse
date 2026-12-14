@@ -374,6 +374,7 @@ public sealed partial class DrawingCanvas : Control
     }
     private static bool HitsObject(CanvasObject item, Point point)
     {
+        if (item.Hidden) return false;
         if (item.Kind == ObjectKinds.Fill || ObjectKinds.IsMark(item.Kind)) return false; // fills are not selectable (the Magic Eraser removes them); eraser marks are invisible
         var local = RotatePoint(point, ObjectCenter(item), -item.Rotation);
         return new Rect(item.X, item.Y, item.Width, item.Height).Contains(local);
@@ -481,7 +482,7 @@ public sealed partial class DrawingCanvas : Control
     {
         foreach (var item in items)
         {
-            if (ObjectKinds.IsMark(item.Kind)) continue;
+            if (ObjectKinds.IsMark(item.Kind) || item.Hidden) continue;
             if (position is { } at ? ObjectKinds.StackPosition(item, strokeCount) != at : item.Kind == ObjectKinds.Fill) continue;
             var rect = ObjectRect(item, page);
             // A shape clipped to its parent shows only where the parent's shape is, so shading and markings stay inside it.

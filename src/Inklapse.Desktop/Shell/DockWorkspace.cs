@@ -32,6 +32,7 @@ internal sealed class DockWorkspace
     private readonly Document editor;
     private readonly Tool layers;
     private readonly Tool history;
+    private readonly Tool parts;
     private readonly Tool timeline;
     private readonly Tool brush;
     private readonly ToolDock toolsDock;
@@ -45,7 +46,7 @@ internal sealed class DockWorkspace
     private bool historyWasHidden;
     private bool timelineWasHidden;
 
-    public DockWorkspace(Func<WindowFrame> windowFrame, Control tools, Control canvasArea, Control layersContent, Control historyContent, Control timelineContent)
+    public DockWorkspace(Func<WindowFrame> windowFrame, Control tools, Control canvasArea, Control layersContent, Control partsContent, Control historyContent, Control timelineContent)
     {
         factory = new InklapseDockFactory(windowFrame);
         factory.HostWindowLocator = new Dictionary<string, Func<IHostWindow?>> { [nameof(IDockWindow)] = NewHostWindow };
@@ -56,6 +57,7 @@ internal sealed class DockWorkspace
         toolbox.AllowedDockOperations = DockOperationMask.Fill | DockOperationMask.Left | DockOperationMask.Right | DockOperationMask.Window;
         editor = new Document { Id = "InklapseEditor", Title = "Canvas", Content = canvasArea, CanClose = false };
         layers = new Tool { Id = "InklapseLayers", Title = "Layers", Content = layersContent, CanClose = false, CanPin = true };
+        parts = new Tool { Id = "InklapseParts", Title = "Parts", Content = partsContent, CanClose = false, CanPin = true };
         history = new Tool { Id = "InklapseHistory", Title = "History", Content = historyContent, CanClose = false, CanPin = true };
         timeline = new Tool { Id = "InklapseTimeline", Title = "Timeline", Content = timelineContent, CanClose = false, CanPin = true };
 
@@ -74,7 +76,7 @@ internal sealed class DockWorkspace
         historyDock = new ToolDock
         {
             Id = "HistoryDock", Alignment = Alignment.Right, Proportion = HistoryProportion, MinWidth = HistoryMinWidth, IsCollapsable = true,
-            VisibleDockables = factory.CreateList<IDockable>(layers, history), ActiveDockable = layers
+            VisibleDockables = factory.CreateList<IDockable>(layers, parts, history), ActiveDockable = layers
         };
         timelineDock = new ToolDock
         {
@@ -147,6 +149,19 @@ internal sealed class DockWorkspace
         else factory.HideDockable(layers);
     }
 
+    /// <summary>Brings the Parts panel to the front (restoring it if it was hidden).</summary>
+    public void ShowParts()
+    {
+        if (IsHidden(parts)) factory.RestoreDockable(parts);
+        factory.SetActiveDockable(parts);
+    }
+
+    public void ShowLayers()
+    {
+        if (IsHidden(layers)) factory.RestoreDockable(layers);
+        factory.SetActiveDockable(layers);
+    }
+
     public void ToggleHistory()
     {
         if (IsHidden(history)) factory.RestoreDockable(history);
@@ -177,6 +192,7 @@ internal sealed class DockWorkspace
         ReturnToHome(toolbox, toolsDock);
         ReturnToHome(editor, editorDock);
         ReturnToHome(layers, historyDock);
+        ReturnToHome(parts, historyDock);
         ReturnToHome(history, historyDock);
         ReturnToHome(timeline, timelineDock);
         if (brush.Owner != null) factory.RemoveDockable(brush, collapse: false);
