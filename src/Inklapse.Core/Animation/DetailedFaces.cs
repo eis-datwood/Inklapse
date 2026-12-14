@@ -219,7 +219,7 @@ internal static class DetailedFaces
     public static IReadOnlyList<FaceSet> Sets { get; } = new[]
     {
         // ---- Detailed Anime ----
-        new FaceSet("Eye", true, 60, 64, 0.23, 0.44, 0.26, new[]
+        new FaceSet("Eye", true, 60, 64, 0.25, 0.53, 0.28, new[]
         {
             AnimeEye("Open", "#2B4A8F", "#4F86D6", "#A5CFFF"),
             AnimeEye("Green", "#1F6B4A", "#3FB07A", "#9BE8C0"),
@@ -228,7 +228,7 @@ internal static class DetailedFaces
             AnimeEye("Sparkle", "#2B4A8F", "#4F86D6", "#A5CFFF", sparkle: true),
             AnimeSurprised(), AnimeHalf(), AnimeHappy(), AnimeClosed(), AnimeAngry()
         }, "Detailed Anime"),
-        new FaceSet("Brow", true, 50, 20, 0.23, 0.22, 0.22, new[]
+        new FaceSet("Brow", true, 50, 20, 0.25, 0.39, 0.23, new[]
         {
             Brows("Neutral", 3, 11, 47, 11, 4, 4.5, BrowDark),
             Brows("Raised", 3, 13, 47, 9, 5, 4.5, BrowDark),
@@ -236,12 +236,12 @@ internal static class DetailedFaces
             Brows("Worried", 3, 14, 47, 7, 2.5, 4.5, BrowDark),
             Brows("Flat", 3, 11, 47, 11, 0.5, 4, BrowDark)
         }, "Detailed Anime"),
-        new FaceSet("Nose", false, 16, 12, 0, 0.58, 0.04, new[]
+        new FaceSet("Nose", false, 16, 12, 0, 0.71, 0.04, new[]
         {
             new FaceVariant("Dot", Ell(8, 6, 3, 2.2), true, "#C98B80", null, 0),
             new FaceVariant("Tick", FaceParts.Curve(3, 5, 13, 5, 3), false, null, "#C98B80", 1.6)
         }, "Detailed Anime"),
-        new FaceSet("Mouth", false, 56, 36, 0, 0.74, 0.24, new[]
+        new FaceSet("Mouth", false, 56, 36, 0, 0.83, 0.22, new[]
         {
             new FaceVariant("Smile", FaceParts.Curve(10, 12, 46, 12, 12), false, null, "#8A3F4A", 3.2, new[] { Stroke(Seg(10, 12, 7, 9), "#8A3F4A", 2.5), Stroke(Seg(46, 12, 49, 9), "#8A3F4A", 2.5) }),
             new FaceVariant("Open", FaceParts.DShape(8, 48, 8, 30), true, "#B8394F", "#6E2234", 2.2, new[]
@@ -265,7 +265,7 @@ internal static class DetailedFaces
         }, "Detailed Anime"),
 
         // ---- Detailed Human ----
-        new FaceSet("Eye", true, 64, 40, 0.22, 0.42, 0.25, new[]
+        new FaceSet("Eye", true, 64, 40, 0.22, 0.49, 0.25, new[]
         {
             HumanEye("Blue", "#2F5B86", "#6FA8D6"),
             HumanEye("Green", "#2F6B4B", "#6DB48A"),
@@ -274,7 +274,7 @@ internal static class DetailedFaces
             HumanEye("Wide", "#2F5B86", "#6FA8D6", 18, 14, 7.6),
             HumanHalf(), HumanClosed()
         }, "Detailed Human"),
-        new FaceSet("Brow", true, 56, 20, 0.22, 0.28, 0.26, new[]
+        new FaceSet("Brow", true, 56, 20, 0.22, 0.39, 0.26, new[]
         {
             Brows("Neutral", 3, 12, 53, 12, 5, 5.5, "#3B2A24"),
             Brows("Raised", 3, 14, 53, 9, 6, 5.5, "#3B2A24"),
@@ -282,7 +282,7 @@ internal static class DetailedFaces
             Brows("Worried", 3, 15, 53, 8, 3, 5.5, "#3B2A24"),
             Brows("Flat", 3, 12, 53, 12, 0.5, 5, "#3B2A24")
         }, "Detailed Human"),
-        new FaceSet("Nose", false, 36, 34, 0, 0.58, 0.12, new[]
+        new FaceSet("Nose", false, 36, 34, 0, 0.68, 0.12, new[]
         {
             new FaceVariant("Soft", new[] { new PathNode(16, 3, 0, 0, 0, 6), new PathNode(12, 21, 0, -6, 0, 0) }, false, null, "#C48B7C", 2.2, new[]
             {
@@ -296,7 +296,7 @@ internal static class DetailedFaces
             }),
             new FaceVariant("Line", new[] { new PathNode(17, 4, 0, 0, 0, 7), new PathNode(13, 22), new PathNode(20, 26, -3, 0, 3, 0) }, false, null, "#B77F72", 2.4)
         }, "Detailed Human"),
-        new FaceSet("Mouth", false, 70, 40, 0, 0.74, 0.3, new[]
+        new FaceSet("Mouth", false, 70, 40, 0, 0.81, 0.3, new[]
         {
             LipsMouth("Neutral", 0), LipsMouth("Smile", 5), LipsMouth("Frown", -4),
             new FaceVariant("Teeth", OpenMouth, true, "#4E1824", "#8E3B48", 2, new[]
@@ -309,7 +309,7 @@ internal static class DetailedFaces
         }, "Detailed Human"),
 
         // ---- Detailed Cat ----
-        new FaceSet("Eye", true, 64, 40, 0.22, 0.42, 0.25, new[]
+        new FaceSet("Eye", true, 64, 40, 0.22, 0.49, 0.25, new[]
         {
             CatEye("Green", "#6E9A2B", "#B5D94B", "#EEF7A0"),
             CatEye("Amber", "#B8741A", "#F0B43C", "#FFE08A"),
@@ -319,7 +319,7 @@ internal static class DetailedFaces
             new FaceVariant("Happy", FaceParts.Curve(5, 26, 59, 26, -18), false, null, "#1E1A14", 5, new[] { Stroke(Seg(6, 25, 1, 20), "#1E1A14", 3) }),
             new FaceVariant("Closed", FaceParts.Curve(5, 16, 59, 16, 10), false, null, "#1E1A14", 4.5, new[] { Stroke(Seg(8, 19, 3, 24), "#1E1A14", 2.6) })
         }, "Detailed Cat"),
-        new FaceSet("Nose", false, 40, 32, 0, 0.56, 0.12, new[]
+        new FaceSet("Nose", false, 40, 32, 0, 0.66, 0.12, new[]
         {
             CatNose("Pink", "#E58A97"), CatNose("Peach", "#F2B49B"), CatNose("Dark", "#4A3A3F")
         }, "Detailed Cat")

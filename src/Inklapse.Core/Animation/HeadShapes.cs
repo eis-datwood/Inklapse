@@ -15,10 +15,14 @@ public static class HeadShapes
 
     public static IReadOnlyList<HeadShape> All { get; } = new[]
     {
+        // Anime heads follow the usual construction: a wide skull circle with the jaw tapering below it. Tapered = a small pointed chin, angular = a squarer jaw,
+        // chibi = a big round skull with a very short chin.
+        new HeadShape("Anime", Through((50, 0), (78, 5), (95, 22), (100, 42), (96, 60), (86, 76), (72, 90), (60, 98), (50, 100), (40, 98), (28, 90), (14, 76), (4, 60), (0, 42), (5, 22), (22, 5)), 1.12, "#FBDCC6"),
+        new HeadShape("Anime angular", Through((50, 0), (80, 5), (96, 24), (100, 44), (98, 66), (90, 84), (76, 96), (62, 100), (38, 100), (24, 96), (10, 84), (2, 66), (0, 44), (4, 24), (20, 5)), 1.2, "#FBDCC6"),
+        new HeadShape("Chibi", Through((50, 0), (82, 6), (98, 28), (100, 52), (92, 76), (72, 92), (50, 98), (28, 92), (8, 76), (0, 52), (2, 28), (18, 6)), 0.88, "#FBDCC6"),
         new HeadShape("Adult", Through((50, 0), (79, 4), (94, 24), (96, 48), (90, 70), (76, 88), (60, 98), (50, 100), (40, 98), (24, 88), (10, 70), (4, 48), (6, 24), (21, 4)), 1.32, Skin),
         new HeadShape("Soft", Through((50, 0), (82, 8), (98, 36), (97, 62), (80, 90), (50, 100), (20, 90), (3, 62), (2, 36), (18, 8)), 1.12, Skin),
         new HeadShape("Strong jaw", Through((50, 0), (80, 3), (95, 20), (97, 50), (95, 76), (84, 94), (66, 100), (50, 100), (34, 100), (16, 94), (5, 76), (3, 50), (5, 20), (20, 3)), 1.3, Skin),
-        new HeadShape("Anime", Through((50, 0), (84, 6), (99, 36), (94, 60), (76, 84), (56, 98), (50, 100), (44, 98), (24, 84), (6, 60), (1, 36), (16, 6)), 1.18, Skin),
         new HeadShape("Round", Through((50, 0), (85, 15), (100, 50), (85, 85), (50, 100), (15, 85), (0, 50), (15, 15)), 1.0, Skin),
         new HeadShape("Oval", Through((50, 0), (85, 15), (100, 50), (85, 85), (50, 100), (15, 85), (0, 50), (15, 15)), 1.28, Skin),
         new HeadShape("Cat", Through(Corner(11, 0), (30, 11), (50, 14), (70, 11), Corner(89, 0), (98, 36), (96, 70), (78, 92), (50, 100), (22, 92), (4, 70), (2, 36)), 0.92, "#E8B96B"),
