@@ -53,7 +53,10 @@ public sealed class PlaybackController
     {
         timer.Stop();
         clock.Stop();
+        // Pausing leaves the playhead where playback got to, so the next Play carries on from there (or from wherever you move it).
+        var stoppedAt = canvas.IsPlaying ? canvas.PlaybackTick : (int?)null;
         canvas.IsPlaying = false;
+        if (stoppedAt is { } tick) canvas.ScrubTo(tick);
         canvas.PlaybackFrameIndex = canvas.SelectedFrame;
         timeline.SetPlayheadTick(canvas.CurrentTick);
         PlayButton.Content = "Play";
