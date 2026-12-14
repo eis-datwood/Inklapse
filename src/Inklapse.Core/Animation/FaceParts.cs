@@ -7,9 +7,9 @@ public sealed record FaceVariant(string Name, PathNode[] Nodes, bool Closed, str
 
 /// <summary>
 /// A feature of a face with several drawings to swap between. A pair (eyes, brows, cheeks) is placed twice, mirrored. <c>Width</c> and <c>Height</c> are the box
-/// each drawing is made in; <c>FromCentreX</c>, <c>AtY</c> and <c>RelativeWidth</c> say where it sits on the part it is placed on (fractions of that part's box).
+/// each drawing is made in (<c>Style</c> groups sets that match, such as Human, Anime or Cat); <c>FromCentreX</c>, <c>AtY</c> and <c>RelativeWidth</c> say where it sits on the part it is placed on (fractions of that part's box).
 /// </summary>
-public sealed record FaceSet(string Name, bool Pair, double Width, double Height, double FromCentreX, double AtY, double RelativeWidth, FaceVariant[] Variants);
+public sealed record FaceSet(string Name, bool Pair, double Width, double Height, double FromCentreX, double AtY, double RelativeWidth, FaceVariant[] Variants, string Style = "Cartoon");
 
 /// <summary>A starter library of eyes, brows, noses and mouths that drop onto a head as swap sets, ready to cut between.</summary>
 public static class FaceParts
@@ -33,6 +33,23 @@ public static class FaceParts
     }
 
     private static PathNode[] Line(double x0, double y0, double x1, double y1) => new[] { new PathNode(x0, y0), new PathNode(x1, y1) };
+
+    /// <summary>A closed almond (an eye opening) from x0 to x1 about the line y = ym, <paramref name="up"/> high at the top and <paramref name="down"/> at the bottom.</summary>
+    private static PathNode[] Almond(double x0, double x1, double ym, double up, double down)
+    {
+        var reach = (x1 - x0) * 0.28;
+        return new[] { new PathNode(x0, ym, reach, down, reach, -up), new PathNode(x1, ym, -reach, -up, -reach, down) };
+    }
+
+    /// <summary>A D shape (flat top, rounded bottom), used for open mouths.</summary>
+    private static PathNode[] DShape(double x0, double x1, double top, double bottom) => new[]
+    {
+        new PathNode(x0, top, 0, 0, 0, (bottom - top) * 0.7),
+        new PathNode((x0 + x1) / 2, bottom, -(x1 - x0) * 0.35, 0, (x1 - x0) * 0.35, 0),
+        new PathNode(x1, top, 0, (bottom - top) * 0.7, 0, 0)
+    };
+
+    private static FaceVariant Fill(string name, PathNode[] nodes, string fill, string? stroke = Ink, double width = 3) => new(name, nodes, true, fill, stroke, stroke == null ? 0 : width);
 
     private static FaceVariant Dot(string name, double cx, double cy, double rx, double ry, string fill) => new(name, Ellipse(cx, cy, rx, ry), true, fill, null, 0);
     private static FaceVariant Stroke(string name, PathNode[] nodes, double width) => new(name, nodes, false, null, Ink, width);
@@ -79,10 +96,177 @@ public static class FaceParts
         {
             Dot("Blush", 20, 13, 17, 10, "#F2A5B0"),
             Dot("Round", 20, 13, 11, 11, "#F2A5B0")
-        })
+        }),
+
+        // ---- Human ----
+        new FaceSet("Eye", true, 44, 30, 0.2, 0.42, 0.17, new[]
+        {
+            Fill("Open", Almond(3, 41, 15, 16, 12), "#FFFFFF"),
+            Fill("Wide", Almond(3, 41, 15, 17, 14), "#FFFFFF"),
+            Fill("Half", Almond(3, 41, 15, 4, 11), "#FFFFFF"),
+            Fill("Squint", Almond(3, 41, 15, 5, 5), "#FFFFFF"),
+            Stroke("Closed", Curve(4, 12, 40, 12, 10), 3)
+        }, "Human"),
+        new FaceSet("Pupil", true, 22, 22, 0.2, 0.42, 0.09, new[]
+        {
+            Dot("Round", 11, 11, 9, 9, Ink),
+            Dot("Small", 11, 11, 5, 5, Ink),
+            Dot("Blue", 11, 11, 9.5, 9.5, "#5B8DB8"),
+            Dot("Green", 11, 11, 9.5, 9.5, "#5E9B6B"),
+            Dot("Brown", 11, 11, 9.5, 9.5, "#7A5234")
+        }, "Human"),
+        new FaceSet("Brow", true, 48, 22, 0.2, 0.27, 0.19, new[]
+        {
+            Stroke("Neutral", Curve(4, 12, 44, 12, -6), 5),
+            Stroke("Raised", Curve(4, 17, 44, 11, -7), 5),
+            Stroke("Angry", Line(4, 6, 44, 18), 6),
+            Stroke("Sad", Line(4, 18, 44, 6), 6),
+            Stroke("Flat", Line(4, 12, 44, 12), 5)
+        }, "Human"),
+        new FaceSet("Nose", false, 30, 28, 0, 0.56, 0.09, new[]
+        {
+            Stroke("Soft", new[] { new PathNode(15, 3), new PathNode(12, 18), new PathNode(18, 23) }, 3),
+            Stroke("Nostrils", Curve(5, 14, 25, 14, 8), 3),
+            Dot("Round", 15, 14, 10, 8, "#E6A58F")
+        }, "Human"),
+        new FaceSet("Mouth", false, 64, 40, 0, 0.72, 0.27, new[]
+        {
+            Stroke("Neutral", Curve(8, 18, 56, 18, 3), 4),
+            Stroke("Smile", Curve(8, 12, 56, 12, 16), 4),
+            Stroke("Frown", Curve(8, 28, 56, 28, -14), 4),
+            Fill("Lips", new[]
+            {
+                new PathNode(4, 18, 0, 0, 8, -8), new PathNode(32, 10, -12, 0, 12, 0), new PathNode(60, 18, -8, -8, -8, 8),
+                new PathNode(32, 30, 16, 0, -16, 0), new PathNode(4, 18, 8, 8, 0, 0)
+            }, "#C96A6A"),
+            Fill("Open", Ellipse(32, 22, 16, 12), "#7A2E3A"),
+            Fill("Teeth", DShape(6, 58, 10, 32), "#FFFFFF"),
+            Fill("Oh", Ellipse(32, 22, 8, 10), "#7A2E3A")
+        }, "Human"),
+
+        // ---- Anime ----
+        new FaceSet("Eye", true, 44, 52, 0.2, 0.43, 0.18, new[]
+        {
+            Fill("Open", Ellipse(22, 26, 17, 23), "#4A5FA8", Ink, 4),
+            Fill("Soft", Ellipse(22, 26, 19, 21), "#7A5CB8", Ink, 4),
+            Stroke("Happy", Curve(5, 34, 39, 34, -26), 6),
+            Stroke("Closed", Curve(5, 20, 39, 20, 12), 6),
+            Fill("Determined", DShape(4, 40, 18, 46), "#4A5FA8", Ink, 4)
+        }, "Anime"),
+        new FaceSet("Glint", true, 24, 24, 0.2, 0.38, 0.06, new[]
+        {
+            Dot("Dot", 12, 12, 6, 6, "#FFFFFF"),
+            Dot("Big", 12, 12, 9, 9, "#FFFFFF")
+        }, "Anime"),
+        new FaceSet("Brow", true, 44, 16, 0.2, 0.28, 0.18, new[]
+        {
+            Stroke("Neutral", Curve(4, 9, 40, 9, -3), 3),
+            Stroke("Raised", Curve(4, 12, 40, 7, -5), 3),
+            Stroke("Angry", Line(4, 4, 40, 12), 4),
+            Stroke("Sad", Line(4, 12, 40, 4), 4)
+        }, "Anime"),
+        new FaceSet("Nose", false, 16, 12, 0, 0.58, 0.04, new[]
+        {
+            Dot("Dot", 8, 6, 3, 2.5, "#B5736B"),
+            Stroke("Dash", Line(3, 6, 13, 6), 2)
+        }, "Anime"),
+        new FaceSet("Mouth", false, 48, 36, 0, 0.7, 0.2, new[]
+        {
+            Stroke("Smile", Curve(8, 12, 40, 12, 12), 4),
+            Fill("Open", DShape(6, 42, 8, 28), "#C96A6A", Ink, 3),
+            Stroke("Cat", new[]
+            {
+                new PathNode(4, 10, 0, 0, 2, 6), new PathNode(14, 22, -5, 0, 5, 0), new PathNode(24, 10, -3, 6, 3, 6),
+                new PathNode(34, 22, -5, 0, 5, 0), new PathNode(44, 10, -2, 6, 0, 0)
+            }, 3),
+            Fill("Tiny O", Ellipse(24, 18, 5, 7), "#C96A6A", Ink, 3),
+            Stroke("Flat", Line(14, 18, 34, 18), 4),
+            Stroke("Smirk", Curve(8, 20, 40, 12, 6), 4)
+        }, "Anime"),
+
+        // ---- Cat ----
+        new FaceSet("Eye", true, 44, 34, 0.2, 0.42, 0.17, new[]
+        {
+            Fill("Open", Almond(3, 41, 17, 18, 15), "#E3D24F"),
+            Fill("Sleepy", Almond(3, 41, 17, 5, 12), "#E3D24F"),
+            Fill("Narrow", Almond(3, 41, 17, 7, 7), "#E3D24F"),
+            Stroke("Happy", Curve(4, 22, 40, 22, -14), 4),
+            Stroke("Closed", Curve(4, 14, 40, 14, 10), 4)
+        }, "Cat"),
+        new FaceSet("Whiskers", true, 48, 34, 0.27, 0.64, 0.22, new[]
+        {
+            Stroke("Straight", new[] { new PathNode(46, 16), new PathNode(2, 6), new PathNode(46, 16), new PathNode(2, 16), new PathNode(46, 16), new PathNode(2, 26) }, 2.5),
+            Stroke("Drooping", new[] { new PathNode(46, 14), new PathNode(2, 10), new PathNode(46, 14), new PathNode(2, 20), new PathNode(46, 14), new PathNode(2, 30) }, 2.5),
+            Stroke("Perked", new[] { new PathNode(46, 18), new PathNode(2, 24), new PathNode(46, 18), new PathNode(2, 14), new PathNode(46, 18), new PathNode(2, 4) }, 2.5)
+        }, "Cat"),
+
+        // ---- Dog ----
+        new FaceSet("Eye", true, 36, 36, 0.2, 0.42, 0.14, new[]
+        {
+            Dot("Round", 18, 18, 13, 14, Ink),
+            Fill("Soft", Ellipse(18, 18, 15, 15), "#FFFFFF"),
+            Stroke("Happy", Curve(5, 24, 31, 24, -16), 4),
+            Stroke("Closed", Curve(5, 14, 31, 14, 10), 4)
+        }, "Dog"),
+        new FaceSet("Brow", true, 24, 16, 0.2, 0.26, 0.12, new[]
+        {
+            Dot("Spot", 12, 8, 6, 5, "#C9A27A"),
+            Dot("Big spot", 12, 8, 10, 7, "#C9A27A")
+        }, "Dog"),
+        new FaceSet("Nose", false, 40, 30, 0, 0.55, 0.13, new[]
+        {
+            Dot("Oval", 20, 14, 17, 11, Ink),
+            Fill("Triangle", new[] { new PathNode(5, 6), new PathNode(35, 6), new PathNode(20, 25) }, Ink, Ink, 5)
+        }, "Dog"),
+        new FaceSet("Mouth", false, 64, 44, 0, 0.72, 0.26, new[]
+        {
+            Stroke("Cat", new[]
+            {
+                new PathNode(6, 10, 0, 0, 3, 8), new PathNode(19, 24, -6, 0, 6, 0), new PathNode(32, 10, -3, 8, 3, 8),
+                new PathNode(45, 24, -6, 0, 6, 0), new PathNode(58, 10, -3, 8, 0, 0)
+            }, 3),
+            Fill("Open", DShape(8, 56, 8, 36), "#7A2E3A"),
+            Fill("Tongue", DShape(10, 54, 8, 38), "#E58A9B"),
+            Stroke("Big smile", Curve(6, 12, 58, 12, 20), 4),
+            Stroke("Flat", Line(10, 20, 54, 20), 4)
+        }, "Animal"),
+
+        // ---- Others ----
+        new FaceSet("Nose", false, 36, 26, 0, 0.56, 0.12, new[]
+        {
+            Fill("Snout", Ellipse(18, 13, 15, 10), "#F4A6B5", "#D77A8E", 2)
+        }, "Pig"),
+        new FaceSet("Pupil", true, 22, 22, 0.2, 0.42, 0.09, new[]
+        {
+            Dot("Round", 11, 11, 9, 9, Ink),
+            Dot("Slit", 11, 11, 2.8, 10, Ink),
+            Dot("Horizontal", 11, 11, 10, 3.2, Ink),
+            Dot("Big", 11, 11, 10.5, 10.5, Ink)
+        }, "Animal")
     };
 
-    public static FaceSet? Find(string name) => Sets.FirstOrDefault(set => set.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+    /// <summary>Animal styles that share the Animal mouths and pupils when they have none of their own.</summary>
+    private static readonly string[] AnimalStyles = { "Cat", "Dog", "Pig" };
+
+    private static FaceSet? InStyle(string name, string style) =>
+        Sets.FirstOrDefault(set => set.Name.Equals(name, StringComparison.OrdinalIgnoreCase) && set.Style.Equals(style, StringComparison.OrdinalIgnoreCase))
+        ?? (AnimalStyles.Contains(style, StringComparer.OrdinalIgnoreCase) ? InStyle(name, "Animal") : null);
+
+    /// <summary>The set for a feature in a style, or (when <paramref name="style"/> is null or has no such feature) the first of that feature.</summary>
+    public static FaceSet? Find(string name, string? style = null) =>
+        (style == null ? null : InStyle(name, style)) ?? Sets.FirstOrDefault(set => set.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>True when the style has this feature (its own, or the shared animal one).</summary>
+    public static bool Has(string name, string style) => InStyle(name, style) != null;
+
+    /// <summary>The styles, in the order they are first defined.</summary>
+    public static IReadOnlyList<string> Styles => Sets.Select(set => set.Style).Where(style => style != "Animal").Distinct().ToList();
+
+    /// <summary>The features (Eye, Brow, ...), in the order they are first defined.</summary>
+    public static IReadOnlyList<string> Features => Sets.Select(set => set.Name).Distinct().ToList();
+
+    /// <summary>The name for both sides of a feature ("Eyes"); names that already end in s stay as they are.</summary>
+    public static string Plural(string feature) => feature.EndsWith('s') || feature is "Nose" or "Mouth" ? feature : feature + "s";
 
     /// <summary>The nodes flipped left to right inside a box of <paramref name="width"/>, for the other side of a pair.</summary>
     public static PathNode[] Mirror(PathNode[] nodes, double width) =>
@@ -122,7 +306,7 @@ public static class FaceParts
             var other = 2 * centreLine - x;
             sides = new[] { (Label: " L", X: left ? x : other, Mirrored: false), (Label: " R", X: left ? other : x, Mirrored: true) };
             var span = Math.Abs(other - x);
-            var anchor = new CanvasObject(Guid.NewGuid(), ObjectKinds.Shape, centreLine - span / 2 - 2, y - 2, span + 4, 4, Name: set.Name + "s", Group: group, Parent: parent,
+            var anchor = new CanvasObject(Guid.NewGuid(), ObjectKinds.Shape, centreLine - span / 2 - 2, y - 2, span + 4, 4, Name: Plural(set.Name), Group: group, Parent: parent,
                 Nodes: new[] { new PathNode(2, 2), new PathNode(span + 2, 2) }, FillColor: null, StrokeColor: Ink, StrokeWidth: 1, SourceWidth: span + 4, SourceHeight: 4, Hidden: true);
             result.Add(anchor);
             holder = anchor.Id;
@@ -135,7 +319,7 @@ public static class FaceParts
                 var variant = set.Variants[i];
                 var nodes = mirrored ? Mirror(variant.Nodes, set.Width) : variant.Nodes;
                 result.Add(new CanvasObject(Guid.NewGuid(), ObjectKinds.Shape, centreX - boxWidth / 2, y - boxHeight / 2, boxWidth, boxHeight,
-                    Name: $"{swapName} {variant.Name}", Group: group, Parent: holder, Opacity: i == 0 ? 1 : 0, SwapSet: swapName,
+                    Name: $"{swapName} {(set.Style == "Cartoon" ? "" : set.Style + " ")}{variant.Name}", Group: group, Parent: holder, Opacity: i == 0 ? 1 : 0, SwapSet: swapName,
                     Nodes: nodes.Select(n => new PathNode(n.X * scale, n.Y * scale, n.InX * scale, n.InY * scale, n.OutX * scale, n.OutY * scale)).ToArray(),
                     PathClosed: variant.Closed, FillColor: variant.Fill, StrokeColor: variant.Stroke, StrokeWidth: variant.Stroke == null ? 0 : variant.StrokeWidth * scale,
                     SourceWidth: boxWidth, SourceHeight: boxHeight));

@@ -66,7 +66,7 @@ public sealed partial class DrawingCanvas
         Cursor = Cursor.Default;
         Changed();
         var onto = target == null ? "the page" : string.IsNullOrWhiteSpace(target.Name) ? target.Kind : target.Name;
-        FacePlacementEnded?.Invoke($"Placed {set.Name.ToLowerInvariant()} on {onto}, linked to it" + (set.Pair ? " (both sides hang from \"" + set.Name + "s\")" : "") +
+        FacePlacementEnded?.Invoke($"Placed {FaceParts.Plural(set.Name).ToLowerInvariant()} on {onto}, linked to it" + (set.Pair ? " (both sides hang from \"" + FaceParts.Plural(set.Name) + "\")" : "") +
             ". Select one and use Show this one here to switch drawings.");
         return true;
     }

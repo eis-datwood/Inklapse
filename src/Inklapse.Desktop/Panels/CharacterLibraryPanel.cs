@@ -56,21 +56,33 @@ public sealed class CharacterLibraryPanel : Border
         column.Children.Add(title);
         column.Children.Add(detail);
         column.Children.Add(Wrapped(place, deleteCharacter));
+        var styleBox = new ComboBox { ItemsSource = FaceParts.Styles, SelectedIndex = 0, HorizontalAlignment = HorizontalAlignment.Stretch };
         var faceButtons = new WrapPanel { Orientation = Orientation.Horizontal, ItemSpacing = 8, LineSpacing = 8 };
-        foreach (var set in FaceParts.Sets)
+        var featureButtons = new List<(string Feature, Button Button)>();
+        foreach (var feature in FaceParts.Features)
         {
-            var add = new Button { Content = set.Name == "Mouth" || set.Name == "Nose" ? set.Name : set.Name + "s" };
+            var add = new Button { Content = FaceParts.Plural(feature) };
             add.Click += (_, _) =>
             {
+                if (FaceParts.Find(feature, styleBox.SelectedItem as string) is not { } set) return;
                 canvas.BeginFacePlacement(set);
+                var noun = FaceParts.Plural(set.Name).ToLowerInvariant();
                 status.Text = canvas.PlacingFace == null ? "Could not start placing those." : set.Pair
-                    ? $"Click where the {set.Name.ToLowerInvariant()} goes on one side. The other side mirrors across the part's centre. Esc or right-click cancels."
-                    : $"Click where the {set.Name.ToLowerInvariant()} goes. Esc or right-click cancels.";
+                    ? $"Click where the {noun} go on one side. The other side mirrors across the part's centre. Esc or right-click cancels."
+                    : $"Click where the {noun} goes. Esc or right-click cancels.";
             };
+            featureButtons.Add((feature, add));
             faceButtons.Children.Add(add);
         }
+        void ShowStyle()
+        {
+            var style = styleBox.SelectedItem as string ?? "";
+            foreach (var (feature, button) in featureButtons) button.IsVisible = FaceParts.Has(feature, style);
+        }
+        styleBox.SelectionChanged += (_, _) => ShowStyle();
+        ShowStyle();
         canvas.FacePlacementEnded += message => status.Text = message;
-        column.Children.Add(Section("Face parts", "Pick a feature, then click on the head where it goes. It hangs from the part you click, and each drawing is a swap set you can cut between.", faceButtons));
+        column.Children.Add(Section("Face parts", "Choose a style, pick a feature, then click on the head where it goes. It hangs from the part you click, and each drawing is a swap set you can cut between. Pupils and glints go on top of eyes.", styleBox, faceButtons));
         column.Children.Add(Section("Clips", "Select the character on the canvas, put the playhead where a motion should start, then apply a clip.",
             clips, Wrapped(Labelled("Speed", speed), Labelled("Repeat", repeats), reversed), Wrapped(apply, deleteClip)));
         column.Children.Add(Section("Save from the selection", "Animate the selected parts with Auto-key, or pose them, then save to the character chosen above. Parts are matched by name.",

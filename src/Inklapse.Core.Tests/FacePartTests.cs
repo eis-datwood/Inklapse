@@ -52,4 +52,26 @@ public class FacePartTests
         Assert.All(parts, p => Assert.Equal(150, p.X + p.Width / 2, 3));
         Assert.Single(parts.Select(p => p.SwapSet).Distinct());
     }
+
+    [Fact]
+    public void Styles_cover_the_common_looks_and_animals_share_mouths()
+    {
+        Assert.Contains("Human", FaceParts.Styles);
+        Assert.Contains("Anime", FaceParts.Styles);
+        Assert.DoesNotContain("Animal", FaceParts.Styles);
+        foreach (var style in new[] { "Cartoon", "Human", "Anime", "Cat", "Dog" })
+        {
+            Assert.True(FaceParts.Has("Eye", style), style);
+            Assert.True(FaceParts.Has("Mouth", style), style);
+        }
+        Assert.Equal("Animal", FaceParts.Find("Mouth", "Cat")!.Style);
+        Assert.Equal("Human", FaceParts.Find("Eye", "Human")!.Style);
+    }
+
+    [Fact]
+    public void Drawing_names_are_unique_within_each_set()
+    {
+        foreach (var set in FaceParts.Sets)
+            Assert.Equal(set.Variants.Length, set.Variants.Select(v => v.Name).Distinct().Count());
+    }
 }
