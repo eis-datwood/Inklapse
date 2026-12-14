@@ -19,11 +19,15 @@ public sealed partial class DrawingCanvas
     /// <summary>Raised after a feature is placed or placement is cancelled, with a line for the status area.</summary>
     public event Action<string>? FacePlacementEnded;
 
-    public void BeginFacePlacement(FaceSet set)
+    /// <summary>Which drawing of the feature shows first when it is placed.</summary>
+    public int PlacingVariant { get; private set; }
+
+    public void BeginFacePlacement(FaceSet set, int variant = 0)
     {
         if (!CanEditItems || IsPlaying) return;
         FinishStroke();
         PlacingFace = set;
+        PlacingVariant = Math.Clamp(variant, 0, set.Variants.Length - 1);
         faceHovering = false;
         Cursor = new Cursor(StandardCursorType.Cross);
         Focus();
@@ -47,7 +51,7 @@ public sealed partial class DrawingCanvas
     {
         var width = target != null ? target.Width * set.RelativeWidth : DocumentWidth / 3 * set.RelativeWidth;
         var line = set.Pair ? (target != null ? target.X + target.Width / 2 : DocumentWidth / 2) : point.X;
-        return FaceParts.PlaceAt(set, width, point.X, point.Y, line, target?.Id, target?.Group);
+        return FaceParts.PlaceAt(set, width, point.X, point.Y, line, target?.Id, target?.Group, PlacingVariant);
     }
 
     private bool PlaceFaceAt(Point point)
@@ -67,7 +71,7 @@ public sealed partial class DrawingCanvas
         Changed();
         var onto = target == null ? "the page" : string.IsNullOrWhiteSpace(target.Name) ? target.Kind : target.Name;
         FacePlacementEnded?.Invoke($"Placed {FaceParts.Plural(set.Name).ToLowerInvariant()} on {onto}, linked to it" + (set.Pair ? " (both sides hang from \"" + FaceParts.Plural(set.Name) + "\")" : "") +
-            ". Select one and use Show this one here to switch drawings.");
+            ". Drag one to move it with all its drawings, Shift-click the other to move both. To change the drawing, pick it in the Parts panel and click Show this one here.");
         return true;
     }
 

@@ -375,7 +375,7 @@ public sealed partial class DrawingCanvas : Control
     }
     private static bool HitsObject(CanvasObject item, Point point)
     {
-        if (item.Hidden) return false;
+        if (item.Hidden || item.Opacity <= 0.01) return false; // a hidden part, or a swap drawing that is not showing, cannot be clicked
         if (item.Kind == ObjectKinds.Fill || ObjectKinds.IsMark(item.Kind)) return false; // fills are not selectable (the Magic Eraser removes them); eraser marks are invisible
         var local = RotatePoint(point, ObjectCenter(item), -item.Rotation);
         return new Rect(item.X, item.Y, item.Width, item.Height).Contains(local);

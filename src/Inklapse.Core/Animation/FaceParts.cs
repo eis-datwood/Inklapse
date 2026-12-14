@@ -292,7 +292,7 @@ public static class FaceParts
     /// address them. A pair is placed at the point and mirrored across <paramref name="centreLine"/>; each side is its own swap set ("Eye L", "Eye R"),
     /// and both hang from a hidden anchor named after the feature ("Eyes") so the pair moves, turns and animates as one.
     /// </summary>
-    public static CanvasObject[] PlaceAt(FaceSet set, double width, double x, double y, double centreLine, Guid? parent, string? group)
+    public static CanvasObject[] PlaceAt(FaceSet set, double width, double x, double y, double centreLine, Guid? parent, string? group, int first = 0)
     {
         var scale = Math.Max(0.05, width / set.Width);
         var boxWidth = set.Width * scale;
@@ -319,7 +319,7 @@ public static class FaceParts
                 var variant = set.Variants[i];
                 var nodes = mirrored ? Mirror(variant.Nodes, set.Width) : variant.Nodes;
                 result.Add(new CanvasObject(Guid.NewGuid(), ObjectKinds.Shape, centreX - boxWidth / 2, y - boxHeight / 2, boxWidth, boxHeight,
-                    Name: $"{swapName} {(set.Style == "Cartoon" ? "" : set.Style + " ")}{variant.Name}", Group: group, Parent: holder, Opacity: i == 0 ? 1 : 0, SwapSet: swapName,
+                    Name: $"{swapName} {(set.Style == "Cartoon" ? "" : set.Style + " ")}{variant.Name}", Group: group, Parent: holder, Opacity: i == first ? 1 : 0, SwapSet: swapName,
                     Nodes: nodes.Select(n => new PathNode(n.X * scale, n.Y * scale, n.InX * scale, n.InY * scale, n.OutX * scale, n.OutY * scale)).ToArray(),
                     PathClosed: variant.Closed, FillColor: variant.Fill, StrokeColor: variant.Stroke, StrokeWidth: variant.Stroke == null ? 0 : variant.StrokeWidth * scale,
                     SourceWidth: boxWidth, SourceHeight: boxHeight));

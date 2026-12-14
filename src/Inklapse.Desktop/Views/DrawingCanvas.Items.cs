@@ -87,7 +87,13 @@ public sealed partial class DrawingCanvas
         if (string.IsNullOrEmpty(group))
         {
             if (stroke != null) selectedStrokes.Add(stroke);
-            if (objectId is { } id) selectedObjects.Add(id);
+            if (objectId is { } id)
+            {
+                selectedObjects.Add(id);
+                // The drawings of a swap set (an eye's open, closed and happy versions) move together, so none is left behind.
+                if (currentObjects.FirstOrDefault(item => item.Id == id)?.SwapSet is { } swap)
+                    foreach (var mate in currentObjects.Where(item => item.SwapSet == swap && !item.Hidden)) selectedObjects.Add(mate.Id);
+            }
             return;
         }
         for (var i = 0; i < strokes.Count; i++)

@@ -57,32 +57,40 @@ public sealed class CharacterLibraryPanel : Border
         column.Children.Add(detail);
         column.Children.Add(Wrapped(place, deleteCharacter));
         var styleBox = new ComboBox { ItemsSource = FaceParts.Styles, SelectedIndex = 0, HorizontalAlignment = HorizontalAlignment.Stretch };
-        var faceButtons = new WrapPanel { Orientation = Orientation.Horizontal, ItemSpacing = 8, LineSpacing = 8 };
-        var featureButtons = new List<(string Feature, Button Button)>();
-        foreach (var feature in FaceParts.Features)
-        {
-            var add = new Button { Content = FaceParts.Plural(feature) };
-            add.Click += (_, _) =>
-            {
-                if (FaceParts.Find(feature, styleBox.SelectedItem as string) is not { } set) return;
-                canvas.BeginFacePlacement(set);
-                var noun = FaceParts.Plural(set.Name).ToLowerInvariant();
-                status.Text = canvas.PlacingFace == null ? "Could not start placing those." : set.Pair
-                    ? $"Click where the {noun} go on one side. The other side mirrors across the part's centre. Esc or right-click cancels."
-                    : $"Click where the {noun} goes. Esc or right-click cancels.";
-            };
-            featureButtons.Add((feature, add));
-            faceButtons.Children.Add(add);
-        }
+        // A gallery of every drawing in the chosen style: pick the exact one to place, and see it before you do.
+        var gallery = new StackPanel { Spacing = 8 };
         void ShowStyle()
         {
+            gallery.Children.Clear();
             var style = styleBox.SelectedItem as string ?? "";
-            foreach (var (feature, button) in featureButtons) button.IsVisible = FaceParts.Has(feature, style);
+            foreach (var feature in FaceParts.Features)
+            {
+                if (FaceParts.Find(feature, style) is not { } set || !FaceParts.Has(feature, style)) continue;
+                var tiles = new WrapPanel { Orientation = Orientation.Horizontal, ItemSpacing = 6, LineSpacing = 6 };
+                for (var i = 0; i < set.Variants.Length; i++)
+                {
+                    var index = i;
+                    var tile = new Button { Content = FaceTile(set, i), Padding = new Thickness(2), Background = Brushes.Transparent };
+                    ToolTip.SetTip(tile, $"{set.Variants[i].Name} {set.Name.ToLowerInvariant()}");
+                    tile.Click += (_, _) =>
+                    {
+                        canvas.BeginFacePlacement(set, index);
+                        var noun = FaceParts.Plural(set.Name).ToLowerInvariant();
+                        status.Text = canvas.PlacingFace == null ? "Could not start placing that." : set.Pair
+                            ? $"Move over the head to preview, then click where the {noun} go on one side. The other side mirrors. Esc or right-click cancels."
+                            : $"Move over the head to preview, then click where the {noun} goes. Esc or right-click cancels.";
+                    };
+                    tiles.Children.Add(tile);
+                }
+                gallery.Children.Add(new TextBlock { Text = FaceParts.Plural(set.Name), FontWeight = FontWeight.SemiBold, FontSize = 14, Foreground = Brush.Parse("#C9CFDD") });
+                gallery.Children.Add(tiles);
+            }
         }
         styleBox.SelectionChanged += (_, _) => ShowStyle();
         ShowStyle();
+        var faceButtons = gallery;
         canvas.FacePlacementEnded += message => status.Text = message;
-        column.Children.Add(Section("Face parts", "Choose a style, pick a feature, then click on the head where it goes. It hangs from the part you click, and each drawing is a swap set you can cut between. Pupils and glints go on top of eyes.", styleBox, faceButtons));
+        column.Children.Add(Section("Face parts", "Choose a style and click a drawing. Move over the head to see it before you place it, then click where it goes. It hangs from the part you click. Pupils and glints go on top of eyes.", styleBox, faceButtons));
         column.Children.Add(Section("Clips", "Select the character on the canvas, put the playhead where a motion should start, then apply a clip.",
             clips, Wrapped(Labelled("Speed", speed), Labelled("Repeat", repeats), reversed), Wrapped(apply, deleteClip)));
         column.Children.Add(Section("Save from the selection", "Animate the selected parts with Auto-key, or pose them, then save to the character chosen above. Parts are matched by name.",
@@ -106,6 +114,32 @@ public sealed class CharacterLibraryPanel : Border
         canvas.DrawingChanged += RefreshButtons;
         AttachedToVisualTree += (_, _) => RefreshButtons();
         Refill(null);
+    }
+
+    /// <summary>A small picture of one drawing, on a light card so dark lines show.</summary>
+    private static Control FaceTile(FaceSet set, int index)
+    {
+        var variant = set.Variants[index];
+        const double Width = 52, Height = 34;
+        var scale = Math.Min((Width - 6) / set.Width, (Height - 4) / set.Height);
+        var offsetX = (Width - set.Width * scale) / 2;
+        var offsetY = (Height - set.Height * scale) / 2;
+        var points = Inklapse.Core.Tools.BezierShapes.Flatten(variant.Nodes, variant.Closed);
+        var geometry = new StreamGeometry();
+        using (var g = geometry.Open())
+        {
+            g.BeginFigure(new Point(offsetX + points[0].X * scale, offsetY + points[0].Y * scale), variant.Fill != null);
+            foreach (var p in points.Skip(1)) g.LineTo(new Point(offsetX + p.X * scale, offsetY + p.Y * scale));
+            g.EndFigure(variant.Closed);
+        }
+        var path = new Avalonia.Controls.Shapes.Path
+        {
+            Data = geometry, Width = Width, Height = Height,
+            Fill = variant.Fill == null ? null : Brush.Parse(variant.Fill),
+            Stroke = variant.Stroke == null ? null : Brush.Parse(variant.Stroke),
+            StrokeThickness = Math.Max(1, variant.StrokeWidth * scale), StrokeLineCap = PenLineCap.Round, StrokeJoin = PenLineJoin.Round
+        };
+        return new Border { Child = path, Background = Brush.Parse("#F2EFE9"), CornerRadius = new CornerRadius(5), Width = Width, Height = Height };
     }
 
     /// <summary>Controls that flow onto more lines when the panel is narrow.</summary>
