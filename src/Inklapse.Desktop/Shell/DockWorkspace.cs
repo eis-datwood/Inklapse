@@ -86,7 +86,7 @@ internal sealed class DockWorkspace
         };
         propertiesDock = new ToolDock
         {
-            Id = "PropertiesDock", Alignment = Alignment.Right, Proportion = 0.38, MinWidth = HistoryMinWidth, MinHeight = 140, IsCollapsable = true,
+            Id = "PropertiesDock", Alignment = Alignment.Right, Proportion = 0.26, MinWidth = HistoryMinWidth, MinHeight = 140, IsCollapsable = true,
             VisibleDockables = factory.CreateList<IDockable>(properties), ActiveDockable = properties
         };
         timelineDock = new ToolDock
@@ -226,8 +226,8 @@ internal sealed class DockWorkspace
         if (brush.Owner != null) factory.RemoveDockable(brush, collapse: false);
         foreach (var floating in root.Windows?.ToArray() ?? []) factory.CloseWindow(floating);
         toolsDock.Proportion = ToolboxProportion;
-        historyDock.Proportion = 0.62;
-        propertiesDock.Proportion = 0.38;
+        historyDock.Proportion = 0.74;
+        propertiesDock.Proportion = 0.26;
         rightColumn.Proportion = HistoryProportion;
         rightColumn.VisibleDockables = RightColumnChildren();
         timelineDock.Proportion = TimelineProportion;

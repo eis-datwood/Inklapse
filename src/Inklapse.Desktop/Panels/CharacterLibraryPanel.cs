@@ -50,13 +50,15 @@ public sealed class CharacterLibraryPanel : Border
         characterName.HorizontalAlignment = HorizontalAlignment.Stretch;
         clipName.MinWidth = 0;
         clipName.HorizontalAlignment = HorizontalAlignment.Stretch;
-        var column = new StackPanel { Spacing = 10, Margin = new Thickness(12) };
-        column.Children.Add(new TextBlock { Text = "Characters", FontSize = 18, FontWeight = FontWeight.SemiBold });
-        column.Children.Add(characters);
-        column.Children.Add(Wrapped(import));
-        column.Children.Add(title);
-        column.Children.Add(detail);
-        column.Children.Add(Wrapped(place, deleteCharacter));
+        // Three tabs instead of one long scroll: the face tools, the saved characters and clips, and saving.
+        var faceColumn = new StackPanel { Spacing = 10, Margin = new Thickness(10) };
+        var libraryColumn = new StackPanel { Spacing = 10, Margin = new Thickness(10) };
+        var saveColumn = new StackPanel { Spacing = 10, Margin = new Thickness(10) };
+        libraryColumn.Children.Add(characters);
+        libraryColumn.Children.Add(Wrapped(import));
+        libraryColumn.Children.Add(title);
+        libraryColumn.Children.Add(detail);
+        libraryColumn.Children.Add(Wrapped(place, deleteCharacter));
         var styleBox = new ComboBox { ItemsSource = FaceParts.Styles, SelectedIndex = 0, HorizontalAlignment = HorizontalAlignment.Stretch };
         // A gallery of every drawing in the chosen style: pick the exact one to place, and see it before you do.
         var gallery = new StackPanel { Spacing = 8 };
@@ -91,21 +93,35 @@ public sealed class CharacterLibraryPanel : Border
         ShowStyle();
         var faceButtons = gallery;
         canvas.FacePlacementEnded += message => status.Text = message;
-        column.Children.Add(Section("Face parts", "Choose a style and click a drawing. Move over the head to see it before you place it, then click where it goes. It hangs from the part you click. Pupils and glints go on top of eyes.", styleBox, faceButtons));
+        faceColumn.Children.Add(Section("Face parts", "Pick a drawing, move over the head to preview, then click to place it. It hangs from the part you click.", styleBox, faceButtons));
         var blinkTicks = new NumericUpDown { Minimum = 1, Maximum = 12, Increment = 1, Value = 2, FormatString = "0", Width = 110 };
         var blinkEvery = new NumericUpDown { Minimum = 0, Maximum = 400, Increment = 5, Value = 0, FormatString = "0", Width = 110 };
         var blink = new Button { Content = "Blink at the playhead" };
         blink.Click += (_, _) => status.Text = canvas.AddBlinks((int)(blinkTicks.Value ?? 2), (int)(blinkEvery.Value ?? 0));
-        column.Children.Add(Section("Blink", "Select the face (or leave nothing selected) and put the playhead where the eyes should close. They close for a few ticks, then reopen. Set Repeat above 0 to keep blinking through the whole animation.",
+        faceColumn.Children.Add(Section("Blink", "Put the playhead where the eyes should close. Repeat above 0 keeps blinking to the end.",
             Wrapped(Labelled("Closed for (ticks)", blinkTicks), Labelled("Repeat every (ticks, 0 = once)", blinkEvery)), Wrapped(blink)));
-        column.Children.Add(Section("Clips", "Select the character on the canvas, put the playhead where a motion should start, then apply a clip.",
+        libraryColumn.Children.Add(Section("Clips", "Select the character on the canvas, put the playhead where a motion should start, then apply a clip.",
             clips, Wrapped(Labelled("Speed", speed), Labelled("Repeat", repeats), reversed), Wrapped(apply, deleteClip)));
-        column.Children.Add(Section("Save from the selection", "Animate the selected parts with Auto-key, or pose them, then save to the character chosen above. Parts are matched by name.",
+        saveColumn.Children.Add(Section("Save from the selection", "Animate the selected parts with Auto-key, or pose them, then save to the character chosen above. Parts are matched by name.",
             clipName, Wrapped(saveClip), Wrapped(savePose)));
-        column.Children.Add(Section("New character", "Select the parts of a rig on the canvas (a group selects all its parts), name it and save. Parent links, pivots and any animation come with it.",
+        saveColumn.Children.Add(Section("New character", "Select the parts of a rig on the canvas (a group selects all its parts), name it and save. Parent links, pivots and any animation come with it.",
             characterName, Wrapped(saveCharacter)));
-        column.Children.Add(status);
-        Child = new ScrollViewer { Content = column, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled };
+        static ScrollViewer Scrolled(Control content) => new() { Content = content, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled };
+        var tabs = new TabControl
+        {
+            ItemsSource = new[]
+            {
+                new TabItem { Header = "Face", Content = Scrolled(faceColumn) },
+                new TabItem { Header = "Characters", Content = Scrolled(libraryColumn) },
+                new TabItem { Header = "Save", Content = Scrolled(saveColumn) }
+            }
+        };
+        status.Margin = new Thickness(10, 4, 10, 6);
+        var root = new Grid { RowDefinitions = new RowDefinitions("*,Auto") };
+        root.Children.Add(tabs);
+        Grid.SetRow(status, 1);
+        root.Children.Add(status);
+        Child = root;
 
         characters.SelectionChanged += (_, _) => ShowCharacter();
         import.Click += async (_, _) => await Import();
