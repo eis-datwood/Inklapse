@@ -11,10 +11,8 @@ namespace Inklapse.Desktop.Panels;
 /// The character library: rigs saved from the parts you select (with their parent links, joints and animation), kept between animations. Drop a
 /// character into any scene, and lay its saved clips (walk, wave, ...) onto it at the playhead, at any speed, direction and repeat count.
 /// </summary>
-public sealed class CharacterLibraryWindow : Window
+public sealed class CharacterLibraryPanel : Border
 {
-    private static CharacterLibraryWindow? open;
-
     private static string LibraryPath { get; } = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Inklapse", "characters.json");
 
     private readonly DrawingCanvas canvas;
@@ -38,48 +36,34 @@ public sealed class CharacterLibraryWindow : Window
     private readonly Button import = new() { Content = "Import characters…" };
     private readonly Button savePose = new() { Content = "Save selection's pose at the playhead" };
 
-    private CharacterLibraryWindow(DrawingCanvas canvas)
+    public CharacterLibraryPanel(DrawingCanvas canvas)
     {
         this.canvas = canvas;
-        Title = "Characters";
-        Width = 820;
-        Height = 560;
-        MinWidth = 640;
-        MinHeight = 420;
-        Background = Brush.Parse("#1B1E25");
-        FontSize = 15;
+        Background = Brush.Parse("#2B2B2B");
 
-        var newCharacter = Section("New character", "Select the parts of a rig on the canvas (a group selects all its parts), name it and save. Parent links, pivots and any animation come with it.",
-            Row(characterName, saveCharacter));
-        var left = new DockPanel { Margin = new Thickness(16), LastChildFill = true };
-        var heading = new TextBlock { Text = "Library", FontSize = 20, FontWeight = FontWeight.SemiBold, Margin = new Thickness(0, 0, 0, 8) };
-        DockPanel.SetDock(heading, Avalonia.Controls.Dock.Top);
-        left.Children.Add(heading);
-        import.Margin = new Thickness(0, 12, 0, 0);
-        ToolTip.SetTip(import, "Add the characters from another library file (such as the cats in the samples folder)");
-        DockPanel.SetDock(import, Avalonia.Controls.Dock.Bottom);
-        left.Children.Add(import);
-        DockPanel.SetDock(newCharacter, Avalonia.Controls.Dock.Bottom);
-        left.Children.Add(newCharacter);
-        characters.Margin = new Thickness(0, 0, 0, 12);
-        left.Children.Add(characters);
-
-        var right = new StackPanel { Spacing = 12, Margin = new Thickness(16) };
-        right.Children.Add(title);
-        right.Children.Add(detail);
-        right.Children.Add(Row(place, deleteCharacter));
-        right.Children.Add(Section("Clips", "Each clip is a saved animation of this character. Select the character on the canvas, put the playhead where it should start, and apply a clip.",
-            clips, Row(Labelled("Speed", speed), Labelled("Repeat", repeats), reversed), Row(apply, deleteClip)));
-        right.Children.Add(Section("New clip", "Animate the selected parts with Auto-key, then save that stretch of animation to the character chosen on the left. Parts are matched by name.",
-            Row(clipName, saveClip), Row(savePose)));
-        right.Children.Add(status);
-
-        var split = new Grid { ColumnDefinitions = new ColumnDefinitions("280,*") };
-        split.Children.Add(left);
-        var scroll = new ScrollViewer { Content = right };
-        Grid.SetColumn(scroll, 1);
-        split.Children.Add(scroll);
-        Content = split;
+        // One tall column, so it fits a docked panel of any width.
+        characters.MinWidth = 0;
+        characters.Height = 130;
+        clips.Height = 110;
+        characterName.MinWidth = 0;
+        characterName.HorizontalAlignment = HorizontalAlignment.Stretch;
+        clipName.MinWidth = 0;
+        clipName.HorizontalAlignment = HorizontalAlignment.Stretch;
+        var column = new StackPanel { Spacing = 10, Margin = new Thickness(12) };
+        column.Children.Add(new TextBlock { Text = "Characters", FontSize = 18, FontWeight = FontWeight.SemiBold });
+        column.Children.Add(characters);
+        column.Children.Add(Wrapped(import));
+        column.Children.Add(title);
+        column.Children.Add(detail);
+        column.Children.Add(Wrapped(place, deleteCharacter));
+        column.Children.Add(Section("Clips", "Select the character on the canvas, put the playhead where a motion should start, then apply a clip.",
+            clips, Wrapped(Labelled("Speed", speed), Labelled("Repeat", repeats), reversed), Wrapped(apply, deleteClip)));
+        column.Children.Add(Section("Save from the selection", "Animate the selected parts with Auto-key, or pose them, then save to the character chosen above. Parts are matched by name.",
+            clipName, Wrapped(saveClip), Wrapped(savePose)));
+        column.Children.Add(Section("New character", "Select the parts of a rig on the canvas (a group selects all its parts), name it and save. Parent links, pivots and any animation come with it.",
+            characterName, Wrapped(saveCharacter)));
+        column.Children.Add(status);
+        Child = new ScrollViewer { Content = column, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled };
 
         characters.SelectionChanged += (_, _) => ShowCharacter();
         import.Click += async (_, _) => await Import();
@@ -91,16 +75,18 @@ public sealed class CharacterLibraryWindow : Window
         apply.Click += (_, _) => ApplyClip();
         deleteClip.Click += (_, _) => DeleteClip();
         clips.SelectionChanged += (_, _) => RefreshButtons();
-        Closed += (_, _) => open = null;
-        Activated += (_, _) => RefreshButtons();
+        // Buttons follow what is selected on the canvas.
+        canvas.DrawingChanged += RefreshButtons;
+        AttachedToVisualTree += (_, _) => RefreshButtons();
         Refill(null);
     }
 
-    public static void ShowOrActivate(Window owner, DrawingCanvas canvas)
+    /// <summary>Controls that flow onto more lines when the panel is narrow.</summary>
+    private static WrapPanel Wrapped(params Control[] children)
     {
-        if (open != null) { open.Activate(); return; }
-        open = new CharacterLibraryWindow(canvas);
-        open.Show(owner);
+        var panel = new WrapPanel { Orientation = Orientation.Horizontal, ItemSpacing = 8, LineSpacing = 8 };
+        foreach (var child in children) panel.Children.Add(child);
+        return panel;
     }
 
     private static StackPanel Row(params Control[] children)
@@ -195,7 +181,8 @@ public sealed class CharacterLibraryWindow : Window
 
     private async Task Import()
     {
-        var files = await StorageProvider.OpenFilePickerAsync(new Avalonia.Platform.Storage.FilePickerOpenOptions
+        if (TopLevel.GetTopLevel(this)?.StorageProvider is not { } storage) return;
+        var files = await storage.OpenFilePickerAsync(new Avalonia.Platform.Storage.FilePickerOpenOptions
         {
             Title = "Import characters",
             AllowMultiple = false,

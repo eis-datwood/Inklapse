@@ -30,7 +30,7 @@ public sealed class OptionsBar : Border
     private readonly Control paintBucketGroup;
     private readonly Control customShapeGroup;
     private readonly Border shapePreview = new() { Width = 40, Height = 30 };
-    private readonly TextBlock hint = new() { VerticalAlignment = VerticalAlignment.Center, Foreground = Brush.Parse("#B8B8B8"), FontSize = 15, TextWrapping = TextWrapping.Wrap, MaxWidth = 760 };
+    private readonly TextBlock hint = new() { VerticalAlignment = VerticalAlignment.Center, Foreground = Brush.Parse("#B8B8B8"), FontSize = 15, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 900 };
     private readonly Control gradientGroup;
     private readonly Border gradientPreview = new() { Width = 150, Height = FieldHeight, BorderBrush = Brush.Parse("#1E1E1E"), BorderThickness = new Thickness(1) };
     private readonly List<(string Type, Button Button)> typeButtons = new();
@@ -88,12 +88,24 @@ public sealed class OptionsBar : Border
         BorderThickness = new Thickness(0, 0, 0, 1);
         Padding = new Thickness(12, 4);
         MinHeight = 44;
-        Child = new WrapPanel { Orientation = Orientation.Horizontal, ItemSpacing = 18, LineSpacing = 6, Children = { toolName, brushGroup, eraserGroup, polygonGroup, paintBucketGroup, customShapeGroup, gradientGroup, typeMaskGroup, shapeGroup, regionGroup, objectGroup, strokeGroup, partsGroup, hint } };
+        Child = new WrapPanel { Orientation = Orientation.Horizontal, ItemSpacing = 18, LineSpacing = 6, Children = { toolName, brushGroup, eraserGroup, polygonGroup, paintBucketGroup, customShapeGroup, gradientGroup, typeMaskGroup, shapeGroup, regionGroup, hint } };
+
+        // What is selected is edited in the Properties panel, which uses the same controls.
+        PropertiesContent = new StackPanel { Spacing = 12, Margin = new Thickness(12), Children = { strokeGroup, partsGroup, objectGroup } };
 
         canvas.DrawingChanged += Refresh;
         canvas.RegionChanged += Refresh;
         Refresh();
     }
+
+    /// <summary>The controls for whatever is selected (a part's size, look, rig and keys), hosted by the Properties panel.</summary>
+    public Control PropertiesContent { get; }
+
+    /// <summary>True when something is selected that has properties to show.</summary>
+    public bool HasProperties => objectGroup.IsVisible || strokeGroup.IsVisible || partsGroup.IsVisible;
+
+    /// <summary>Raised after the properties shown may have changed (a different selection, workspace or tool).</summary>
+    public event Action? PropertiesChanged;
 
     public NumericUpDown BrushSize { get; }
     public NumericUpDown BrushOpacity { get; }
@@ -140,13 +152,14 @@ public sealed class OptionsBar : Border
         var strokesSelected = canvas.SelectedStrokeCount > 0 && canvas.Tool is DrawingTool.Select or DrawingTool.Marquee or DrawingTool.EllipticalMarquee;
         strokeGroup.IsVisible = strokesSelected;
         var partCount = canvas.SelectedObjectList.Count;
-        var partsShown = partCount >= 2 && canvas.Tool is DrawingTool.Select or DrawingTool.Marquee or DrawingTool.EllipticalMarquee or DrawingTool.NodeEdit;
+        var partsShown = workspace == WorkspaceMode.Rig && partCount >= 2 && canvas.Tool is DrawingTool.Select or DrawingTool.Marquee or DrawingTool.EllipticalMarquee or DrawingTool.NodeEdit;
         partsGroup.IsVisible = partsShown;
         if (partsShown) { partsCount.Text = $"{partCount} parts"; showView.IsVisible = canvas.CanShowSelectedView; }
         if (strokesSelected) strokeCount.Text = canvas.SelectedStrokeCount == 1 ? "1 stroke" : $"{canvas.SelectedStrokeCount} strokes";
         regionGroup.IsVisible = tool is DrawingTool.Marquee or DrawingTool.EllipticalMarquee or DrawingTool.TextMask or DrawingTool.VerticalTextMask && canvas.MarqueeRegion != null;
         hint.Text = HintFor(tool);
         hint.IsVisible = hint.Text != "";
+        PropertiesChanged?.Invoke();
         gradientPreview.Background = GradientBrushes.Strip(canvas.ActiveGradientColors);
         foreach (var (type, button) in typeButtons) button.Background = Brush.Parse(type == canvas.GradientType ? "#1E1E1E" : "#5A5A5A");
     }
@@ -222,17 +235,18 @@ public sealed class OptionsBar : Border
         objectSizeField = Field("Size", objectSize);
         var panel = new WrapPanel { Orientation = Orientation.Horizontal, ItemSpacing = 14, LineSpacing = 6, IsVisible = false };
         foreach (var control in new Control[] { objectKind, objectFont, objectSizeField, objectColor, objectEndColor, objectVertical, objectEdit, objectStacking,
-                     Field("W", objectWidth), Field("H", objectHeight), Field("Rotate", objectRotation), BuildShapeLook(), BuildSwapControls(), BuildRigControls(), BuildAnimationControls() })
+                     Field("W", objectWidth), Field("H", objectHeight), Field("Rotate", objectRotation),
+                     Host(BuildShapeLook(), WorkspaceMode.Draw, WorkspaceMode.Rig), Host(Group(14, BuildSwapControls(), BuildRigControls()), WorkspaceMode.Rig), Host(BuildAnimationControls(), WorkspaceMode.Animate) })
             panel.Children.Add(control);
         return panel;
     }
 
-    private readonly StackPanel partsGroup;
+    private readonly Panel partsGroup;
     private TextBlock partsCount = null!;
     private Button duplicateRig = null!, duplicateView = null!, showView = null!;
 
     /// <summary>Shown when several parts are selected: copy the rig for another view, or cut a whole view in at the playhead.</summary>
-    private StackPanel BuildPartsGroup()
+    private Panel BuildPartsGroup()
     {
         partsCount = new TextBlock { VerticalAlignment = VerticalAlignment.Center, Foreground = Brush.Parse("#B7AFFA"), FontSize = 15, FontWeight = FontWeight.SemiBold };
         duplicateRig = BarButton("Duplicate rig");
@@ -244,7 +258,7 @@ public sealed class OptionsBar : Border
         duplicateRig.Click += (_, _) => canvas.DuplicateRig(swapView: false);
         duplicateView.Click += (_, _) => canvas.DuplicateRig(swapView: true);
         showView.Click += (_, _) => canvas.ShowSelectedView();
-        var panel = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 14, IsVisible = false };
+        var panel = new WrapPanel { Orientation = Orientation.Horizontal, ItemSpacing = 10, LineSpacing = 6, IsVisible = false };
         panel.Children.Add(partsCount);
         panel.Children.Add(duplicateRig);
         panel.Children.Add(duplicateView);
@@ -252,21 +266,44 @@ public sealed class OptionsBar : Border
         return panel;
     }
 
-    private readonly StackPanel strokeGroup;
+    private readonly Panel strokeGroup;
     private TextBlock strokeCount = null!;
     private Button makeObject = null!, releaseObject = null!;
 
     /// <summary>Shown when strokes are selected: lifts them into one object that can be moved, keyframed and rigged.</summary>
-    private StackPanel BuildStrokeGroup()
+    private Panel BuildStrokeGroup()
     {
         strokeCount = new TextBlock { VerticalAlignment = VerticalAlignment.Center, Foreground = Brush.Parse("#B7AFFA"), FontSize = 15, FontWeight = FontWeight.SemiBold };
         makeObject = BarButton("Make object");
         ToolTip.SetTip(makeObject, "Turn the selected strokes into one object you can animate, scale and rig (stays sharp at any size)");
         makeObject.Click += (_, _) => canvas.MakeDrawingObject();
-        var panel = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 14, IsVisible = false };
+        var panel = new WrapPanel { Orientation = Orientation.Horizontal, ItemSpacing = 10, LineSpacing = 6, IsVisible = false };
         panel.Children.Add(strokeCount);
         panel.Children.Add(makeObject);
         return panel;
+    }
+
+    private readonly List<(Control Host, WorkspaceMode[] Modes)> hosts = new();
+    private WorkspaceMode workspace = WorkspaceMode.Draw;
+
+    /// <summary>The job the user is on. Changing it shows only the controls for that job.</summary>
+    public WorkspaceMode Workspace
+    {
+        get => workspace;
+        set
+        {
+            workspace = value;
+            foreach (var (host, modes) in hosts) host.IsVisible = modes.Contains(workspace);
+            Refresh();
+        }
+    }
+
+    /// <summary>Wraps a group of controls so it only shows in the given workspaces; the group still hides itself when it does not apply.</summary>
+    private Control Host(Control content, params WorkspaceMode[] modes)
+    {
+        var host = new Border { Child = content, IsVisible = modes.Contains(workspace) };
+        hosts.Add((host, modes));
+        return host;
     }
 
     private TextBox swapName = null!;
@@ -504,7 +541,6 @@ public sealed class OptionsBar : Border
         objectHeight.Value = (decimal)Math.Round(item.Height);
         objectRotation.Value = (decimal)(item.Rotation > 180 ? item.Rotation - 360 : item.Rotation);
         syncingObject = false;
-        hint.IsVisible = false;
     }
     private CheckBox shapeFillOn = null!;
     private Button shapeFillSwatch = null!;
@@ -703,9 +739,10 @@ public sealed class OptionsBar : Border
     private static Button BarButton(string text) =>
         new() { Content = text, Height = FieldHeight, MinHeight = FieldHeight, FontSize = 14, Padding = new Thickness(12, 0), VerticalContentAlignment = VerticalAlignment.Center };
 
-    private static StackPanel Group(double spacing, params Control[] children)
+    private static Panel Group(double spacing, params Control[] children)
     {
-        var panel = new StackPanel { Orientation = Orientation.Horizontal, Spacing = spacing };
+        // Wraps when the space is narrow (the Properties panel), and stays on one line in the options bar.
+        var panel = new WrapPanel { Orientation = Orientation.Horizontal, ItemSpacing = spacing, LineSpacing = 6 };
         foreach (var child in children) panel.Children.Add(child);
         return panel;
     }

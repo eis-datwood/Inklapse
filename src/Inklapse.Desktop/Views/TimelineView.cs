@@ -36,6 +36,41 @@ public sealed class TimelineView : Grid
     public Action<int>? Scrub { get; set; }
     private (int Tick, bool Selected)[] keyTicks = Array.Empty<(int, bool)>();
     private bool scrubbing;
+    private IReadOnlyList<KeyLane> lanes = Array.Empty<KeyLane>();
+    private const double LaneHeight = 22;
+
+    /// <summary>Called when a key diamond in a part's lane is clicked: select that part and move the playhead to the key.</summary>
+    public Action<Guid, int>? KeyLaneClicked { get; set; }
+
+    private static bool SameLanes(IReadOnlyList<KeyLane> a, IReadOnlyList<KeyLane> b) =>
+        a.Count == b.Count && a.Zip(b).All(pair => pair.First.Id == pair.Second.Id && pair.First.Name == pair.Second.Name && pair.First.Selected == pair.Second.Selected && pair.First.Ticks.SequenceEqual(pair.Second.Ticks));
+
+    /// <summary>One row per animated part under the ruler, with a diamond at each of its keys.</summary>
+    private Control MakeLane(KeyLane lane, double trackWidth)
+    {
+        var row = new Grid { ColumnDefinitions = new ColumnDefinitions($"{LabelWidth},Auto"), Height = LaneHeight };
+        var label = new TextBlock { Text = lane.Name, FontSize = 13, Margin = new Thickness(18, 2, 4, 0), TextTrimming = TextTrimming.CharacterEllipsis, Foreground = Brush.Parse(lane.Selected ? "#FFC65C" : "#9FA8BC") };
+        row.Children.Add(label);
+        var track = new Canvas { Width = trackWidth, Height = LaneHeight, Background = Brush.Parse(lane.Selected ? "#2A2733" : "#1B1E25") };
+        Grid.SetColumn(track, 1);
+        row.Children.Add(track);
+        foreach (var tick in lane.Ticks)
+        {
+            var diamond = new Border
+            {
+                Width = 10, Height = 10, Background = Brush.Parse(lane.Selected ? "#FFC65C" : "#8C7C58"), BorderBrush = Brush.Parse("#1B1E25"), BorderThickness = new Thickness(1),
+                RenderTransform = new RotateTransform(45), Cursor = new Cursor(StandardCursorType.Hand)
+            };
+            ToolTip.SetTip(diamond, $"{lane.Name}: key at tick {tick}");
+            Canvas.SetLeft(diamond, tick * tickWidth + tickWidth / 2 - 5);
+            Canvas.SetTop(diamond, 6);
+            var captured = tick;
+            diamond.PointerPressed += (_, e) => { if (e.GetCurrentPoint(diamond).Properties.IsLeftButtonPressed) { KeyLaneClicked?.Invoke(lane.Id, captured); e.Handled = true; } };
+            track.Children.Add(diamond);
+        }
+        AddPlayhead(track, LaneHeight);
+        return row;
+    }
 
     private void ScrubAt(PointerEventArgs e) => Scrub?.Invoke((int)Math.Floor(Math.Max(0, e.GetPosition(rows).X - LabelWidth) / tickWidth));
 
@@ -145,6 +180,8 @@ public sealed class TimelineView : Grid
         // ExportProject completes an active stroke; refresh thumbnails only after pointer release.
         if (source.HasActiveStroke) return;
         SetKeyTicks(source.KeyMarkers);
+        var nowLanes = source.KeyLanes;
+        if (!SameLanes(lanes, nowLanes)) { lanes = nowLanes; contentRevision = -1; }
         if (!source.IsPlaying && source.CurrentTick != playheadTick) SetPlayheadTick(source.CurrentTick);
         if (frameRate == fps && contentRevision == source.TimelineRevision && backgroundSelected == source.EditBackground) return;
         var selectionChanged = source.SelectedExposure != selectedExposure || source.SelectedFrame != selected || backgroundSelected != source.EditBackground;
@@ -165,7 +202,7 @@ public sealed class TimelineView : Grid
     private void ScrollSelectionIntoView()
     {
         if (selected < 0 || selected >= frameCount || viewport.Viewport.Height < 1) return;
-        var top = backgroundSelected ? 26 : 74 + selected * RowPitch;
+        var top = (backgroundSelected ? 26 : 74 + selected * RowPitch) + lanes.Count * (LaneHeight + 3);
         var y = viewport.Offset.Y;
         if (top < y) y = top;
         else if (top + RowHeight > y + viewport.Viewport.Height) y = top + RowHeight - viewport.Viewport.Height;
@@ -185,6 +222,7 @@ public sealed class TimelineView : Grid
         var totalTicks = PlaybackTiming.TotalTicks(clips.Select(item => item.Exposure).ToArray());
         var trackWidth = (totalTicks + 40) * tickWidth;
         rows.Children.Add(MakeRuler(trackWidth, totalTicks));
+        foreach (var lane in lanes) rows.Children.Add(MakeLane(lane, trackWidth));
         rows.Children.Add(MakeBackgroundRow(trackWidth, totalTicks));
         for (var i = 0; i < frameCount; i++)
             rows.Children.Add(MakeFrameRow(i, trackWidth));

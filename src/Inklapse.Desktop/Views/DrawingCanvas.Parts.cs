@@ -2,11 +2,19 @@ using Inklapse.Core.Model;
 
 namespace Inklapse.Desktop.Views;
 
+/// <summary>One animated part's row in the timeline: its name and the ticks it has keys at.</summary>
+public sealed record KeyLane(Guid Id, string Name, bool Selected, int[] Ticks);
+
 /// <summary>What the Parts panel needs: the layer's parts, selecting them, relinking, hiding and reordering.</summary>
 public sealed partial class DrawingCanvas
 {
     /// <summary>The parts on the active layer (every object that can be rigged), back to front.</summary>
     public IReadOnlyList<CanvasObject> PartObjects => RiggableObjects.ToList();
+
+    /// <summary>A lane for every animated part, for the key rows in the timeline.</summary>
+    public IReadOnlyList<KeyLane> KeyLanes => PartObjects.Where(part => part.Tweens is { Length: > 0 })
+        .Select(part => new KeyLane(part.Id, string.IsNullOrWhiteSpace(part.Name) ? part.Kind : part.Name!, IsPartSelected(part.Id),
+            part.Tweens!.SelectMany(tween => tween.Keys).Select(key => (int)Math.Round(key.Time)).Distinct().OrderBy(tick => tick).ToArray())).ToList();
 
     public bool IsPartSelected(Guid id) => selectedObjects.Contains(id) || SelectedObjectId == id;
 
