@@ -36,6 +36,7 @@ public sealed class CharacterLibraryWindow : Window
     private readonly Button saveCharacter = new() { Content = "Save selection as character" };
     private readonly Button saveClip = new() { Content = "Save selection's animation as clip" };
     private readonly Button import = new() { Content = "Import characters…" };
+    private readonly Button savePose = new() { Content = "Save selection's pose at the playhead" };
 
     private CharacterLibraryWindow(DrawingCanvas canvas)
     {
@@ -70,7 +71,7 @@ public sealed class CharacterLibraryWindow : Window
         right.Children.Add(Section("Clips", "Each clip is a saved animation of this character. Select the character on the canvas, put the playhead where it should start, and apply a clip.",
             clips, Row(Labelled("Speed", speed), Labelled("Repeat", repeats), reversed), Row(apply, deleteClip)));
         right.Children.Add(Section("New clip", "Animate the selected parts with Auto-key, then save that stretch of animation to the character chosen on the left. Parts are matched by name.",
-            Row(clipName, saveClip)));
+            Row(clipName, saveClip), Row(savePose)));
         right.Children.Add(status);
 
         var split = new Grid { ColumnDefinitions = new ColumnDefinitions("280,*") };
@@ -86,6 +87,7 @@ public sealed class CharacterLibraryWindow : Window
         deleteCharacter.Click += (_, _) => DeleteCharacter();
         saveCharacter.Click += (_, _) => SaveCharacter();
         saveClip.Click += (_, _) => SaveClip();
+        savePose.Click += (_, _) => SavePose();
         apply.Click += (_, _) => ApplyClip();
         deleteClip.Click += (_, _) => DeleteClip();
         clips.SelectionChanged += (_, _) => RefreshButtons();
@@ -146,7 +148,7 @@ public sealed class CharacterLibraryWindow : Window
         apply.IsEnabled = character != null && clips.SelectedIndex >= 0 && canvas.HasRigSelection;
         deleteClip.IsEnabled = character != null && clips.SelectedIndex >= 0;
         saveCharacter.IsEnabled = canvas.HasRigSelection;
-        saveClip.IsEnabled = character != null && canvas.HasRigSelection;
+        saveClip.IsEnabled = savePose.IsEnabled = character != null && canvas.HasRigSelection;
     }
 
     private void Persist()
@@ -206,6 +208,24 @@ public sealed class CharacterLibraryWindow : Window
         Persist();
         Refill(incoming[0].Name);
         status.Text = $"Imported {incoming.Length} characters: {string.Join(", ", incoming.Select(c => c.Name))}.";
+    }
+
+    private void SavePose()
+    {
+        if (Current is not { } character) return;
+        var name = clipName.Text?.Trim();
+        if (string.IsNullOrEmpty(name)) { status.Text = "Give the pose a name first."; return; }
+        if (canvas.PoseFromSelection(name) is not { } pose) { status.Text = "The selected parts are at rest, so there is no pose to save. Pose them first."; return; }
+        var known = character.Parts.Select(p => p.Name).ToHashSet();
+        var matched = pose.Parts.Where(pair => known.Contains(pair.Key)).ToDictionary(pair => pair.Key, pair => pair.Value);
+        if (matched.Count == 0) { status.Text = $"None of the posed parts match {character.Name}'s parts by name."; return; }
+        var updated = character with { Clips = character.Clips.Where(c => !string.Equals(c.Name, name, StringComparison.OrdinalIgnoreCase)).Append(pose with { Parts = matched }).ToArray() };
+        if (!CharacterRules.IsValid(updated)) { status.Text = "That pose could not be saved."; return; }
+        library = CharacterLibrary.Upsert(library, updated);
+        Persist();
+        Refill(character.Name);
+        clipName.Text = "";
+        status.Text = $"Saved pose {name} ({matched.Count} parts). Apply it like a clip.";
     }
 
     private void Place()

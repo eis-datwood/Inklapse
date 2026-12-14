@@ -270,7 +270,9 @@ public sealed class OptionsBar : Border
     private Control shapeLook = null!;
     private CheckBox lookFillOn = null!, lookStrokeOn = null!;
     private Button lookFill = null!, lookStroke = null!;
-    private NumericUpDown lookWidth = null!;
+    private NumericUpDown lookWidth = null!, lookTaperStart = null!, lookTaperEnd = null!;
+    private CheckBox lookClip = null!;
+    private Control lookTaper = null!;
 
     /// <summary>Fill, outline and outline width of the selected shape object.</summary>
     private Control BuildShapeLook()
@@ -280,6 +282,12 @@ public sealed class OptionsBar : Border
         lookFill = new Button { Width = 36, Height = FieldHeight - 6, Padding = new Thickness(0), VerticalAlignment = VerticalAlignment.Center };
         lookStroke = new Button { Width = 36, Height = FieldHeight - 6, Padding = new Thickness(0), VerticalAlignment = VerticalAlignment.Center };
         lookWidth = new NumericUpDown { Minimum = 0.5m, Maximum = 100, Increment = 0.5m, FormatString = "0.#" };
+        lookTaperStart = new NumericUpDown { Minimum = 0, Maximum = 100, Increment = 10, FormatString = "0", Value = 100 };
+        lookTaperEnd = new NumericUpDown { Minimum = 0, Maximum = 100, Increment = 10, FormatString = "0", Value = 100 };
+        lookClip = new CheckBox { Content = "Clip to parent", Foreground = Brush.Parse("#D8D8D8"), VerticalAlignment = VerticalAlignment.Center };
+        ToolTip.SetTip(lookClip, "Show this shape only where its parent shape is, so shading and markings stay inside it");
+        ToolTip.SetTip(lookTaperStart, "How wide the open line is at its start, as a percent of the line width");
+        ToolTip.SetTip(lookTaperEnd, "How wide the open line is at its end, as a percent of the line width");
         void Apply(Func<CanvasObject, CanvasObject> update)
         {
             if (syncingObject || canvas.SelectedObject is not { Kind: ObjectKinds.Shape } shape) return;
@@ -290,6 +298,9 @@ public sealed class OptionsBar : Border
         }
         lookFillOn.IsCheckedChanged += (_, _) => Apply(s => s with { FillColor = lookFillOn.IsChecked == true ? s.FillColor ?? canvas.CurrentStyle.Color : null });
         lookStrokeOn.IsCheckedChanged += (_, _) => Apply(s => s with { StrokeColor = lookStrokeOn.IsChecked == true ? s.StrokeColor ?? "#161923" : null, StrokeWidth = lookStrokeOn.IsChecked == true ? Math.Max(0.5, s.StrokeWidth) : 0 });
+        lookClip.IsCheckedChanged += (_, _) => Apply(s => s with { ClipToParent = lookClip.IsChecked == true });
+        lookTaperStart.ValueChanged += (_, _) => { if (lookTaperStart.Value is { } v) Apply(s => s with { TaperStart = (double)v / 100 }); };
+        lookTaperEnd.ValueChanged += (_, _) => { if (lookTaperEnd.Value is { } v) Apply(s => s with { TaperEnd = (double)v / 100 }); };
         lookWidth.ValueChanged += (_, _) => { if (lookWidth.Value is { } v) Apply(s => s.StrokeColor == null ? s : s with { StrokeWidth = (double)v }); };
         lookFill.Click += async (_, _) =>
         {
@@ -303,7 +314,8 @@ public sealed class OptionsBar : Border
         };
         ToolTip.SetTip(lookFill, "Fill color");
         ToolTip.SetTip(lookStroke, "Outline color");
-        shapeLook = Group(10, Group(6, lookFillOn, lookFill), Group(6, lookStrokeOn, lookStroke), Field("Line", lookWidth));
+        lookTaper = Group(10, Field("Taper start %", lookTaperStart), Field("end %", lookTaperEnd));
+        shapeLook = Group(10, Group(6, lookFillOn, lookFill), Group(6, lookStrokeOn, lookStroke), Field("Line", lookWidth), lookTaper, lookClip);
         return shapeLook;
     }
 
@@ -319,6 +331,11 @@ public sealed class OptionsBar : Border
         lookFill.IsEnabled = item.FillColor != null;
         lookStroke.IsEnabled = lookWidth.IsEnabled = item.StrokeColor != null;
         lookWidth.Value = (decimal)Math.Round(item.StrokeWidth, 1);
+        lookTaper.IsVisible = !item.PathClosed && item.StrokeColor != null;
+        lookTaperStart.Value = (decimal)Math.Round(item.TaperStart * 100);
+        lookTaperEnd.Value = (decimal)Math.Round(item.TaperEnd * 100);
+        lookClip.IsVisible = canvas.ParentIsShape(item);
+        lookClip.IsChecked = item.ClipToParent;
     }
 
     private ComboBox parentChoice = null!;

@@ -244,6 +244,7 @@ public static class VideoExport
         private void DrawLayer(InkPoint[][] strokes, Func<int, InkStyle> styleOf, IEnumerable<CanvasObject>? items)
         {
             var all = ObjectAnimator.Pose((items ?? Enumerable.Empty<CanvasObject>()).ToList(), Tick).ToList();
+            posed = all;
             var objects = all.Where(item => !ObjectKinds.IsMark(item.Kind) && (!linesOnly || IsLine(item, strokes.Length))).ToList();
             var marks = all.Where(item => item.Kind == ObjectKinds.Erase)
                 .OrderBy(mark => ErasePath.StrokesAffected(mark.EraseAfterStrokes, strokes.Length)).ToList();
@@ -273,7 +274,32 @@ public static class VideoExport
 
         // ---- Objects (image / text / gradient) ----
 
+        private List<CanvasObject> posed = new();
+
+        /// <summary>Limits drawing to where the parent shape is, for a shape clipped to its parent. The clip is set up in the parent's space and the transform put back.</summary>
+        private bool PushParentClip(CanvasObject item)
+        {
+            if (!item.ClipToParent || item.Parent is not { } parentId) return false;
+            var parent = posed.FirstOrDefault(other => other.Id == parentId);
+            if (parent is not { Kind: ObjectKinds.Shape, Nodes: not null } || parent.SourceWidth <= 0 || parent.SourceHeight <= 0) return false;
+            surface.Save();
+            var saved = surface.TotalMatrix;
+            surface.RotateDegrees((float)parent.Rotation, (float)(parent.X + parent.Width / 2), (float)(parent.Y + parent.Height / 2));
+            surface.Translate((float)parent.X, (float)parent.Y);
+            surface.Scale((float)(parent.Width / parent.SourceWidth), (float)(parent.Height / parent.SourceHeight));
+            using (var path = ShapePath(parent)) surface.ClipPath(path, SKClipOperation.Intersect, true);
+            surface.SetMatrix(saved);
+            return true;
+        }
+
         private void DrawObject(CanvasObject item)
+        {
+            var clipped = PushParentClip(item);
+            try { DrawObjectBody(item); }
+            finally { if (clipped) surface.Restore(); }
+        }
+
+        private void DrawObjectBody(CanvasObject item)
         {
             if (linesOnly && item.Kind == ObjectKinds.Gradient) return;
             var rect = new SKRect((float)item.X, (float)item.Y, (float)(item.X + item.Width), (float)(item.Y + item.Height));
@@ -301,10 +327,10 @@ public static class VideoExport
         }
 
         /// <summary>Draws a Bezier shape: its path in the object's own space scaled to the box, filled and then outlined.</summary>
-        private void DrawShapeObject(CanvasObject item, SKRect rect)
+        private static SKPath ShapePath(CanvasObject item)
         {
             var nodes = item.Nodes!;
-            using var path = new SKPath();
+            var path = new SKPath();
             path.MoveTo((float)nodes[0].X, (float)nodes[0].Y);
             for (var s = 0; s < BezierShapes.SegmentCount(nodes, item.PathClosed); s++)
             {
@@ -314,6 +340,12 @@ public static class VideoExport
                 else path.CubicTo((float)(a.X + a.OutX), (float)(a.Y + a.OutY), (float)(b.X + b.InX), (float)(b.Y + b.InY), (float)b.X, (float)b.Y);
             }
             if (item.PathClosed) path.Close();
+            return path;
+        }
+
+        private void DrawShapeObject(CanvasObject item, SKRect rect)
+        {
+            using var path = ShapePath(item);
             surface.Save();
             surface.Translate(rect.Left, rect.Top);
             surface.Scale(rect.Width / (float)item.SourceWidth, rect.Height / (float)item.SourceHeight);
@@ -324,7 +356,22 @@ public static class VideoExport
                 paint.PathEffect = null;
                 surface.DrawPath(path, paint);
             }
-            if (item.StrokeColor != null && item.StrokeWidth > 0)
+            if (BezierShapes.IsTapered(item))
+            {
+                // A tapered stroke is a filled polygon whose width changes along its length.
+                var polygon = BezierShapes.TaperedStroke(item.Nodes!, item.StrokeWidth, item.TaperStart, item.TaperEnd);
+                if (polygon.Count > 2)
+                {
+                    using var taper = new SKPath();
+                    taper.MoveTo((float)polygon[0].X, (float)polygon[0].Y);
+                    foreach (var p in polygon.Skip(1)) taper.LineTo((float)p.X, (float)p.Y);
+                    taper.Close();
+                    paint.Style = SKPaintStyle.Fill;
+                    paint.Color = SKColor.Parse(item.StrokeColor!);
+                    surface.DrawPath(taper, paint);
+                }
+            }
+            else if (item.StrokeColor != null && item.StrokeWidth > 0)
             {
                 paint.Style = SKPaintStyle.Stroke;
                 paint.Color = SKColor.Parse(item.StrokeColor);

@@ -150,6 +150,69 @@ public static class BezierShapes
         return copy;
     }
 
+    /// <summary>True when an open stroke tapers: its line is narrower than full width at one end or both.</summary>
+    public static bool IsTapered(CanvasObject shape) => !shape.PathClosed && shape.StrokeColor != null && (shape.TaperStart < 0.999 || shape.TaperEnd < 0.999);
+
+    /// <summary>
+    /// The outline of an open stroke whose width runs from <paramref name="start"/> to <paramref name="end"/> times <paramref name="width"/> along its length,
+    /// as a polygon to fill (round at both ends). Widths are in the path's own units.
+    /// </summary>
+    public static List<(double X, double Y)> TaperedStroke(PathNode[] nodes, double width, double start, double end)
+    {
+        var points = Densify(Flatten(nodes, closed: false), 5);
+        if (points.Count < 2) return new List<(double X, double Y)>();
+        var along = new double[points.Count];
+        for (var i = 1; i < points.Count; i++) along[i] = along[i - 1] + Dist(points[i - 1], points[i]);
+        var total = Math.Max(1e-9, along[^1]);
+        var half = along.Select(d => width * (start + (end - start) * d / total) / 2).ToArray();
+        var left = new List<(double X, double Y)>();
+        var right = new List<(double X, double Y)>();
+        for (var i = 0; i < points.Count; i++)
+        {
+            var before = points[Math.Max(0, i - 1)];
+            var after = points[Math.Min(points.Count - 1, i + 1)];
+            var (tx, ty) = (after.X - before.X, after.Y - before.Y);
+            var length = Math.Max(1e-9, Math.Sqrt(tx * tx + ty * ty));
+            var (nx, ny) = (-ty / length, tx / length);
+            left.Add((points[i].X + nx * half[i], points[i].Y + ny * half[i]));
+            right.Add((points[i].X - nx * half[i], points[i].Y - ny * half[i]));
+        }
+        var polygon = new List<(double X, double Y)>(left);
+        // A round cap at the far end, then back along the other side, then a round cap at the start.
+        AddCap(polygon, points[^1], left[^1], half[^1]);
+        for (var i = right.Count - 1; i >= 0; i--) polygon.Add(right[i]);
+        AddCap(polygon, points[0], right[0], half[0]);
+        return polygon;
+    }
+
+    /// <summary>Splits long straight pieces so a width that changes along the path has points to change at.</summary>
+    private static List<(double X, double Y)> Densify(List<(double X, double Y)> points, double maxStep)
+    {
+        var result = new List<(double X, double Y)>();
+        for (var i = 0; i < points.Count; i++)
+        {
+            if (i > 0)
+            {
+                var steps = (int)Math.Ceiling(Dist(points[i - 1], points[i]) / maxStep);
+                for (var k = 1; k < steps; k++)
+                    result.Add((points[i - 1].X + (points[i].X - points[i - 1].X) * k / steps, points[i - 1].Y + (points[i].Y - points[i - 1].Y) * k / steps));
+            }
+            result.Add(points[i]);
+        }
+        return result;
+    }
+
+    private static void AddCap(List<(double X, double Y)> polygon, (double X, double Y) centre, (double X, double Y) from, double radius)
+    {
+        if (radius < 0.05) return;
+        var angle = Math.Atan2(from.Y - centre.Y, from.X - centre.X);
+        for (var step = 1; step < 8; step++)
+        {
+            var a = angle - Math.PI * step / 8;
+            polygon.Add((centre.X + radius * Math.Cos(a), centre.Y + radius * Math.Sin(a)));
+        }
+    }
+
     /// <summary>True when (<paramref name="x"/>, <paramref name="y"/>) is inside the filled area of a closed shape (even-odd).</summary>
     public static bool Contains(PathNode[] nodes, double x, double y)
     {

@@ -33,6 +33,10 @@ public sealed partial class DrawingCanvas
 
     private static string ObjectLabel(CanvasObject item) => string.IsNullOrWhiteSpace(item.Name) ? item.Kind : item.Name!;
 
+    /// <summary>True when the object hangs from a shape (so it can be clipped to that shape).</summary>
+    public bool ParentIsShape(CanvasObject item) =>
+        item.Parent is { } parent && currentObjects.FirstOrDefault(other => other.Id == parent) is { Kind: ObjectKinds.Shape };
+
     /// <summary>Hangs the selected object from <paramref name="parent"/> (or frees it), keeping it where it is.</summary>
     public void SetParent(Guid? parent)
     {
@@ -141,6 +145,9 @@ public sealed partial class DrawingCanvas
 
     /// <summary>Builds a character from the selected parts, with the animation they carry as its first clip.</summary>
     public Character? CharacterFromSelection(string name) => CharacterRules.FromObjects(name, SelectedObjectList);
+
+    /// <summary>Captures how the selected parts look at the playhead as a pose clip.</summary>
+    public AnimationClip? PoseFromSelection(string name) => ClipOps.CapturePose(SelectedObjectList, name, CurrentTick);
 
     /// <summary>Captures the animation on the selected parts, from the first key to the last, as a clip.</summary>
     public AnimationClip? ClipFromSelection(string name) => ClipOps.Capture(SelectedObjectList, name);

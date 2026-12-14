@@ -484,6 +484,8 @@ public sealed partial class DrawingCanvas : Control
             if (ObjectKinds.IsMark(item.Kind)) continue;
             if (position is { } at ? ObjectKinds.StackPosition(item, strokeCount) != at : item.Kind == ObjectKinds.Fill) continue;
             var rect = ObjectRect(item, page);
+            // A shape clipped to its parent shows only where the parent's shape is, so shading and markings stay inside it.
+            using var clip = (IDisposable?)(item.ClipToParent && ParentClip(items, item, page) is { } parentClip ? context.PushGeometryClip(parentClip) : null);
             using var transform = context.PushTransform(ObjectTransform(item, rect));
             using var fade = context.PushOpacity(Math.Clamp(item.Opacity, 0, 1));
             if (item.Kind is ObjectKinds.Image or ObjectKinds.Fill && item.PngBase64 != null)
@@ -535,11 +537,51 @@ public sealed partial class DrawingCanvas : Control
             {
                 // The path lives in the object's own space; scale that to the box. The outline is scaled with it.
                 var brush = item.FillColor != null ? Brush.Parse(item.FillColor) : null;
-                var pen = item.StrokeColor != null ? new Pen(Brush.Parse(item.StrokeColor), item.StrokeWidth, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round) : null;
+                var tapered = BezierShapes.IsTapered(item);
+                var pen = item.StrokeColor != null && !tapered ? new Pen(Brush.Parse(item.StrokeColor), item.StrokeWidth, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round) : null;
                 using (context.PushTransform(Matrix.CreateScale(rect.Width / item.SourceWidth, rect.Height / item.SourceHeight) * Matrix.CreateTranslation(rect.X, rect.Y)))
-                    context.DrawGeometry(brush, pen, ShapeGeometryOf(item));
+                {
+                    if (tapered) context.DrawGeometry(Brush.Parse(item.StrokeColor!), null, TaperGeometryOf(item));
+                    else context.DrawGeometry(brush, pen, ShapeGeometryOf(item));
+                }
             }
         }
+    }
+
+    /// <summary>The parent shape's outline in screen space, to clip a child to. Null when the parent is not a shape.</summary>
+    private Geometry? ParentClip(List<CanvasObject> items, CanvasObject item, Rect page)
+    {
+        if (item.Parent is not { } parentId) return null;
+        var parent = items.FirstOrDefault(other => other.Id == parentId);
+        if (parent is not { Kind: ObjectKinds.Shape, Nodes: not null } || parent.SourceWidth <= 0 || parent.SourceHeight <= 0) return null;
+        var rect = ObjectRect(parent, page);
+        var matrix = Matrix.CreateScale(rect.Width / parent.SourceWidth, rect.Height / parent.SourceHeight) * Matrix.CreateTranslation(rect.X, rect.Y) * ObjectTransform(parent, rect);
+        var geometry = ShapeGeometryOf(parent).Clone();
+        geometry.Transform = new MatrixTransform(matrix);
+        return geometry;
+    }
+
+    private readonly Dictionary<Guid, (PathNode[] Source, double Start, double End, double Width, StreamGeometry Geometry)> taperCache = new();
+
+    /// <summary>The filled polygon of a tapered stroke, kept until its path or taper changes.</summary>
+    private StreamGeometry TaperGeometryOf(CanvasObject item)
+    {
+        if (taperCache.TryGetValue(item.Id, out var cached) && ReferenceEquals(cached.Source, item.Nodes) && cached.Start == item.TaperStart && cached.End == item.TaperEnd && cached.Width == item.StrokeWidth) return cached.Geometry;
+        if (taperCache.Count > 512) taperCache.Clear();
+        var polygon = BezierShapes.TaperedStroke(item.Nodes!, item.StrokeWidth, item.TaperStart, item.TaperEnd);
+        var geometry = new StreamGeometry();
+        using (var path = geometry.Open())
+        {
+            if (polygon.Count > 0)
+            {
+                path.BeginFigure(new Point(polygon[0].X, polygon[0].Y), true);
+                foreach (var p in polygon.Skip(1)) path.LineTo(new Point(p.X, p.Y));
+            }
+            else path.BeginFigure(new Point(0, 0), true);
+            path.EndFigure(true);
+        }
+        taperCache[item.Id] = (item.Nodes!, item.TaperStart, item.TaperEnd, item.StrokeWidth, geometry);
+        return geometry;
     }
 
     private readonly Dictionary<Guid, (PathNode[] Source, bool Closed, StreamGeometry Geometry)> shapeCache = new();

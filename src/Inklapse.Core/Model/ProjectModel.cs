@@ -91,7 +91,8 @@ public sealed record CanvasObject(Guid Id, string Kind, double X, double Y, doub
     double EraseRadius = 0, double EraseHardness = 1, string? ErasePoints = null, int EraseAfterStrokes = 0, int? StackAfter = null, bool MaskReveal = false, string? Name = null, string? Group = null, string? EraseShape = null, bool Vertical = false,
     ObjectTween[]? Tweens = null, Guid? Parent = null, double? PivotX = null, double? PivotY = null, double Opacity = 1,
     InkPoint[][]? Strokes = null, InkStyle[]? Styles = null, double SourceWidth = 0, double SourceHeight = 0,
-    PathNode[]? Nodes = null, bool PathClosed = false, string? FillColor = null, string? StrokeColor = null, double StrokeWidth = 0, string? SwapSet = null);
+    PathNode[]? Nodes = null, bool PathClosed = false, string? FillColor = null, string? StrokeColor = null, double StrokeWidth = 0, string? SwapSet = null,
+    bool ClipToParent = false, double TaperStart = 1, double TaperEnd = 1);
 
 /// <summary>What one layer holds on one frame (or, for a shared layer, on every frame): strokes with their styles, and objects.</summary>
 public sealed record LayerContent(InkPoint[][] Strokes, InkStyle[] Styles, CanvasObject[] Objects);

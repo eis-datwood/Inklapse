@@ -178,7 +178,7 @@ public static class ProjectValidator
             (item.FillColor == null && item.StrokeColor == null) ||
             (item.FillColor != null && !HexColor.IsValid(item.FillColor)) || (item.StrokeColor != null && !HexColor.IsValid(item.StrokeColor)) ||
             !double.IsFinite(item.StrokeWidth) || item.StrokeWidth is < 0 or > 100 || (item.StrokeColor != null && item.StrokeWidth < 0.5) ||
-            !IsValidLabel(item.SwapSet) ||
+            !IsValidLabel(item.SwapSet) || !double.IsFinite(item.TaperStart) || !double.IsFinite(item.TaperEnd) || item.TaperStart is < 0 or > 1 || item.TaperEnd is < 0 or > 1 ||
             item.Nodes.Any(n => n == null || !Finite(n.X, 8192) || !Finite(n.Y, 8192) || !Finite(n.InX, 8192) || !Finite(n.InY, 8192) || !Finite(n.OutX, 8192) || !Finite(n.OutY, 8192)))
             throw Invalid("Invalid shape object.");
     }

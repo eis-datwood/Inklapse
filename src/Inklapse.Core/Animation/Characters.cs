@@ -180,6 +180,29 @@ public static class ClipOps
         }).ToArray();
     }
 
+    /// <summary>
+    /// A pose: how the objects look at <paramref name="tick"/> (offsets of position and rotation from rest, and opacity), saved as a one-tick clip. Laying it
+    /// onto a character puts every part into that pose from the playhead on. Parts that are at rest and fully visible are left out.
+    /// </summary>
+    public static AnimationClip? CapturePose(IReadOnlyList<CanvasObject> objects, string name, double tick)
+    {
+        var parts = new Dictionary<string, ObjectTween[]>();
+        foreach (var item in objects)
+        {
+            if (string.IsNullOrWhiteSpace(item.Name)) continue;
+            var rest = ObjectAnimator.Rest(item);
+            var now = ObjectAnimator.At(item, tick);
+            var tweens = new List<ObjectTween>();
+            void Hold(string property, double value) => tweens.Add(new ObjectTween(property, new[] { new Keyframe(0, value, new Easing(EasingKinds.Hold)), new Keyframe(1, value) }));
+            if (Math.Abs(now.X - rest.X) > 1e-6) Hold(TweenProperties.X, now.X - rest.X);
+            if (Math.Abs(now.Y - rest.Y) > 1e-6) Hold(TweenProperties.Y, now.Y - rest.Y);
+            if (Math.Abs(now.Rotation - rest.Rotation) > 1e-6) Hold(TweenProperties.Rotation, now.Rotation - rest.Rotation);
+            if (item.SwapSet != null || Math.Abs(now.Opacity - 1) > 1e-6) Hold(TweenProperties.Opacity, now.Opacity);
+            if (tweens.Count > 0) parts[item.Name!] = tweens.ToArray();
+        }
+        return parts.Count == 0 ? null : new AnimationClip(name, 1, parts);
+    }
+
     /// <summary>The ticks a clip occupies when laid down with these settings.</summary>
     public static double Duration(AnimationClip clip, double speed = 1, int repeats = 1) => clip.Length * Math.Clamp(repeats, 1, 200) / Math.Clamp(speed, 0.05, 20);
 }
