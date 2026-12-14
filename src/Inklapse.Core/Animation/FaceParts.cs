@@ -3,7 +3,7 @@ using Inklapse.Core.Model;
 namespace Inklapse.Core.Animation;
 
 /// <summary>One drawing of a face part (an open mouth, a happy eye): path nodes in a box, and how it is painted.</summary>
-public sealed record FaceVariant(string Name, PathNode[] Nodes, bool Closed, string? Fill, string? Stroke, double StrokeWidth);
+public sealed record FaceVariant(string Name, PathNode[] Nodes, bool Closed, string? Fill, string? Stroke, double StrokeWidth, ShapeLayer[]? Layers = null);
 
 /// <summary>
 /// A feature of a face with several drawings to swap between. A pair (eyes, brows, cheeks) is placed twice, mirrored. <c>Width</c> and <c>Height</c> are the box
@@ -12,12 +12,12 @@ public sealed record FaceVariant(string Name, PathNode[] Nodes, bool Closed, str
 public sealed record FaceSet(string Name, bool Pair, double Width, double Height, double FromCentreX, double AtY, double RelativeWidth, FaceVariant[] Variants, string Style = "Cartoon");
 
 /// <summary>A starter library of eyes, brows, noses and mouths that drop onto a head as swap sets, ready to cut between.</summary>
-public static class FaceParts
+public static partial class FaceParts
 {
     private const string Ink = "#27304A";
     private const double Kappa = 0.5523;
 
-    private static PathNode[] Ellipse(double cx, double cy, double rx, double ry) => new[]
+    internal static PathNode[] Ellipse(double cx, double cy, double rx, double ry) => new[]
     {
         new PathNode(cx, cy - ry, -Kappa * rx, 0, Kappa * rx, 0),
         new PathNode(cx + rx, cy, 0, -Kappa * ry, 0, Kappa * ry),
@@ -26,23 +26,23 @@ public static class FaceParts
     };
 
     /// <summary>A curved line from (x0, y0) to (x1, y1) that bows down (positive) or up (negative) by <paramref name="bow"/>.</summary>
-    private static PathNode[] Curve(double x0, double y0, double x1, double y1, double bow)
+    internal static PathNode[] Curve(double x0, double y0, double x1, double y1, double bow)
     {
         var reach = (x1 - x0) * 0.3;
         return new[] { new PathNode(x0, y0, 0, 0, reach, bow * 1.33), new PathNode(x1, y1, -reach, bow * 1.33, 0, 0) };
     }
 
-    private static PathNode[] Line(double x0, double y0, double x1, double y1) => new[] { new PathNode(x0, y0), new PathNode(x1, y1) };
+    internal static PathNode[] Line(double x0, double y0, double x1, double y1) => new[] { new PathNode(x0, y0), new PathNode(x1, y1) };
 
     /// <summary>A closed almond (an eye opening) from x0 to x1 about the line y = ym, <paramref name="up"/> high at the top and <paramref name="down"/> at the bottom.</summary>
-    private static PathNode[] Almond(double x0, double x1, double ym, double up, double down)
+    internal static PathNode[] Almond(double x0, double x1, double ym, double up, double down)
     {
         var reach = (x1 - x0) * 0.28;
         return new[] { new PathNode(x0, ym, reach, down, reach, -up), new PathNode(x1, ym, -reach, -up, -reach, down) };
     }
 
     /// <summary>A D shape (flat top, rounded bottom), used for open mouths.</summary>
-    private static PathNode[] DShape(double x0, double x1, double top, double bottom) => new[]
+    internal static PathNode[] DShape(double x0, double x1, double top, double bottom) => new[]
     {
         new PathNode(x0, top, 0, 0, 0, (bottom - top) * 0.7),
         new PathNode((x0 + x1) / 2, bottom, -(x1 - x0) * 0.35, 0, (x1 - x0) * 0.35, 0),
@@ -54,7 +54,9 @@ public static class FaceParts
     private static FaceVariant Dot(string name, double cx, double cy, double rx, double ry, string fill) => new(name, Ellipse(cx, cy, rx, ry), true, fill, null, 0);
     private static FaceVariant Stroke(string name, PathNode[] nodes, double width) => new(name, nodes, false, null, Ink, width);
 
-    public static IReadOnlyList<FaceSet> Sets { get; } = new[]
+    public static IReadOnlyList<FaceSet> Sets { get; } = DetailedFaces.Sets.Concat(BasicSets()).ToArray();
+
+    private static FaceSet[] BasicSets() => new[]
     {
         new FaceSet("Eye", true, 40, 48, 0.2, 0.42, 0.16, new[]
         {
@@ -246,7 +248,7 @@ public static class FaceParts
     };
 
     /// <summary>Animal styles that share the Animal mouths and pupils when they have none of their own.</summary>
-    private static readonly string[] AnimalStyles = { "Cat", "Dog", "Pig" };
+    private static readonly string[] AnimalStyles = { "Cat", "Dog", "Pig", "Detailed Cat" };
 
     private static FaceSet? InStyle(string name, string style) =>
         Sets.FirstOrDefault(set => set.Name.Equals(name, StringComparison.OrdinalIgnoreCase) && set.Style.Equals(style, StringComparison.OrdinalIgnoreCase))
@@ -322,7 +324,12 @@ public static class FaceParts
                     Name: $"{swapName} {(set.Style == "Cartoon" ? "" : set.Style + " ")}{variant.Name}", Group: group, Parent: holder, Opacity: i == first ? 1 : 0, SwapSet: swapName,
                     Nodes: nodes.Select(n => new PathNode(n.X * scale, n.Y * scale, n.InX * scale, n.InY * scale, n.OutX * scale, n.OutY * scale)).ToArray(),
                     PathClosed: variant.Closed, FillColor: variant.Fill, StrokeColor: variant.Stroke, StrokeWidth: variant.Stroke == null ? 0 : variant.StrokeWidth * scale,
-                    SourceWidth: boxWidth, SourceHeight: boxHeight));
+                    SourceWidth: boxWidth, SourceHeight: boxHeight,
+                    Layers: variant.Layers?.Select(layer => layer with
+                    {
+                        Nodes = (mirrored ? Mirror(layer.Nodes, set.Width) : layer.Nodes).Select(n => new PathNode(n.X * scale, n.Y * scale, n.InX * scale, n.InY * scale, n.OutX * scale, n.OutY * scale)).ToArray(),
+                        StrokeWidth = layer.StrokeWidth * scale
+                    }).ToArray()));
             }
         }
         return result.ToArray();

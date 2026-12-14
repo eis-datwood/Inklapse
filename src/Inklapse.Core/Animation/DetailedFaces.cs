@@ -1,0 +1,336 @@
+using Inklapse.Core.Model;
+
+namespace Inklapse.Core.Animation;
+
+/// <summary>
+/// The detailed face drawings: each is one shape with several painted layers (the white of an eye, its iris in two tones, a pupil, highlights, lashes),
+/// drawn in a box and scaled to the head. Everything here was drawn for Inklapse.
+/// </summary>
+internal static class DetailedFaces
+{
+    private const string Lash = "#1B1E33";
+    private const string BrowDark = "#4B3A3A";
+
+    private static PathNode[] Ell(double cx, double cy, double rx, double ry) => FaceParts.Ellipse(cx, cy, rx, ry);
+    private static ShapeLayer Fill(PathNode[] nodes, string colour, double opacity = 1) => new(nodes, true, colour, null, 0, opacity);
+    private static ShapeLayer Stroke(PathNode[] nodes, string colour, double width, double opacity = 1) => new(nodes, false, null, colour, width, opacity);
+    private static ShapeLayer Ring(PathNode[] nodes, string colour, double width, double opacity = 1) => new(nodes, true, null, colour, width, opacity);
+    private static PathNode[] Seg(double x0, double y0, double x1, double y1) => new[] { new PathNode(x0, y0), new PathNode(x1, y1) };
+
+    /// <summary>The upper edge of an almond from x0 to x1 about ym: an open path, to draw as the lid line.</summary>
+    private static PathNode[] LidTop(double x0, double x1, double ym, double up)
+    {
+        var reach = (x1 - x0) * 0.28;
+        return new[] { new PathNode(x0, ym, 0, 0, reach, -up), new PathNode(x1, ym, -reach, -up, 0, 0) };
+    }
+
+    private static PathNode[] LidBottom(double x0, double x1, double ym, double down)
+    {
+        var reach = (x1 - x0) * 0.28;
+        return new[] { new PathNode(x0, ym, 0, 0, reach, down), new PathNode(x1, ym, -reach, down, 0, 0) };
+    }
+
+    /// <summary>A four-point sparkle star.</summary>
+    private static PathNode[] Star(double cx, double cy, double s)
+    {
+        var k = s * 0.22;
+        return new[]
+        {
+            new PathNode(cx, cy - s), new PathNode(cx + k, cy - k), new PathNode(cx + s, cy), new PathNode(cx + k, cy + k),
+            new PathNode(cx, cy + s), new PathNode(cx - k, cy + k), new PathNode(cx - s, cy), new PathNode(cx - k, cy - k)
+        };
+    }
+
+    /// <summary>A tapered brow: pointed at both ends, arched by <paramref name="arch"/> and <paramref name="thick"/> deep in the middle.</summary>
+    private static PathNode[] Brow(double x0, double y0, double x1, double y1, double arch, double thick)
+    {
+        var dx = (x1 - x0) / 2;
+        var xm = (x0 + x1) / 2;
+        var ym = (y0 + y1) / 2;
+        return new[]
+        {
+            new PathNode(x0, y0, dx * 0.35, thick * 0.2, dx * 0.35, -arch * 0.9),
+            new PathNode(xm, ym - arch - thick / 2, -dx * 0.5, 0, dx * 0.5, 0),
+            new PathNode(x1, y1, -dx * 0.35, -arch * 0.9, -dx * 0.35, thick * 0.2),
+            new PathNode(xm, ym - arch * 0.6 + thick / 2, dx * 0.5, 0, -dx * 0.5, 0)
+        };
+    }
+
+    // ---- Anime eyes: a 60 x 64 box ----
+
+    private static FaceVariant AnimeEye(string name, string deep, string mid, string glow, bool sparkle = false)
+    {
+        var layers = new List<ShapeLayer>
+        {
+            Fill(Ell(30, 36, 17, 22), deep),
+            Fill(Ell(30, 44, 13.5, 13), mid),
+            Fill(Ell(30, 50, 8, 5.5), glow, 0.75),
+            Fill(Ell(30, 34, 7, 10), "#10142B"),
+            Fill(Ell(23.5, 25, 5.2, 6.2), "#FFFFFF")
+        };
+        if (sparkle)
+        {
+            layers.Add(Fill(Star(37, 45, 5.5), "#FFFFFF"));
+            layers.Add(Fill(Star(22, 42, 3), "#FFFFFF", 0.9));
+        }
+        else layers.Add(Fill(Ell(37, 46, 2.4, 2.4), "#FFFFFF", 0.9));
+        layers.Add(Stroke(FaceParts.Curve(11, 50, 49, 50, 9), "#6A6F94", 1.4, 0.55));
+        layers.Add(Stroke(new[] { new PathNode(7, 29, 0, 0, 1, -13), new PathNode(30, 6.5, -13, 0, 13, 0), new PathNode(53, 31, 0, -14, 0, 0) }, Lash, 5.5));
+        layers.Add(Stroke(Seg(8, 27.5, 2.5, 22), Lash, 4));
+        return new FaceVariant(name, Ell(30, 34, 22, 27), true, "#FFFFFF", null, 0, layers.ToArray());
+    }
+
+    private static FaceVariant AnimeSurprised() => new("Surprised", Ell(30, 34, 24, 29), true, "#FFFFFF", "#C9CCE0", 1.4, new[]
+    {
+        Fill(Ell(30, 34, 12.5, 14), "#2B4A8F"),
+        Fill(Ell(30, 39, 9.5, 8.5), "#4F86D6"),
+        Fill(Ell(30, 34, 5, 6.5), "#10142B"),
+        Fill(Ell(26, 28, 4, 4.6), "#FFFFFF"),
+        Fill(Ell(35, 40, 1.8, 1.8), "#FFFFFF", 0.9),
+        Stroke(new[] { new PathNode(5, 30, 0, 0, 1, -17), new PathNode(30, 4.5, -15, 0, 15, 0), new PathNode(55, 32, 0, -18, 0, 0) }, Lash, 5),
+        Stroke(Seg(6, 28, 1, 23), Lash, 3.5)
+    });
+
+    private static FaceVariant AnimeHalf() => new("Sleepy", FaceParts.DShape(8, 52, 22, 60), true, "#FFFFFF", null, 0, new[]
+    {
+        Fill(FaceParts.DShape(14, 46, 24, 58), "#2B4A8F"),
+        Fill(Ell(30, 47, 10, 8), "#4F86D6"),
+        Fill(Ell(30, 40, 6, 8), "#10142B"),
+        Fill(Ell(24, 33, 4, 3.4), "#FFFFFF"),
+        Stroke(Seg(4, 22, 56, 22), Lash, 6.5),
+        Stroke(Seg(6, 21, 2, 17), Lash, 4)
+    });
+
+    private static FaceVariant AnimeHappy() => new("Happy", FaceParts.Curve(6, 42, 54, 42, -32), false, null, Lash, 6.5, new[]
+    {
+        Stroke(Seg(7, 41, 2, 36), Lash, 4)
+    });
+
+    private static FaceVariant AnimeClosed() => new("Closed", FaceParts.Curve(6, 24, 54, 24, 13), false, null, Lash, 6, new[]
+    {
+        Stroke(Seg(9, 28, 4, 34), Lash, 3.5),
+        Stroke(Seg(17, 31, 13, 37), Lash, 3)
+    });
+
+    private static FaceVariant AnimeAngry() => new("Determined", new[]
+    {
+        new PathNode(6, 18, 0, 16, 0, 0), new PathNode(54, 34, 0, 0, 0, 16), new PathNode(30, 60, 14, 0, -14, 0)
+    }, true, "#FFFFFF", null, 0, new[]
+    {
+        Fill(Ell(30, 42, 13, 15), "#2B4A8F"),
+        Fill(Ell(30, 48, 10, 8.5), "#4F86D6"),
+        Fill(Ell(30, 40, 6, 8), "#10142B"),
+        Fill(Ell(25, 35, 4, 4.5), "#FFFFFF"),
+        Stroke(Seg(6, 18, 54, 34), Lash, 6),
+        Stroke(Seg(7, 17, 1.5, 12), Lash, 4)
+    });
+
+    // ---- Human eyes: a 64 x 40 box ----
+
+    private static FaceVariant HumanEye(string name, string deep, string mid, double up = 15, double down = 11, double iris = 9)
+    {
+        var layers = new List<ShapeLayer>
+        {
+            Fill(Ell(32, 20, iris, iris), deep),
+            Fill(Ell(32, 22, iris * 0.72, iris * 0.66), mid),
+            Fill(Ell(32, 20.5, iris * 0.38, iris * 0.38), "#101018"),
+            Fill(Ell(28.5, 16.5, 2.2, 2.2), "#FFFFFF"),
+            Fill(Ell(36, 24, 1.1, 1.1), "#FFFFFF", 0.8),
+            Fill(Ell(58.5, 21, 2.2, 2.6), "#E8A9A0", 0.8),
+            Stroke(LidBottom(3, 61, 21, down), "#7B5E57", 1.4, 0.7),
+            Stroke(FaceParts.Curve(10, 8, 54, 8, -4), "#8A6A60", 1.4, 0.6),
+            Stroke(LidTop(3, 61, 21, up), "#2E2326", 4),
+            Stroke(Seg(4, 20, 0.5, 17), "#2E2326", 2.8)
+        };
+        return new FaceVariant(name, FaceParts.Almond(3, 61, 21, up, down), true, "#FBF7F4", null, 0, layers.ToArray());
+    }
+
+    private static FaceVariant HumanHalf() => new("Half", FaceParts.Almond(3, 61, 21, 5, 11), true, "#FBF7F4", null, 0, new[]
+    {
+        Fill(FaceParts.DShape(23.5, 40.5, 18, 28), "#2F5B86"),
+        Fill(Ell(32, 25, 5, 3.4), "#6FA8D6"),
+        Fill(Ell(32, 23, 3, 3.2), "#101018"),
+        Fill(Ell(28.5, 21.5, 1.8, 1.6), "#FFFFFF"),
+        Stroke(LidBottom(3, 61, 21, 11), "#7B5E57", 1.4, 0.7),
+        Stroke(LidTop(3, 61, 21, 5), "#2E2326", 4.5),
+        Stroke(Seg(4, 20, 0.5, 17), "#2E2326", 2.8)
+    });
+
+    private static FaceVariant HumanClosed() => new("Closed", FaceParts.Curve(4, 18, 60, 18, 11), false, null, "#2E2326", 3.6, new[]
+    {
+        Stroke(Seg(6, 21, 2, 25), "#2E2326", 2.4),
+        Stroke(Seg(14, 25, 11, 30), "#2E2326", 2.2),
+        Stroke(FaceParts.Curve(10, 8, 54, 8, -3), "#8A6A60", 1.4, 0.6)
+    });
+
+    // ---- Cat eyes: a 64 x 40 box ----
+
+    private static FaceVariant CatEye(string name, string baseColour, string mid, string glow, double up = 17, double down = 14, double slit = 4.2, bool round = false)
+    {
+        var innerUp = up * 0.7;
+        var innerDown = down * 0.7;
+        var layers = new List<ShapeLayer>
+        {
+            Fill(FaceParts.Almond(8, 56, 20, innerUp, innerDown), mid),
+            Fill(FaceParts.Almond(16, 48, 22, innerUp * 0.5, innerDown * 0.4), glow, 0.6),
+            round ? Fill(Ell(32, 20, 8, 9.5), "#12130E") : Fill(Ell(32, 20, slit, Math.Min(10.3, (up + down) * 0.33)), "#12130E"),
+            Fill(Ell(26, 14.5, 3.2, 2.6), "#FFFFFF"),
+            Fill(Ell(38, 26, 1.5, 1.5), "#FFFFFF", 0.85),
+            Stroke(LidTop(3, 61, 20, up), "#1E1A14", 4),
+            Stroke(Seg(4.5, 19, 1.5, 15.5), "#1E1A14", 3)
+        };
+        return new FaceVariant(name, FaceParts.Almond(3, 61, 20, up, down), true, baseColour, null, 0, layers.ToArray());
+    }
+
+    // ---- Brows ----
+
+    private static FaceVariant Brows(string name, double x0, double y0, double x1, double y1, double arch, double thick, string colour) =>
+        new(name, Brow(x0, y0, x1, y1, arch, thick), true, colour, null, 0);
+
+    // ---- Mouths ----
+
+    private static PathNode[] Lips(double lift) => new[]
+    {
+        new PathNode(3, 20 - lift, 8, 8, 8, -7), new PathNode(22, 11, -7, 2, 5, 0), new PathNode(35, 14.5, -5, -1, 5, -1),
+        new PathNode(48, 11, -5, 0, 7, 2), new PathNode(67, 20 - lift, -8, -7, -8, 9), new PathNode(35, 31 - lift * 0.3, 17, 0, -17, 0)
+    };
+
+    private static FaceVariant LipsMouth(string name, double lift)
+    {
+        var upper = new[]
+        {
+            new PathNode(3, 20 - lift, 12, 1.5, 8, -7), new PathNode(22, 11, -7, 2, 5, 0), new PathNode(35, 14.5, -5, -1, 5, -1),
+            new PathNode(48, 11, -5, 0, 7, 2), new PathNode(67, 20 - lift, -8, -7, -12, 1.5), new PathNode(35, 21.5, 12, 0, -12, 0)
+        };
+        var seam = new[] { new PathNode(3, 20 - lift, 0, 0, 12, 1.5), new PathNode(35, 21.5, -12, 0, 12, 0), new PathNode(67, 20 - lift, -12, 1.5, 0, 0) };
+        return new FaceVariant(name, Lips(lift), true, "#D2737E", null, 0, new[]
+        {
+            Fill(upper, "#B25863"),
+            Fill(Ell(35, 26, 9, 2.2), "#FFFFFF", 0.22),
+            Stroke(seam, "#7A3340", 1.8)
+        });
+    }
+
+    private static readonly PathNode[] OpenMouth =
+    {
+        new PathNode(5, 15, 0, 16, 14, 2), new PathNode(35, 17, -14, 0, 14, 0), new PathNode(65, 15, -14, 2, 0, 16), new PathNode(35, 35, 22, 0, -22, 0)
+    };
+
+    public static IReadOnlyList<FaceSet> Sets { get; } = new[]
+    {
+        // ---- Detailed Anime ----
+        new FaceSet("Eye", true, 60, 64, 0.23, 0.44, 0.26, new[]
+        {
+            AnimeEye("Open", "#2B4A8F", "#4F86D6", "#A5CFFF"),
+            AnimeEye("Green", "#1F6B4A", "#3FB07A", "#9BE8C0"),
+            AnimeEye("Violet", "#5A3A9A", "#9A6FE0", "#D6BFFF"),
+            AnimeEye("Amber", "#8A4B12", "#E08A2B", "#FFD08A"),
+            AnimeEye("Sparkle", "#2B4A8F", "#4F86D6", "#A5CFFF", sparkle: true),
+            AnimeSurprised(), AnimeHalf(), AnimeHappy(), AnimeClosed(), AnimeAngry()
+        }, "Detailed Anime"),
+        new FaceSet("Brow", true, 50, 20, 0.23, 0.22, 0.22, new[]
+        {
+            Brows("Neutral", 3, 11, 47, 11, 4, 4.5, BrowDark),
+            Brows("Raised", 3, 13, 47, 9, 5, 4.5, BrowDark),
+            Brows("Angry", 3, 7, 47, 15, 1.5, 5, BrowDark),
+            Brows("Worried", 3, 14, 47, 7, 2.5, 4.5, BrowDark),
+            Brows("Flat", 3, 11, 47, 11, 0.5, 4, BrowDark)
+        }, "Detailed Anime"),
+        new FaceSet("Nose", false, 16, 12, 0, 0.58, 0.04, new[]
+        {
+            new FaceVariant("Dot", Ell(8, 6, 3, 2.2), true, "#C98B80", null, 0),
+            new FaceVariant("Tick", FaceParts.Curve(3, 5, 13, 5, 3), false, null, "#C98B80", 1.6)
+        }, "Detailed Anime"),
+        new FaceSet("Mouth", false, 56, 36, 0, 0.74, 0.24, new[]
+        {
+            new FaceVariant("Smile", FaceParts.Curve(10, 12, 46, 12, 12), false, null, "#8A3F4A", 3.2, new[] { Stroke(Seg(10, 12, 7, 9), "#8A3F4A", 2.5), Stroke(Seg(46, 12, 49, 9), "#8A3F4A", 2.5) }),
+            new FaceVariant("Open", FaceParts.DShape(8, 48, 8, 30), true, "#B8394F", "#6E2234", 2.2, new[]
+            {
+                Fill(Ell(28, 24.5, 8.5, 4), "#F08A9B"),
+                Fill(new[] { new PathNode(11, 9), new PathNode(45, 9), new PathNode(42, 14), new PathNode(14, 14) }, "#FFFFFF")
+            }),
+            new FaceVariant("Grin", FaceParts.DShape(6, 50, 8, 28), true, "#B8394F", "#6E2234", 2.2, new[]
+            {
+                Fill(Ell(28, 23.5, 9, 3.5), "#F08A9B"),
+                Fill(new[] { new PathNode(9, 9), new PathNode(47, 9), new PathNode(44, 16), new PathNode(12, 16) }, "#FFFFFF")
+            }),
+            new FaceVariant("Cat", new[]
+            {
+                new PathNode(6, 10, 0, 0, 2, 7), new PathNode(17, 24, -6, 0, 6, 0), new PathNode(28, 10, -3, 7, 3, 7),
+                new PathNode(39, 24, -6, 0, 6, 0), new PathNode(50, 10, -2, 7, 0, 0)
+            }, false, null, "#8A3F4A", 3, new[] { Stroke(Seg(28, 2, 28, 10), "#8A3F4A", 2.5) }),
+            new FaceVariant("Surprised", Ell(28, 20, 6.5, 9.5), true, "#B8394F", "#6E2234", 2.2, new[] { Fill(Ell(28, 26, 4.5, 3), "#F08A9B") }),
+            new FaceVariant("Pout", Ell(28, 18, 8, 4.5), true, "#E0707F", "#8A3F4A", 2, new[] { Stroke(Seg(22, 18, 34, 18), "#8A3F4A", 1.6) }),
+            new FaceVariant("Flat", FaceParts.Curve(14, 18, 42, 18, 1), false, null, "#8A3F4A", 3)
+        }, "Detailed Anime"),
+
+        // ---- Detailed Human ----
+        new FaceSet("Eye", true, 64, 40, 0.22, 0.42, 0.25, new[]
+        {
+            HumanEye("Blue", "#2F5B86", "#6FA8D6"),
+            HumanEye("Green", "#2F6B4B", "#6DB48A"),
+            HumanEye("Brown", "#4A2E1B", "#8C5A34"),
+            HumanEye("Hazel", "#5B4A1E", "#B59A4B"),
+            HumanEye("Wide", "#2F5B86", "#6FA8D6", 18, 14, 7.6),
+            HumanHalf(), HumanClosed()
+        }, "Detailed Human"),
+        new FaceSet("Brow", true, 56, 20, 0.22, 0.28, 0.26, new[]
+        {
+            Brows("Neutral", 3, 12, 53, 12, 5, 5.5, "#3B2A24"),
+            Brows("Raised", 3, 14, 53, 9, 6, 5.5, "#3B2A24"),
+            Brows("Angry", 3, 7, 53, 16, 1.5, 6, "#3B2A24"),
+            Brows("Worried", 3, 15, 53, 8, 3, 5.5, "#3B2A24"),
+            Brows("Flat", 3, 12, 53, 12, 0.5, 5, "#3B2A24")
+        }, "Detailed Human"),
+        new FaceSet("Nose", false, 36, 34, 0, 0.58, 0.12, new[]
+        {
+            new FaceVariant("Soft", new[] { new PathNode(16, 3, 0, 0, 0, 6), new PathNode(12, 21, 0, -6, 0, 0) }, false, null, "#C48B7C", 2.2, new[]
+            {
+                Fill(Ell(12.5, 25, 3.4, 2.2), "#8A4F46", 0.75),
+                Fill(Ell(23.5, 25, 3.4, 2.2), "#8A4F46", 0.75),
+                Stroke(FaceParts.Curve(11, 28, 25, 28, 3), "#C48B7C", 1.6, 0.8)
+            }),
+            new FaceVariant("Button", Ell(18, 22, 10, 8), true, "#EDB7A3", null, 0, new[]
+            {
+                Fill(Ell(14.5, 25, 2.4, 1.6), "#8A4F46", 0.7), Fill(Ell(21.5, 25, 2.4, 1.6), "#8A4F46", 0.7), Fill(Ell(15, 19, 3, 2), "#FFFFFF", 0.35)
+            }),
+            new FaceVariant("Line", new[] { new PathNode(17, 4, 0, 0, 0, 7), new PathNode(13, 22), new PathNode(20, 26, -3, 0, 3, 0) }, false, null, "#B77F72", 2.4)
+        }, "Detailed Human"),
+        new FaceSet("Mouth", false, 70, 40, 0, 0.74, 0.3, new[]
+        {
+            LipsMouth("Neutral", 0), LipsMouth("Smile", 5), LipsMouth("Frown", -4),
+            new FaceVariant("Teeth", OpenMouth, true, "#4E1824", "#8E3B48", 2, new[]
+            {
+                Fill(new[] { new PathNode(9, 16), new PathNode(61, 16), new PathNode(58, 24), new PathNode(12, 24) }, "#FFFFFF"),
+                Fill(Ell(35, 30.5, 12, 3.6), "#E5808F"),
+                Stroke(new[] { new PathNode(5, 15, 0, 0, 14, 2), new PathNode(35, 17, -14, 0, 14, 0), new PathNode(65, 15, -14, 2, 0, 0) }, "#C96A74", 4.2)
+            }),
+            new FaceVariant("Oh", Ell(35, 21, 8, 10.5), true, "#4E1824", null, 0, new[] { Fill(Ell(35, 26, 5, 3), "#E5808F"), Ring(Ell(35, 21, 9.2, 11.7), "#C96A74", 3.2) })
+        }, "Detailed Human"),
+
+        // ---- Detailed Cat ----
+        new FaceSet("Eye", true, 64, 40, 0.22, 0.42, 0.25, new[]
+        {
+            CatEye("Green", "#6E9A2B", "#B5D94B", "#EEF7A0"),
+            CatEye("Amber", "#B8741A", "#F0B43C", "#FFE08A"),
+            CatEye("Blue", "#3A7CA5", "#79BCE6", "#CDEBFF"),
+            CatEye("Round", "#6E9A2B", "#B5D94B", "#EEF7A0", round: true),
+            CatEye("Narrow", "#6E9A2B", "#B5D94B", "#EEF7A0", 9, 8, 2.4),
+            new FaceVariant("Happy", FaceParts.Curve(5, 26, 59, 26, -18), false, null, "#1E1A14", 5, new[] { Stroke(Seg(6, 25, 1, 20), "#1E1A14", 3) }),
+            new FaceVariant("Closed", FaceParts.Curve(5, 16, 59, 16, 10), false, null, "#1E1A14", 4.5, new[] { Stroke(Seg(8, 19, 3, 24), "#1E1A14", 2.6) })
+        }, "Detailed Cat"),
+        new FaceSet("Nose", false, 40, 32, 0, 0.56, 0.12, new[]
+        {
+            CatNose("Pink", "#E58A97"), CatNose("Peach", "#F2B49B"), CatNose("Dark", "#4A3A3F")
+        }, "Detailed Cat")
+    };
+
+    private static FaceVariant CatNose(string name, string colour) => new(name, new[]
+    {
+        new PathNode(4, 10, 0, 3, 2, -7), new PathNode(36, 10, -2, -7, 0, 3), new PathNode(20, 26, 8, -6, -8, -6)
+    }, true, colour, null, 0, new[]
+    {
+        Fill(Ell(13, 9, 4.5, 2), "#FFFFFF", 0.4),
+        Stroke(Seg(20, 26, 20, 31), "#8A4B55", 1.8)
+    });
+}

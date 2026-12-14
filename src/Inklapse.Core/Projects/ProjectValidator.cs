@@ -181,6 +181,20 @@ public static class ProjectValidator
             !IsValidLabel(item.SwapSet) || !double.IsFinite(item.TaperStart) || !double.IsFinite(item.TaperEnd) || item.TaperStart is < 0 or > 1 || item.TaperEnd is < 0 or > 1 ||
             item.Nodes.Any(n => n == null || !Finite(n.X, 8192) || !Finite(n.Y, 8192) || !Finite(n.InX, 8192) || !Finite(n.InY, 8192) || !Finite(n.OutX, 8192) || !Finite(n.OutY, 8192)))
             throw Invalid("Invalid shape object.");
+        if (item.Layers != null && (item.Layers.Length > MaxShapeLayers || item.Layers.Any(layer => !IsValidLayer(layer))))
+            throw Invalid("Invalid shape layer.");
+    }
+
+    private const int MaxShapeLayers = 24;
+
+    private static bool IsValidLayer(ShapeLayer? layer)
+    {
+        static bool Finite(double value) => double.IsFinite(value) && Math.Abs(value) <= 8192;
+        return layer?.Nodes != null && layer.Nodes.Length is >= 2 and <= MaxShapeNodes && (layer.Fill != null || layer.Stroke != null) &&
+            (layer.Fill == null || HexColor.IsValid(layer.Fill)) && (layer.Stroke == null || HexColor.IsValid(layer.Stroke)) &&
+            double.IsFinite(layer.StrokeWidth) && layer.StrokeWidth is >= 0 and <= 100 && (layer.Stroke == null || layer.StrokeWidth >= 0.1) &&
+            double.IsFinite(layer.Opacity) && layer.Opacity is >= 0 and <= 1 &&
+            layer.Nodes.All(n => n != null && Finite(n.X) && Finite(n.Y) && Finite(n.InX) && Finite(n.InY) && Finite(n.OutX) && Finite(n.OutY));
     }
 
     private const int MaxDrawingStrokes = 5_000;

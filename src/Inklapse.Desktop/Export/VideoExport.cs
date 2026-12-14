@@ -328,19 +328,20 @@ public static class VideoExport
         }
 
         /// <summary>Draws a Bezier shape: its path in the object's own space scaled to the box, filled and then outlined.</summary>
-        private static SKPath ShapePath(CanvasObject item)
+        private static SKPath ShapePath(CanvasObject item) => PathOf(item.Nodes!, item.PathClosed);
+
+        private static SKPath PathOf(PathNode[] nodes, bool closed)
         {
-            var nodes = item.Nodes!;
             var path = new SKPath();
             path.MoveTo((float)nodes[0].X, (float)nodes[0].Y);
-            for (var s = 0; s < BezierShapes.SegmentCount(nodes, item.PathClosed); s++)
+            for (var s = 0; s < BezierShapes.SegmentCount(nodes, closed); s++)
             {
                 var a = nodes[s];
                 var b = nodes[(s + 1) % nodes.Length];
                 if (a.OutX == 0 && a.OutY == 0 && b.InX == 0 && b.InY == 0) path.LineTo((float)b.X, (float)b.Y);
                 else path.CubicTo((float)(a.X + a.OutX), (float)(a.Y + a.OutY), (float)(b.X + b.InX), (float)(b.Y + b.InY), (float)b.X, (float)b.Y);
             }
-            if (item.PathClosed) path.Close();
+            if (closed) path.Close();
             return path;
         }
 
@@ -381,6 +382,28 @@ public static class VideoExport
                 paint.StrokeCap = SKStrokeCap.Round;
                 surface.DrawPath(path, paint);
             }
+            if (item.Layers != null)
+                foreach (var layer in item.Layers)
+                {
+                    using var layerPath = PathOf(layer.Nodes, layer.Closed);
+                    var alpha = (byte)Math.Clamp(Math.Round(layer.Opacity * 255), 0, 255);
+                    if (layer.Fill != null)
+                    {
+                        paint.Style = SKPaintStyle.Fill;
+                        paint.Color = SKColor.Parse(layer.Fill).WithAlpha(alpha);
+                        paint.PathEffect = null;
+                        surface.DrawPath(layerPath, paint);
+                    }
+                    if (layer.Stroke != null && layer.StrokeWidth > 0)
+                    {
+                        paint.Style = SKPaintStyle.Stroke;
+                        paint.Color = SKColor.Parse(layer.Stroke).WithAlpha(alpha);
+                        paint.StrokeWidth = (float)layer.StrokeWidth;
+                        paint.StrokeJoin = SKStrokeJoin.Round;
+                        paint.StrokeCap = SKStrokeCap.Round;
+                        surface.DrawPath(layerPath, paint);
+                    }
+                }
             surface.Restore();
         }
 

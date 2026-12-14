@@ -103,6 +103,21 @@ public sealed partial class DrawingCanvas
             var fill = part.FillColor == null ? null : new SolidColorBrush(Color.Parse(part.FillColor), 0.65);
             var pen = part.StrokeColor == null ? null : new Pen(new SolidColorBrush(Color.Parse(part.StrokeColor), 0.65), Math.Max(1, part.StrokeWidth * Scale), lineCap: PenLineCap.Round);
             context.DrawGeometry(fill, pen, geometry);
+            foreach (var layer in part.Layers ?? Array.Empty<ShapeLayer>())
+            {
+                var layerPoints = BezierShapes.Flatten(layer.Nodes, layer.Closed);
+                if (layerPoints.Count < 2) continue;
+                var layerGeometry = new StreamGeometry();
+                using (var g = layerGeometry.Open())
+                {
+                    g.BeginFigure(new Point(page.X + (part.X + layerPoints[0].X) * Scale, page.Y + (part.Y + layerPoints[0].Y) * Scale), layer.Fill != null);
+                    foreach (var p in layerPoints.Skip(1)) g.LineTo(new Point(page.X + (part.X + p.X) * Scale, page.Y + (part.Y + p.Y) * Scale));
+                    g.EndFigure(layer.Closed);
+                }
+                var layerFill = layer.Fill == null ? null : new SolidColorBrush(Color.Parse(layer.Fill), 0.65 * layer.Opacity);
+                var layerPen = layer.Stroke == null ? null : new Pen(new SolidColorBrush(Color.Parse(layer.Stroke), 0.65 * layer.Opacity), Math.Max(1, layer.StrokeWidth * Scale), lineCap: PenLineCap.Round);
+                context.DrawGeometry(layerFill, layerPen, layerGeometry);
+            }
         }
     }
 }

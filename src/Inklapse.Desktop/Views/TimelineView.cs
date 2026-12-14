@@ -674,6 +674,22 @@ public sealed class TimelineView : Grid
                 }
                 var pen = item.StrokeColor != null ? new Pen(Brush.Parse(item.StrokeColor), Math.Max(0.6, item.StrokeWidth * Math.Sqrt(kx * ky)), lineJoin: PenLineJoin.Round, lineCap: PenLineCap.Round) : null;
                 context.DrawGeometry(item.FillColor != null ? Brush.Parse(item.FillColor) : null, pen, geometry);
+                if (item.Layers != null)
+                    foreach (var layer in item.Layers)
+                    {
+                        var layerPoints = BezierShapes.Flatten(layer.Nodes, layer.Closed);
+                        if (layerPoints.Count < 2) continue;
+                        var layerGeometry = new StreamGeometry();
+                        using (var path = layerGeometry.Open())
+                        {
+                            path.BeginFigure(new Point(rect.X + layerPoints[0].X * kx, rect.Y + layerPoints[0].Y * ky), layer.Fill != null);
+                            foreach (var p in layerPoints.Skip(1)) path.LineTo(new Point(rect.X + p.X * kx, rect.Y + p.Y * ky));
+                            path.EndFigure(layer.Closed);
+                        }
+                        var layerPen = layer.Stroke != null ? new Pen(Brush.Parse(layer.Stroke), Math.Max(0.6, layer.StrokeWidth * Math.Sqrt(kx * ky)), lineJoin: PenLineJoin.Round, lineCap: PenLineCap.Round) : null;
+                        using (context.PushOpacity(layer.Opacity))
+                            context.DrawGeometry(layer.Fill != null ? Brush.Parse(layer.Fill) : null, layerPen, layerGeometry);
+                    }
             }
             else if (item.Kind == ObjectKinds.Drawing && item.Strokes != null && item.Styles != null && item.SourceWidth > 0 && item.SourceHeight > 0)
             {

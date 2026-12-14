@@ -545,6 +545,13 @@ public sealed partial class DrawingCanvas : Control
                 {
                     if (tapered) context.DrawGeometry(Brush.Parse(item.StrokeColor!), null, TaperGeometryOf(item));
                     else context.DrawGeometry(brush, pen, ShapeGeometryOf(item));
+                    if (item.Layers != null)
+                        foreach (var layer in item.Layers)
+                        {
+                            using (context.PushOpacity(layer.Opacity))
+                                context.DrawGeometry(layer.Fill != null ? Brush.Parse(layer.Fill) : null,
+                                    layer.Stroke != null ? new Pen(Brush.Parse(layer.Stroke), layer.StrokeWidth, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round) : null, LayerGeometry(layer));
+                        }
                 }
             }
         }
@@ -585,6 +592,26 @@ public sealed partial class DrawingCanvas : Control
         taperCache[item.Id] = (item.Nodes!, item.TaperStart, item.TaperEnd, item.StrokeWidth, geometry);
         return geometry;
     }
+
+    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<ShapeLayer, StreamGeometry> layerCache = new();
+
+    /// <summary>The geometry of a shape layer, kept for as long as the layer exists.</summary>
+    private StreamGeometry LayerGeometry(ShapeLayer layer) => layerCache.GetValue(layer, key =>
+    {
+        var geometry = new StreamGeometry();
+        var nodes = key.Nodes;
+        using var path = geometry.Open();
+        path.BeginFigure(new Point(nodes[0].X, nodes[0].Y), true);
+        for (var s = 0; s < BezierShapes.SegmentCount(nodes, key.Closed); s++)
+        {
+            var a = nodes[s];
+            var b = nodes[(s + 1) % nodes.Length];
+            if (a.OutX == 0 && a.OutY == 0 && b.InX == 0 && b.InY == 0) path.LineTo(new Point(b.X, b.Y));
+            else path.CubicBezierTo(new Point(a.X + a.OutX, a.Y + a.OutY), new Point(b.X + b.InX, b.Y + b.InY), new Point(b.X, b.Y));
+        }
+        path.EndFigure(key.Closed);
+        return geometry;
+    });
 
     private readonly Dictionary<Guid, (PathNode[] Source, bool Closed, StreamGeometry Geometry)> shapeCache = new();
 

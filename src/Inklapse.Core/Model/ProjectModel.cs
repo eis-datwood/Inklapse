@@ -9,6 +9,9 @@ public sealed record InkPoint(double X, double Y);
 /// </summary>
 public sealed record PathNode(double X, double Y, double InX = 0, double InY = 0, double OutX = 0, double OutY = 0);
 
+/// <summary>An extra path painted over a shape's own, in the same space (the iris, pupil and highlights of an eye). <c>Opacity</c> fades just this layer.</summary>
+public sealed record ShapeLayer(PathNode[] Nodes, bool Closed, string? Fill, string? Stroke, double StrokeWidth, double Opacity = 1);
+
 /// <summary>Colour, width and brush behaviour of one stroke. <c>Brush</c> is null for the plain vector pen.</summary>
 /// <summary>
 /// Colour, width and brush behaviour of one stroke. <c>Brush</c> is null for the plain vector pen. <c>Name</c> and <c>Group</c> are only labels for the
@@ -92,7 +95,7 @@ public sealed record CanvasObject(Guid Id, string Kind, double X, double Y, doub
     ObjectTween[]? Tweens = null, Guid? Parent = null, double? PivotX = null, double? PivotY = null, double Opacity = 1,
     InkPoint[][]? Strokes = null, InkStyle[]? Styles = null, double SourceWidth = 0, double SourceHeight = 0,
     PathNode[]? Nodes = null, bool PathClosed = false, string? FillColor = null, string? StrokeColor = null, double StrokeWidth = 0, string? SwapSet = null,
-    bool ClipToParent = false, double TaperStart = 1, double TaperEnd = 1, bool Hidden = false);
+    bool ClipToParent = false, double TaperStart = 1, double TaperEnd = 1, bool Hidden = false, ShapeLayer[]? Layers = null);
 
 /// <summary>What one layer holds on one frame (or, for a shared layer, on every frame): strokes with their styles, and objects.</summary>
 public sealed record LayerContent(InkPoint[][] Strokes, InkStyle[] Styles, CanvasObject[] Objects);

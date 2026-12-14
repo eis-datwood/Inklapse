@@ -14,7 +14,12 @@ public class FacePartTests
             foreach (var variant in set.Variants)
             {
                 var (left, top, right, bottom) = BezierShapes.Bounds(variant.Nodes, variant.Closed, variant.StrokeWidth);
-                Assert.True(left >= -1 && top >= -1 && right <= set.Width + 1 && bottom <= set.Height + 1, $"{set.Name} {variant.Name}");
+                Assert.True(left >= -1 && top >= -1 && right <= set.Width + 1 && bottom <= set.Height + 1, $"{set.Style} {set.Name} {variant.Name}");
+                foreach (var layer in variant.Layers ?? Array.Empty<ShapeLayer>())
+                {
+                    var (l, t, r, b) = BezierShapes.Bounds(layer.Nodes, layer.Closed, layer.Stroke == null ? 0 : layer.StrokeWidth);
+                    Assert.True(l >= -2 && t >= -2 && r <= set.Width + 2 && b <= set.Height + 2, $"{set.Style} {set.Name} {variant.Name} layer {l:0.0},{t:0.0},{r:0.0},{b:0.0} (box {set.Width}x{set.Height})");
+                }
             }
     }
 

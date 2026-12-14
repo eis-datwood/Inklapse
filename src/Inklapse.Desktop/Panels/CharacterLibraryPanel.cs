@@ -4,6 +4,7 @@ using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Inklapse.Core.Animation;
+using Inklapse.Core.Model;
 
 namespace Inklapse.Desktop.Panels;
 
@@ -132,14 +133,34 @@ public sealed class CharacterLibraryPanel : Border
             foreach (var p in points.Skip(1)) g.LineTo(new Point(offsetX + p.X * scale, offsetY + p.Y * scale));
             g.EndFigure(variant.Closed);
         }
-        var path = new Avalonia.Controls.Shapes.Path
+        var card = new Grid { Width = Width, Height = Height };
+        card.Children.Add(new Avalonia.Controls.Shapes.Path
         {
             Data = geometry, Width = Width, Height = Height,
             Fill = variant.Fill == null ? null : Brush.Parse(variant.Fill),
             Stroke = variant.Stroke == null ? null : Brush.Parse(variant.Stroke),
             StrokeThickness = Math.Max(1, variant.StrokeWidth * scale), StrokeLineCap = PenLineCap.Round, StrokeJoin = PenLineJoin.Round
-        };
-        return new Border { Child = path, Background = Brush.Parse("#F2EFE9"), CornerRadius = new CornerRadius(5), Width = Width, Height = Height };
+        });
+        foreach (var layer in variant.Layers ?? Array.Empty<ShapeLayer>())
+        {
+            var layerPoints = Inklapse.Core.Tools.BezierShapes.Flatten(layer.Nodes, layer.Closed);
+            if (layerPoints.Count < 2) continue;
+            var layerGeometry = new StreamGeometry();
+            using (var g = layerGeometry.Open())
+            {
+                g.BeginFigure(new Point(offsetX + layerPoints[0].X * scale, offsetY + layerPoints[0].Y * scale), layer.Fill != null);
+                foreach (var p in layerPoints.Skip(1)) g.LineTo(new Point(offsetX + p.X * scale, offsetY + p.Y * scale));
+                g.EndFigure(layer.Closed);
+            }
+            card.Children.Add(new Avalonia.Controls.Shapes.Path
+            {
+                Data = layerGeometry, Width = Width, Height = Height, Opacity = layer.Opacity,
+                Fill = layer.Fill == null ? null : Brush.Parse(layer.Fill),
+                Stroke = layer.Stroke == null ? null : Brush.Parse(layer.Stroke),
+                StrokeThickness = Math.Max(0.6, layer.StrokeWidth * scale), StrokeLineCap = PenLineCap.Round, StrokeJoin = PenLineJoin.Round
+            });
+        }
+        return new Border { Child = card, Background = Brush.Parse("#F2EFE9"), CornerRadius = new CornerRadius(5), Width = Width, Height = Height };
     }
 
     /// <summary>Controls that flow onto more lines when the panel is narrow.</summary>
