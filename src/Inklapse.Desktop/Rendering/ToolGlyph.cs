@@ -18,6 +18,8 @@ public sealed class ToolGlyph : Control
         switch (Tool)
         {
             case DrawingTool.Select: DrawSelect(context, pen); break;
+            case DrawingTool.Pen: DrawPenTool(context, pen); break;
+            case DrawingTool.NodeEdit: DrawNodeTool(context, pen); break;
             case DrawingTool.Marquee: context.DrawRectangle(null, DashedPen(), new Rect(P(4, 5), P(20, 19))); break;
             case DrawingTool.EllipticalMarquee: context.DrawEllipse(null, DashedPen(), P(12, 12), 9, 7); break;
             case DrawingTool.VerticalText: DrawTextTool(context, pen, vertical: true); break;
@@ -69,6 +71,43 @@ public sealed class ToolGlyph : Control
     private Point P(double px, double py) => new((Bounds.Width - 24) / 2 + px, (Bounds.Height - 24) / 2 + py);
 
     private static Pen DashedPen() => new(Ink, 1.6, dashStyle: DashStyle.Dash);
+
+    /// <summary>A pen nib: the tapered body, the split and the round eye.</summary>
+    private void DrawPenTool(DrawingContext context, Pen pen)
+    {
+        var nib = new StreamGeometry();
+        using (var path = nib.Open())
+        {
+            path.BeginFigure(P(12, 3), false);
+            path.LineTo(P(18, 12));
+            path.LineTo(P(15, 19));
+            path.LineTo(P(9, 19));
+            path.LineTo(P(6, 12));
+            path.EndFigure(true);
+        }
+        context.DrawGeometry(null, pen, nib);
+        context.DrawLine(pen, P(12, 12), P(12, 19));
+        context.DrawEllipse(Ink, null, P(12, 11), 1.6, 1.6);
+        context.DrawLine(pen, P(8, 21), P(16, 21));
+    }
+
+    /// <summary>A hollow arrow pointing at a node: the direct selection tool.</summary>
+    private void DrawNodeTool(DrawingContext context, Pen pen)
+    {
+        var arrow = new StreamGeometry();
+        using (var path = arrow.Open())
+        {
+            path.BeginFigure(P(6, 3), false);
+            path.LineTo(P(6, 18));
+            path.LineTo(P(10, 14));
+            path.LineTo(P(13, 21));
+            path.LineTo(P(15.5, 20));
+            path.LineTo(P(12.5, 13));
+            path.LineTo(P(18, 13));
+            path.EndFigure(true);
+        }
+        context.DrawGeometry(null, pen, arrow);
+    }
 
     private void DrawSelect(DrawingContext context, Pen pen)
     {

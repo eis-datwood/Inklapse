@@ -48,6 +48,16 @@ public class DrawingObjectTests
         Assert.Equal(centre.Item2, y, 6);
     }
 
+    [Fact]
+    public void A_page_point_maps_into_the_object_and_back()
+    {
+        var item = Lifted() with { Width = 200, Height = 150, Rotation = 33 };
+        var (px, py) = DrawingObjects.ToPage(item, 40, 25);
+        var (lx, ly) = DrawingObjects.ToLocal(item, px, py);
+        Assert.Equal(40, lx, 6);
+        Assert.Equal(25, ly, 6);
+    }
+
     private static ProjectFile ProjectWith(CanvasObject item) =>
         new(1, 1280, 720, 12, new[] { Array.Empty<InkPoint[]>() }, FrameObjects: new[] { new[] { item } });
 

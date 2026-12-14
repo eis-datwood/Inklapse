@@ -294,7 +294,45 @@ public static class VideoExport
                 for (var i = 0; i < item.Strokes.Length; i++) DrawStroke(item.Strokes[i], item.Styles[i]);
                 surface.Restore();
             }
+            else if (item.Kind == ObjectKinds.Shape && item.Nodes != null && item.SourceWidth > 0 && item.SourceHeight > 0)
+                DrawShapeObject(item, rect);
             if (item.Opacity < 0.999) surface.Restore();
+            surface.Restore();
+        }
+
+        /// <summary>Draws a Bezier shape: its path in the object's own space scaled to the box, filled and then outlined.</summary>
+        private void DrawShapeObject(CanvasObject item, SKRect rect)
+        {
+            var nodes = item.Nodes!;
+            using var path = new SKPath();
+            path.MoveTo((float)nodes[0].X, (float)nodes[0].Y);
+            for (var s = 0; s < BezierShapes.SegmentCount(nodes, item.PathClosed); s++)
+            {
+                var a = nodes[s];
+                var b = nodes[(s + 1) % nodes.Length];
+                if (a.OutX == 0 && a.OutY == 0 && b.InX == 0 && b.InY == 0) path.LineTo((float)b.X, (float)b.Y);
+                else path.CubicTo((float)(a.X + a.OutX), (float)(a.Y + a.OutY), (float)(b.X + b.InX), (float)(b.Y + b.InY), (float)b.X, (float)b.Y);
+            }
+            if (item.PathClosed) path.Close();
+            surface.Save();
+            surface.Translate(rect.Left, rect.Top);
+            surface.Scale(rect.Width / (float)item.SourceWidth, rect.Height / (float)item.SourceHeight);
+            if (item.FillColor != null)
+            {
+                paint.Style = SKPaintStyle.Fill;
+                paint.Color = SKColor.Parse(item.FillColor);
+                paint.PathEffect = null;
+                surface.DrawPath(path, paint);
+            }
+            if (item.StrokeColor != null && item.StrokeWidth > 0)
+            {
+                paint.Style = SKPaintStyle.Stroke;
+                paint.Color = SKColor.Parse(item.StrokeColor);
+                paint.StrokeWidth = (float)item.StrokeWidth;
+                paint.StrokeJoin = SKStrokeJoin.Round;
+                paint.StrokeCap = SKStrokeCap.Round;
+                surface.DrawPath(path, paint);
+            }
             surface.Restore();
         }
 

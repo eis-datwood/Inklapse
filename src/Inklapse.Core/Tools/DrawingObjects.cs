@@ -52,6 +52,21 @@ public static class DrawingObjects
         return (cx + dx * Math.Cos(angle) - dy * Math.Sin(angle), cy + dx * Math.Sin(angle) + dy * Math.Cos(angle));
     }
 
+    /// <summary>Where a page point lands in the object's own space: the reverse of <see cref="ToPage"/>.</summary>
+    public static (double X, double Y) ToLocal(CanvasObject item, double x, double y)
+    {
+        if (item.Rotation != 0)
+        {
+            var cx = item.X + item.Width / 2;
+            var cy = item.Y + item.Height / 2;
+            var angle = -item.Rotation * Math.PI / 180;
+            var dx = x - cx;
+            var dy = y - cy;
+            (x, y) = (cx + dx * Math.Cos(angle) - dy * Math.Sin(angle), cy + dx * Math.Sin(angle) + dy * Math.Cos(angle));
+        }
+        return ((x - item.X) * item.SourceWidth / Math.Max(1e-9, item.Width), (y - item.Y) * item.SourceHeight / Math.Max(1e-9, item.Height));
+    }
+
     /// <summary>The object's strokes as page points (for putting them back on the layer as ordinary strokes), with line widths scaled with the object.</summary>
     public static (InkPoint[][] Strokes, InkStyle[] Styles) ToStrokes(CanvasObject item)
     {

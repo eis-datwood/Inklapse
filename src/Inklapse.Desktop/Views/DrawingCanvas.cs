@@ -319,6 +319,8 @@ public sealed partial class DrawingCanvas : Control
                 DrawItemSelection(context, page);
                 DrawGuides(context, page);
                 DrawZoomBand(context);
+                DrawPenPreview(context, page);
+                DrawNodeEdit(context, page);
                 if (SelectedObject is { } selected && selectedStrokes.Count == 0)
                 {
                     var rect = ObjectRect(selected, page);
@@ -529,7 +531,40 @@ public sealed partial class DrawingCanvas : Control
                 using (context.PushTransform(Matrix.CreateScale(item.Width / item.SourceWidth, item.Height / item.SourceHeight) * Matrix.CreateTranslation(rect.X, rect.Y)))
                     DrawStrokes(context, content, styles, source);
             }
+            else if (item.Kind == ObjectKinds.Shape && item.Nodes != null && item.SourceWidth > 0 && item.SourceHeight > 0)
+            {
+                // The path lives in the object's own space; scale that to the box. The outline is scaled with it.
+                var brush = item.FillColor != null ? Brush.Parse(item.FillColor) : null;
+                var pen = item.StrokeColor != null ? new Pen(Brush.Parse(item.StrokeColor), item.StrokeWidth, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round) : null;
+                using (context.PushTransform(Matrix.CreateScale(rect.Width / item.SourceWidth, rect.Height / item.SourceHeight) * Matrix.CreateTranslation(rect.X, rect.Y)))
+                    context.DrawGeometry(brush, pen, ShapeGeometryOf(item));
+            }
         }
+    }
+
+    private readonly Dictionary<Guid, (PathNode[] Source, bool Closed, StreamGeometry Geometry)> shapeCache = new();
+
+    /// <summary>The Avalonia geometry for a shape object's path, kept until its nodes change.</summary>
+    private StreamGeometry ShapeGeometryOf(CanvasObject item)
+    {
+        if (shapeCache.TryGetValue(item.Id, out var cached) && ReferenceEquals(cached.Source, item.Nodes) && cached.Closed == item.PathClosed) return cached.Geometry;
+        if (shapeCache.Count > 512) shapeCache.Clear();
+        var geometry = new StreamGeometry();
+        var nodes = item.Nodes!;
+        using (var path = geometry.Open())
+        {
+            path.BeginFigure(new Point(nodes[0].X, nodes[0].Y), item.FillColor != null);
+            for (var s = 0; s < BezierShapes.SegmentCount(nodes, item.PathClosed); s++)
+            {
+                var a = nodes[s];
+                var b = nodes[(s + 1) % nodes.Length];
+                if (a.OutX == 0 && a.OutY == 0 && b.InX == 0 && b.InY == 0) path.LineTo(new Point(b.X, b.Y));
+                else path.CubicBezierTo(new Point(a.X + a.OutX, a.Y + a.OutY), new Point(b.X + b.InX, b.Y + b.InY), new Point(b.X, b.Y));
+            }
+            path.EndFigure(item.PathClosed);
+        }
+        shapeCache[item.Id] = (nodes, item.PathClosed, geometry);
+        return geometry;
     }
 
     private readonly Dictionary<Guid, (InkPoint[][] Source, List<List<Point>> Strokes, List<InkStyle> Styles)> drawingCache = new();
@@ -773,6 +808,10 @@ public sealed partial class DrawingCanvas : Control
                 if (marqueeText != null && PointGrabsRegion(documentPoint)) { StartMarquee(e, documentPoint); return true; }
                 BeginTypeMask(documentPoint, Tool == DrawingTool.VerticalTextMask);
                 return true;
+            case DrawingTool.Pen:
+                return PressPen(e, documentPoint);
+            case DrawingTool.NodeEdit:
+                return PressNodeEdit(e, position, documentPoint);
             case DrawingTool.Select or DrawingTool.Text or DrawingTool.VerticalText:
                 PressObjectTool(e, position, documentPoint);
                 return true;
@@ -893,7 +932,7 @@ public sealed partial class DrawingCanvas : Control
     {
         base.OnPointerMoved(e);
         UpdateHoverFeedback(e);
-        if (MovePan(e) || MoveReplace(e) || MoveObjectDrag(e) || MoveItemDrag(e) || MoveEraser(e) || MoveZoomDrag(e) || MoveMarquee(e) || MoveGradient(e)) return;
+        if (MovePan(e) || MoveReplace(e) || MovePen(e) || MoveNodeEdit(e) || MoveObjectDrag(e) || MoveItemDrag(e) || MoveEraser(e) || MoveZoomDrag(e) || MoveMarquee(e) || MoveGradient(e)) return;
         if (activeStroke == null || e.Pointer != activePointer) return;
         var point = DocumentPoint(e.GetPosition(this));
         if (IsFreehand)
@@ -909,8 +948,9 @@ public sealed partial class DrawingCanvas : Control
     private void UpdateHoverFeedback(PointerEventArgs e)
     {
         var pointerPosition = e.GetPosition(this);
+        UpdatePenHover(e);
         // While something is being dragged (rotating, resizing, moving) the cursor stays as it was when the drag began.
-        if ((activeObjectPointer != null || itemDragPointer != null || marqueePointer != null || zoomPointer != null) && Tool is not (DrawingTool.Eraser or DrawingTool.BackgroundEraser)) return;
+        if ((activeObjectPointer != null || itemDragPointer != null || marqueePointer != null || zoomPointer != null || nodePointer != null || penPointer != null) && Tool is not (DrawingTool.Eraser or DrawingTool.BackgroundEraser)) return;
         if (Tool is DrawingTool.Eraser or DrawingTool.BackgroundEraser && !IsPlaying)
         {
             eraserPreview = Page.Contains(pointerPosition) ? DocumentPoint(pointerPosition) : null;
@@ -918,6 +958,8 @@ public sealed partial class DrawingCanvas : Control
         }
         else if (Tool == DrawingTool.Zoom && !IsPlaying) { Cursor = e.KeyModifiers.HasFlag(KeyModifiers.Alt) ? CursorFactory.ZoomOut : CursorFactory.ZoomIn; marqueeCursorSet = true; }
         else if (MarqueeToolActive && !IsPlaying) { Cursor = MarqueeCursor(pointerPosition); marqueeCursorSet = true; }
+        else if (Tool == DrawingTool.Pen && !IsPlaying) { Cursor = CursorOfType(StandardCursorType.Cross); marqueeCursorSet = true; }
+        else if (Tool == DrawingTool.NodeEdit && !IsPlaying) { Cursor = NodeEditCursor(pointerPosition) ?? CursorOfType(StandardCursorType.Arrow); marqueeCursorSet = true; }
         else if (marqueeCursorSet && Tool != DrawingTool.Select) { Cursor = null; marqueeCursorSet = false; }
         else if (Tool == DrawingTool.Select && !IsPlaying && ItemHandleCursor(pointerPosition) is { } handleCursor) Cursor = handleCursor;
         else if (Tool == DrawingTool.Select && !IsPlaying && SelectedObject is { } selected) Cursor = CursorOver(selected, pointerPosition);
@@ -1093,7 +1135,7 @@ public sealed partial class DrawingCanvas : Control
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
     {
         base.OnPointerReleased(e);
-        if (ReleasePan(e) || ReleaseReplace(e) || ReleaseObjectDrag(e) || ReleaseItemDrag(e) || ReleaseEraser(e) || ReleaseZoomDrag(e) || ReleaseMarquee(e) || ReleaseGradient(e)) return;
+        if (ReleasePan(e) || ReleaseReplace(e) || ReleasePen(e) || ReleaseNodeEdit(e) || ReleaseObjectDrag(e) || ReleaseItemDrag(e) || ReleaseEraser(e) || ReleaseZoomDrag(e) || ReleaseMarquee(e) || ReleaseGradient(e)) return;
         if (e.Pointer != activePointer || e.InitialPressMouseButton != MouseButton.Left) return;
         var point = DocumentPoint(e.GetPosition(this));
         if (activeStroke != null)
@@ -1528,7 +1570,7 @@ public sealed partial class DrawingCanvas : Control
         {
             if (currentObjects[i] is { Kind: ObjectKinds.Erase } mark && mark.EraseAfterStrokes > strokeIndex)
                 currentObjects[i] = mark with { EraseAfterStrokes = Math.Max(strokeIndex, mark.EraseAfterStrokes + delta) };
-            else if (currentObjects[i] is { Kind: ObjectKinds.Gradient or ObjectKinds.Image or ObjectKinds.Drawing, StackAfter: { } stack } layered && stack > strokeIndex && stack != ObjectKinds.InFront)
+            else if (currentObjects[i] is { Kind: ObjectKinds.Gradient or ObjectKinds.Image or ObjectKinds.Drawing or ObjectKinds.Shape, StackAfter: { } stack } layered && stack > strokeIndex && stack != ObjectKinds.InFront)
                 currentObjects[i] = layered with { StackAfter = Math.Max(strokeIndex, stack + delta) };
         }
     }

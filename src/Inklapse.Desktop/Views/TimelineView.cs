@@ -621,6 +621,21 @@ public sealed class TimelineView : Grid
             if (item.Kind is ObjectKinds.Image or ObjectKinds.Fill && item.PngBase64 != null) DrawImageItem(context, item, rect);
             else if (item.Kind == "Text") DrawTextItem(context, item, rect);
             else if (item.Kind == "Gradient") context.FillRectangle(GradientBrushes.For(item), rect);
+            else if (item.Kind == ObjectKinds.Shape && item.Nodes != null && item.SourceWidth > 0 && item.SourceHeight > 0)
+            {
+                var kx = rect.Width / item.SourceWidth;
+                var ky = rect.Height / item.SourceHeight;
+                var points = BezierShapes.Flatten(item.Nodes, item.PathClosed);
+                var geometry = new StreamGeometry();
+                using (var path = geometry.Open())
+                {
+                    path.BeginFigure(new Point(rect.X + points[0].X * kx, rect.Y + points[0].Y * ky), item.FillColor != null);
+                    foreach (var p in points.Skip(1)) path.LineTo(new Point(rect.X + p.X * kx, rect.Y + p.Y * ky));
+                    path.EndFigure(item.PathClosed);
+                }
+                var pen = item.StrokeColor != null ? new Pen(Brush.Parse(item.StrokeColor), Math.Max(0.6, item.StrokeWidth * Math.Sqrt(kx * ky)), lineJoin: PenLineJoin.Round, lineCap: PenLineCap.Round) : null;
+                context.DrawGeometry(item.FillColor != null ? Brush.Parse(item.FillColor) : null, pen, geometry);
+            }
             else if (item.Kind == ObjectKinds.Drawing && item.Strokes != null && item.Styles != null && item.SourceWidth > 0 && item.SourceHeight > 0)
             {
                 var kx = rect.Width / item.SourceWidth;

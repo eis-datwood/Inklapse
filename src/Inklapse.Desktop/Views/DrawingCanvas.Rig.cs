@@ -79,6 +79,58 @@ public sealed partial class DrawingCanvas
         context.DrawLine(new Pen(accent, 1.75), new Point(at.X, at.Y - 11), new Point(at.X, at.Y + 11));
     }
 
+    // ---- Swap sets: several drawings of one part (mouth shapes, eye directions, a head turn) of which one shows at a time ----
+
+    public bool CanShowSwapVariant => SelectedObject is { SwapSet: not null } && CanEditItems && !IsPlaying;
+
+    /// <summary>The swap sets used on this layer.</summary>
+    public IReadOnlyList<string> SwapSetNames => RiggableObjects.Select(item => item.SwapSet).Where(name => !string.IsNullOrEmpty(name)).Distinct().Select(name => name!).ToList();
+
+    /// <summary>Adds the selected drawing to a swap set. The first drawing of a set shows; later ones start hidden.</summary>
+    public void JoinSwapSet(string name)
+    {
+        name = name.Trim();
+        if (SelectedObject is not { } item || name.Length is 0 or > 100 || item.SwapSet == name) return;
+        var first = !currentObjects.Any(other => other.Id != item.Id && other.SwapSet == name);
+        FinishStroke();
+        ReplaceObject(item with { SwapSet = name, Opacity = first ? 1 : 0 }, keyEdits: false);
+        history.Record("Add to swap set", Capture());
+        Changed();
+    }
+
+    public void LeaveSwapSet()
+    {
+        if (SelectedObject is not { SwapSet: not null } item) return;
+        FinishStroke();
+        ReplaceObject(item with { SwapSet = null, Opacity = 1 }, keyEdits: false);
+        history.Record("Leave swap set", Capture());
+        Changed();
+    }
+
+    /// <summary>From the playhead on, shows the selected drawing and hides the rest of its set. The change is a held (instant) key, so the swap is a cut.</summary>
+    public void ShowSwapVariant()
+    {
+        if (!CanShowSwapVariant || SelectedObject is not { } chosen) return;
+        FinishStroke();
+        var tick = CurrentTick;
+        var anchor = Active.Shared ? 0 : SelectedExposureStart;
+        var hold = new Easing(EasingKinds.Hold);
+        foreach (var member in currentObjects.Where(item => item.SwapSet == chosen.SwapSet).ToList())
+        {
+            var value = member.Id == chosen.Id ? 1.0 : 0.0;
+            var tweens = (member.Tweens ?? Array.Empty<ObjectTween>()).ToList();
+            var index = tweens.FindIndex(tween => tween.Property == TweenProperties.Opacity);
+            var keys = index >= 0 ? tweens[index].Keys : Array.Empty<Keyframe>();
+            if (keys.Length == 0 && anchor < tick) keys = new[] { new Keyframe(anchor, member.Opacity, hold) };
+            keys = KeyframeTrack.SetKey(keys, new Keyframe(tick, value, hold));
+            var track = new ObjectTween(TweenProperties.Opacity, keys);
+            if (index >= 0) tweens[index] = track; else tweens.Add(track);
+            ReplaceObject(member with { Tweens = tweens.ToArray() }, keyEdits: false);
+        }
+        history.Record("Show drawing", Capture());
+        Changed();
+    }
+
     // ---- Characters and clips ----
 
     /// <summary>The selected objects (every part of a selected group).</summary>

@@ -132,7 +132,8 @@ public sealed class OptionsBar : Border
         gradientGroup.IsVisible = tool == DrawingTool.Gradient;
         typeMaskGroup.IsVisible = tool is DrawingTool.TextMask or DrawingTool.VerticalTextMask;
         SyncTypeMask();
-        shapeGroup.IsVisible = tool is DrawingTool.Rectangle or DrawingTool.RoundedRectangle or DrawingTool.Ellipse or DrawingTool.Line or DrawingTool.Polygon or DrawingTool.Star;
+        penOutline.IsVisible = tool == DrawingTool.Pen;
+        shapeGroup.IsVisible = tool is DrawingTool.Pen or DrawingTool.Rectangle or DrawingTool.RoundedRectangle or DrawingTool.Ellipse or DrawingTool.Line or DrawingTool.Polygon or DrawingTool.Star;
         SyncShapeWidth();
         SyncObject();
         var strokesSelected = canvas.SelectedStrokeCount > 0 && canvas.Tool is DrawingTool.Select or DrawingTool.Marquee or DrawingTool.EllipticalMarquee;
@@ -216,7 +217,7 @@ public sealed class OptionsBar : Border
         objectSizeField = Field("Size", objectSize);
         var panel = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 14, IsVisible = false };
         foreach (var control in new Control[] { objectKind, objectFont, objectSizeField, objectColor, objectEndColor, objectVertical, objectEdit, objectStacking,
-                     Field("W", objectWidth), Field("H", objectHeight), Field("Rotate", objectRotation), BuildRigControls(), BuildAnimationControls() })
+                     Field("W", objectWidth), Field("H", objectHeight), Field("Rotate", objectRotation), BuildShapeLook(), BuildSwapControls(), BuildRigControls(), BuildAnimationControls() })
             panel.Children.Add(control);
         return panel;
     }
@@ -236,6 +237,88 @@ public sealed class OptionsBar : Border
         panel.Children.Add(strokeCount);
         panel.Children.Add(makeObject);
         return panel;
+    }
+
+    private TextBox swapName = null!;
+    private Button swapJoin = null!, swapShow = null!, swapLeave = null!;
+    private TextBlock swapLabel = null!;
+
+    /// <summary>Swap sets: several drawings of one part (mouth shapes, eye directions) of which one shows at a time; show a chosen one from the playhead on.</summary>
+    private Control BuildSwapControls()
+    {
+        swapName = new TextBox { PlaceholderText = "Swap set (e.g. Mouth)", Width = 150, Height = FieldHeight, MinHeight = FieldHeight };
+        swapJoin = BarButton("Add to set");
+        swapShow = BarButton("Show this one here");
+        swapLeave = BarButton("Leave set");
+        swapLabel = new TextBlock { VerticalAlignment = VerticalAlignment.Center, Foreground = Brush.Parse("#B7AFFA"), FontSize = 15 };
+        ToolTip.SetTip(swapJoin, "Put this drawing in a swap set with the others of the same name. Only one drawing in a set shows at a time.");
+        ToolTip.SetTip(swapShow, "From the playhead on, show this drawing and hide the rest of its set (a hard cut)");
+        swapJoin.Click += (_, _) => canvas.JoinSwapSet(swapName.Text ?? "");
+        swapShow.Click += (_, _) => canvas.ShowSwapVariant();
+        swapLeave.Click += (_, _) => canvas.LeaveSwapSet();
+        return Group(10, swapLabel, swapName, swapJoin, swapShow, swapLeave);
+    }
+
+    private void SyncSwap(CanvasObject item)
+    {
+        var inSet = item.SwapSet != null;
+        swapLabel.Text = inSet ? $"Swap: {item.SwapSet}" : "";
+        swapLabel.IsVisible = swapShow.IsVisible = swapLeave.IsVisible = inSet;
+        swapName.IsVisible = swapJoin.IsVisible = !inSet;
+    }
+
+    private Control shapeLook = null!;
+    private CheckBox lookFillOn = null!, lookStrokeOn = null!;
+    private Button lookFill = null!, lookStroke = null!;
+    private NumericUpDown lookWidth = null!;
+
+    /// <summary>Fill, outline and outline width of the selected shape object.</summary>
+    private Control BuildShapeLook()
+    {
+        lookFillOn = new CheckBox { Content = "Fill", Foreground = Brush.Parse("#D8D8D8"), VerticalAlignment = VerticalAlignment.Center };
+        lookStrokeOn = new CheckBox { Content = "Outline", Foreground = Brush.Parse("#D8D8D8"), VerticalAlignment = VerticalAlignment.Center };
+        lookFill = new Button { Width = 36, Height = FieldHeight - 6, Padding = new Thickness(0), VerticalAlignment = VerticalAlignment.Center };
+        lookStroke = new Button { Width = 36, Height = FieldHeight - 6, Padding = new Thickness(0), VerticalAlignment = VerticalAlignment.Center };
+        lookWidth = new NumericUpDown { Minimum = 0.5m, Maximum = 100, Increment = 0.5m, FormatString = "0.#" };
+        void Apply(Func<CanvasObject, CanvasObject> update)
+        {
+            if (syncingObject || canvas.SelectedObject is not { Kind: ObjectKinds.Shape } shape) return;
+            var changed = update(shape);
+            // A shape needs something to show: turning off the last of fill and outline is ignored.
+            if (changed.FillColor == null && changed.StrokeColor == null) { SyncObject(); return; }
+            canvas.UpdateSelectedObject(changed);
+        }
+        lookFillOn.IsCheckedChanged += (_, _) => Apply(s => s with { FillColor = lookFillOn.IsChecked == true ? s.FillColor ?? canvas.CurrentStyle.Color : null });
+        lookStrokeOn.IsCheckedChanged += (_, _) => Apply(s => s with { StrokeColor = lookStrokeOn.IsChecked == true ? s.StrokeColor ?? "#161923" : null, StrokeWidth = lookStrokeOn.IsChecked == true ? Math.Max(0.5, s.StrokeWidth) : 0 });
+        lookWidth.ValueChanged += (_, _) => { if (lookWidth.Value is { } v) Apply(s => s.StrokeColor == null ? s : s with { StrokeWidth = (double)v }); };
+        lookFill.Click += async (_, _) =>
+        {
+            if (canvas.SelectedObject is not { Kind: ObjectKinds.Shape } shape || TopLevel.GetTopLevel(this) is not Window owner) return;
+            if (await ColorPickerDialog.ShowHex(owner, shape.FillColor ?? "#FFFFFF") is { } hex) Apply(s => s with { FillColor = hex });
+        };
+        lookStroke.Click += async (_, _) =>
+        {
+            if (canvas.SelectedObject is not { Kind: ObjectKinds.Shape } shape || TopLevel.GetTopLevel(this) is not Window owner) return;
+            if (await ColorPickerDialog.ShowHex(owner, shape.StrokeColor ?? "#161923") is { } hex) Apply(s => s with { StrokeColor = hex, StrokeWidth = Math.Max(0.5, s.StrokeWidth) });
+        };
+        ToolTip.SetTip(lookFill, "Fill color");
+        ToolTip.SetTip(lookStroke, "Outline color");
+        shapeLook = Group(10, Group(6, lookFillOn, lookFill), Group(6, lookStrokeOn, lookStroke), Field("Line", lookWidth));
+        return shapeLook;
+    }
+
+    private void SyncShapeLook(CanvasObject item)
+    {
+        var shape = item.Kind == ObjectKinds.Shape;
+        shapeLook.IsVisible = shape;
+        if (!shape) return;
+        lookFillOn.IsChecked = item.FillColor != null;
+        lookStrokeOn.IsChecked = item.StrokeColor != null;
+        lookFill.Background = Brush.Parse(item.FillColor ?? "#FFFFFF");
+        lookStroke.Background = Brush.Parse(item.StrokeColor ?? "#161923");
+        lookFill.IsEnabled = item.FillColor != null;
+        lookStroke.IsEnabled = lookWidth.IsEnabled = item.StrokeColor != null;
+        lookWidth.Value = (decimal)Math.Round(item.StrokeWidth, 1);
     }
 
     private ComboBox parentChoice = null!;
@@ -343,12 +426,14 @@ public sealed class OptionsBar : Border
     private void SyncObject()
     {
         var item = canvas.SelectedObject;
-        var showFor = canvas.Tool is DrawingTool.Select or DrawingTool.Marquee or DrawingTool.EllipticalMarquee;
+        var showFor = canvas.Tool is DrawingTool.Select or DrawingTool.Marquee or DrawingTool.EllipticalMarquee or DrawingTool.NodeEdit;
         objectGroup.IsVisible = item != null && showFor;
         if (item == null || !showFor) return;
         syncingObject = true;
         SyncAnimation(item);
         SyncRig(item);
+        SyncShapeLook(item);
+        SyncSwap(item);
         objectKind.Text = item.Kind;
         var text = item.Kind == ObjectKinds.Text;
         var gradient = item.Kind == ObjectKinds.Gradient;
@@ -377,6 +462,7 @@ public sealed class OptionsBar : Border
     private CheckBox shapeFillOn = null!;
     private Button shapeFillSwatch = null!;
     private NumericUpDown shapeWidth = null!;
+    private CheckBox penOutline = null!;
     private ComboBox shapeDash = null!;
     private string shapeFillColor = "#F5A340";
     private bool syncingShape;
@@ -423,7 +509,10 @@ public sealed class OptionsBar : Border
             shapeFillOn.IsChecked = true;
             Apply();
         };
-        return Group(14, Field("Stroke", shapeWidth), Group(8, label("Line"), shapeDash), Group(6, shapeFillOn, shapeFillSwatch),
+        penOutline = new CheckBox { Content = "Outline", IsChecked = true, Foreground = Brush.Parse("#D8D8D8"), VerticalAlignment = VerticalAlignment.Center };
+        ToolTip.SetTip(penOutline, "Draw the path's outline in the foreground color (a closed path can also be filled)");
+        penOutline.IsCheckedChanged += (_, _) => canvas.PenOutline = penOutline.IsChecked == true;
+        return Group(14, Field("Stroke", shapeWidth), Group(8, label("Line"), shapeDash), Group(6, shapeFillOn, shapeFillSwatch), penOutline,
             new TextBlock { Text = "Stroke color is the foreground color", VerticalAlignment = VerticalAlignment.Center, Foreground = Brush.Parse("#B8B8B8"), FontSize = 13 });
     }
 
@@ -559,6 +648,8 @@ public sealed class OptionsBar : Border
         DrawingTool.TextMask or DrawingTool.VerticalTextMask => "Click and type to turn text into a selection · drag it to move · drag a corner to resize · drag the round handle to rotate (Shift snaps) · double-click to retype",
         DrawingTool.Marquee or DrawingTool.EllipticalMarquee => "Drag a box to select what is inside · drag handles to resize · Ctrl+X cut, Ctrl+C copy, Delete clears",
         DrawingTool.Select => "Click to select · drag to move · corner handles resize · round handle rotates",
+        DrawingTool.Pen => "Click for a corner · click and drag for a curve · click the first point to close · Enter finishes an open path · Backspace takes back a point",
+        DrawingTool.NodeEdit => "Click a shape · drag its nodes and handles · click the outline to add a node · Alt+click a node to smooth or corner it · Delete removes a node",
         _ => ""
     };
 

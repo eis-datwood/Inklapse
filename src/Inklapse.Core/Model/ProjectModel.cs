@@ -3,6 +3,12 @@ namespace Inklapse.Core.Model;
 
 public sealed record InkPoint(double X, double Y);
 
+/// <summary>
+/// A point on a Bezier path. <c>InX/InY</c> and <c>OutX/OutY</c> are the control handles as offsets from the point: the curve arrives along the
+/// "in" handle and leaves along the "out" handle. Zero handles make a corner.
+/// </summary>
+public sealed record PathNode(double X, double Y, double InX = 0, double InY = 0, double OutX = 0, double OutY = 0);
+
 /// <summary>Colour, width and brush behaviour of one stroke. <c>Brush</c> is null for the plain vector pen.</summary>
 /// <summary>
 /// Colour, width and brush behaviour of one stroke. <c>Brush</c> is null for the plain vector pen. <c>Name</c> and <c>Group</c> are only labels for the
@@ -40,6 +46,11 @@ public static class ObjectKinds
     /// the object's own space (0..SourceWidth by 0..SourceHeight); the object's box places and scales that space on the page, so it stays vector.
     /// </summary>
     public const string Drawing = "Drawing";
+    /// <summary>
+    /// One Bezier path with a fill and an outline that move, scale and turn as a unit. <c>Nodes</c> are in the object's own space (0..SourceWidth by
+    /// 0..SourceHeight); <c>FillColor</c> and <c>StrokeColor</c> are optional.
+    /// </summary>
+    public const string Shape = "Shape";
 
     /// <summary>
     /// An <see cref="Erase"/> mark whose <c>EraseShape</c> is set is a Marquee cut instead of a brush drag: <c>ErasePoints</c> holds two corners
@@ -65,7 +76,7 @@ public static class ObjectKinds
     public static int StackPosition(CanvasObject item, int strokeCount) => item.Kind switch
     {
         Fill => 0,
-        Gradient or Image or Drawing => Math.Clamp(item.StackAfter ?? 0, 0, strokeCount),
+        Gradient or Image or Drawing or Shape => Math.Clamp(item.StackAfter ?? 0, 0, strokeCount),
         _ => strokeCount
     };
 }
@@ -79,7 +90,8 @@ public sealed record CanvasObject(Guid Id, string Kind, double X, double Y, doub
     string GradientType = "Linear", string? GradientStops = null,
     double EraseRadius = 0, double EraseHardness = 1, string? ErasePoints = null, int EraseAfterStrokes = 0, int? StackAfter = null, bool MaskReveal = false, string? Name = null, string? Group = null, string? EraseShape = null, bool Vertical = false,
     ObjectTween[]? Tweens = null, Guid? Parent = null, double? PivotX = null, double? PivotY = null, double Opacity = 1,
-    InkPoint[][]? Strokes = null, InkStyle[]? Styles = null, double SourceWidth = 0, double SourceHeight = 0);
+    InkPoint[][]? Strokes = null, InkStyle[]? Styles = null, double SourceWidth = 0, double SourceHeight = 0,
+    PathNode[]? Nodes = null, bool PathClosed = false, string? FillColor = null, string? StrokeColor = null, double StrokeWidth = 0, string? SwapSet = null);
 
 /// <summary>What one layer holds on one frame (or, for a shared layer, on every frame): strokes with their styles, and objects.</summary>
 public sealed record LayerContent(InkPoint[][] Strokes, InkStyle[] Styles, CanvasObject[] Objects);
