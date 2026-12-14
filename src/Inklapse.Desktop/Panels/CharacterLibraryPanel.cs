@@ -107,6 +107,10 @@ public sealed class CharacterLibraryPanel : Border
             headTiles.Children.Add(tile);
         }
         faceColumn.Children.Add(Section("Start a character", "Faces hang from a head. Click a shape to add it (or draw your own), then place eyes, brows and a mouth on it. Click again for a second character.", headTiles));
+        faceColumn.Children.Add(Section("Colours", "Recolour the selected face (or every face when nothing is selected) in one click.",
+            ColourRow("Hair", DrawingCanvas.FaceColourPart.Hair, new[] { "#2B2B33", "#5B3A29", "#8A5A3C", "#C9A24B", "#E8D8A0", "#B33A3A", "#E5679A", "#5F8BE0", "#8E6AD8", "#E8E8F0" }),
+            ColourRow("Skin", DrawingCanvas.FaceColourPart.Skin, new[] { "#FBDCC6", "#F4D2B8", "#E8B98F", "#C68E5F", "#8D5A3B", "#5A3A28", "#9ED8A6", "#A9C7F2" }),
+            ColourRow("Eyes", DrawingCanvas.FaceColourPart.Eyes, new[] { "#4F86D6", "#3FB07A", "#9A6FE0", "#E08A2B", "#C8394F", "#2FB0B0", "#E05C9E", "#8D95AD", "#7A4B2A", "#2B2B33" })));
         faceColumn.Children.Add(Section("Face parts", "Pick a drawing, move over the head to preview, then click to place it. It hangs from the part you click.", styleBox, faceButtons));
         var animateColumn = new StackPanel { Spacing = 10, Margin = new Thickness(10) };
         animateHost = animateColumn;
@@ -155,6 +159,35 @@ public sealed class CharacterLibraryPanel : Border
     private static string ExpressionsPath { get; } = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Inklapse", "expressions.json");
     private Expression[] savedExpressions = ExpressionLibrary.Load(ExpressionsPath);
     private readonly TextBox expressionName = new() { PlaceholderText = "Name for this look", MinWidth = 0, HorizontalAlignment = HorizontalAlignment.Stretch };
+    /// <summary>A row of colour swatches (and a custom picker) that recolours one part of the face.</summary>
+    private Control ColourRow(string title, DrawingCanvas.FaceColourPart part, string[] swatches)
+    {
+        var swatchPanel = new WrapPanel { Orientation = Orientation.Horizontal, ItemSpacing = 5, LineSpacing = 5 };
+        foreach (var hex in swatches)
+        {
+            var colour = hex;
+            var swatch = new Button
+            {
+                Width = 26, Height = 26, MinWidth = 26, MinHeight = 26, Padding = new Thickness(0), CornerRadius = new CornerRadius(13),
+                Background = Brush.Parse(colour), BorderBrush = Brush.Parse("#00000055"), BorderThickness = new Thickness(1)
+            };
+            ToolTip.SetTip(swatch, colour);
+            swatch.Click += (_, _) => status.Text = canvas.SetFaceColour(part, colour);
+            swatchPanel.Children.Add(swatch);
+        }
+        var custom = new Button { Content = "Custom…", Height = 26, Padding = new Thickness(8, 0), FontSize = 12 };
+        custom.Click += async (_, _) =>
+        {
+            if (TopLevel.GetTopLevel(this) is not Window owner) return;
+            if (await ColorPickerDialog.ShowHex(owner, swatches[0]) is { } picked) status.Text = canvas.SetFaceColour(part, picked);
+        };
+        swatchPanel.Children.Add(custom);
+        var column = new StackPanel { Spacing = 4 };
+        column.Children.Add(new TextBlock { Text = title, FontWeight = FontWeight.SemiBold, Foreground = Brush.Parse("#C9CFDD") });
+        column.Children.Add(swatchPanel);
+        return column;
+    }
+
     private StackPanel animateHost = null!;
     private string animateSignature = "";
     private readonly NumericUpDown holdTicks = new() { Minimum = 0, Maximum = 400, Increment = 1, Value = 0, FormatString = "0", Width = 110 };
