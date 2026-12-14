@@ -26,8 +26,8 @@ public sealed class ObjectInspector
     private readonly CheckBox vertical = new() { Content = "Vertical text (columns, right to left)" };
     private readonly Button primaryColor = new() { Content = "Text color…" };
     private readonly Button endColor = new() { Content = "End color…" };
-    private readonly NumericUpDown width = Field(10, ProjectValidator.SupportedWidth, 1);
-    private readonly NumericUpDown height = Field(10, ProjectValidator.SupportedHeight, 1);
+    private readonly NumericUpDown width = Field(10, ProjectValidator.SupportedWidth * 5, 1);
+    private readonly NumericUpDown height = Field(10, ProjectValidator.SupportedHeight * 5, 1);
     private readonly NumericUpDown rotation = Field(-360, 360, 5);
     private static readonly string[] StackingChoices = { "Behind all strokes", "Above the strokes drawn so far", "In front of all strokes" };
     private readonly ComboBox stacking = new() { ItemsSource = StackingChoices, HorizontalAlignment = HorizontalAlignment.Stretch };
@@ -103,8 +103,8 @@ public sealed class ObjectInspector
         delete.Click += (_, _) => canvas.DeleteSelectedObject();
         fontSize.ValueChanged += (_, _) => Change(item => item.Kind == ObjectKinds.Text && fontSize.Value is not null, item => item with { FontSize = (double)fontSize.Value! });
         vertical.IsCheckedChanged += (_, _) => Change(item => item.Kind == ObjectKinds.Text, item => item with { Vertical = vertical.IsChecked == true });
-        width.ValueChanged += (_, _) => Change(_ => width.Value is not null, item => item with { Width = Math.Min((double)width.Value!, ProjectValidator.SupportedWidth - item.X) });
-        height.ValueChanged += (_, _) => Change(_ => height.Value is not null, item => item with { Height = Math.Min((double)height.Value!, ProjectValidator.SupportedHeight - item.Y) });
+        width.ValueChanged += (_, _) => Change(_ => width.Value is not null, item => item with { Width = (double)width.Value! });
+        height.ValueChanged += (_, _) => Change(_ => height.Value is not null, item => item with { Height = (double)height.Value! });
         stacking.SelectionChanged += (_, _) => Change(item => item.Kind is ObjectKinds.Gradient or ObjectKinds.Image && stacking.SelectedIndex >= 0,
             item => item with { StackAfter = stacking.SelectedIndex switch { 0 => 0, 1 => canvas.StrokeCount, _ => ObjectKinds.InFront } });
         rotation.ValueChanged += (_, _) => Change(_ => rotation.Value is not null, item => item with { Rotation = (double)rotation.Value! });

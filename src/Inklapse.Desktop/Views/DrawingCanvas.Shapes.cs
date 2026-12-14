@@ -25,7 +25,7 @@ public sealed partial class DrawingCanvas
 
     private double HitRadius => 9 / Scale;
 
-    private Point Clamped(Point point) => new(Math.Clamp(point.X, 0, DocumentWidth), Math.Clamp(point.Y, 0, DocumentHeight));
+    private Point Clamped(Point point) => new(Math.Clamp(point.X, PasteboardMinX, PasteboardMaxX), Math.Clamp(point.Y, PasteboardMinY, PasteboardMaxY));
 
     // ---- Pen ----
 
@@ -322,7 +322,7 @@ public sealed partial class DrawingCanvas
             return n with { X = x, Y = y, InX = n.InX * sx, InY = n.InY * sy, OutX = n.OutX * sx, OutY = n.OutY * sy };
         }).ToArray();
         var scale = Math.Sqrt(shape.Width / Math.Max(1e-9, shape.SourceWidth) * (shape.Height / Math.Max(1e-9, shape.SourceHeight)));
-        var refit = BezierShapes.Lift(pagePoints, shape.PathClosed, shape.FillColor, shape.StrokeColor, Math.Max(0.5, shape.StrokeWidth * scale), shape.Id, DocumentWidth, DocumentHeight, shape.Name);
+        var refit = BezierShapes.Lift(pagePoints, shape.PathClosed, shape.FillColor, shape.StrokeColor, Math.Max(0.5, shape.StrokeWidth * scale), shape.Id, PasteboardMaxX, PasteboardMaxY, shape.Name, PasteboardMinX, PasteboardMinY);
         if (refit == null) return;
         ReplaceObject(shape with
         {

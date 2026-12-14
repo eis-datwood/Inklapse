@@ -58,12 +58,12 @@ public static class BezierShapes
     /// Makes a shape object from a path drawn in page space: the box is the path's bounds clamped to the page, and the nodes are kept in the box's own space.
     /// Returns null when the path is too short to draw or has nothing to paint.
     /// </summary>
-    public static CanvasObject? Lift(PathNode[] nodes, bool closed, string? fill, string? stroke, double strokeWidth, Guid id, double pageWidth, double pageHeight, string? name = null)
+    public static CanvasObject? Lift(PathNode[] nodes, bool closed, string? fill, string? stroke, double strokeWidth, Guid id, double pageWidth, double pageHeight, string? name = null, double minX = 0, double minY = 0)
     {
         if (nodes.Length < 2 || (fill == null && stroke == null)) return null;
         var width = stroke == null ? 0 : Math.Max(0.5, strokeWidth);
         var (left, top, right, bottom) = Bounds(nodes, closed, width);
-        left = Math.Max(0, left); top = Math.Max(0, top);
+        left = Math.Max(minX, left); top = Math.Max(minY, top);
         right = Math.Min(pageWidth, right); bottom = Math.Min(pageHeight, bottom);
         var boxWidth = Math.Max(10, right - left);
         var boxHeight = Math.Max(10, bottom - top);

@@ -108,29 +108,6 @@ public sealed partial class DrawingCanvas
         return $"Added \"{name}\". Drag its points to reshape it (double-click the outline to add a point, right-click a point to remove it). When it looks right, pick a face part and click on the head to place it; press V to move the head instead. Double-click any shape later to edit its points again.";
     }
 
-    /// <summary>
-    /// Keeps a placed group of parts on the page, as saved projects require: when its box is bigger than the page it is scaled down about its centre,
-    /// and when it hangs over an edge it is slid back in. The parts keep their layout relative to each other.
-    /// </summary>
-    private CanvasObject[] FitToPage(CanvasObject[] parts)
-    {
-        if (parts.Length == 0) return parts;
-        var minX = parts.Min(part => part.X); var minY = parts.Min(part => part.Y);
-        var maxX = parts.Max(part => part.X + part.Width); var maxY = parts.Max(part => part.Y + part.Height);
-        if (minX >= 0 && minY >= 0 && maxX <= DocumentWidth && maxY <= DocumentHeight) return parts;
-        var factor = Math.Min(1, Math.Min(DocumentWidth / (maxX - minX), DocumentHeight / (maxY - minY)));
-        var cx = (minX + maxX) / 2; var cy = (minY + maxY) / 2;
-        CanvasObject Scaled(CanvasObject part) => part with
-        {
-            X = cx + (part.X - cx) * factor, Y = cy + (part.Y - cy) * factor,
-            Width = Math.Max(10, part.Width * factor), Height = Math.Max(10, part.Height * factor)
-        };
-        var scaled = factor < 1 ? parts.Select(Scaled).ToArray() : parts;
-        var shiftX = Math.Max(0, -scaled.Min(part => part.X)) - Math.Max(0, scaled.Max(part => part.X + part.Width) - DocumentWidth);
-        var shiftY = Math.Max(0, -scaled.Min(part => part.Y)) - Math.Max(0, scaled.Max(part => part.Y + part.Height) - DocumentHeight);
-        return scaled.Select(part => part with { X = Math.Clamp(part.X + shiftX, 0, DocumentWidth - part.Width), Y = Math.Clamp(part.Y + shiftY, 0, DocumentHeight - part.Height) }).ToArray();
-    }
-
     private CanvasObject[] NumberedAgainstExisting(CanvasObject[] parts)
     {
         var used = currentObjects.Select(item => item.SwapSet).Where(name => name != null).ToHashSet();
@@ -160,7 +137,7 @@ public sealed partial class DrawingCanvas
         var target = FaceTarget(point);
         var parts = FacePreview(set, point, target);
         // A second pair of the same feature keeps the first and gets its own names ("Eye L 2"), so the pairs never share a swap set.
-        parts = FitToPage(NumberedAgainstExisting(parts));
+        parts = NumberedAgainstExisting(parts);
         // Hair, ears and necks that sit behind the head go in under it, so only what sticks out shows.
         var behindIndex = set.Behind && target != null ? currentObjects.FindIndex(item => item.Id == target.Id) : -1;
         // Front hair (the fringe) always stays above the face, so a feature placed after it goes in under it.

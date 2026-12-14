@@ -290,9 +290,24 @@ public sealed partial class DrawingCanvas : Control
         e.Handled = true;
     }
 
-    private Point DocumentPoint(Point position) => new(
-        Math.Clamp((position.X - Page.X) / Scale, 0, DocumentWidth),
-        Math.Clamp((position.Y - Page.Y) / Scale, 0, DocumentHeight));
+    /// <summary>True for the tools that work on objects, which may be moved onto the pasteboard around the page.</summary>
+    private bool PasteboardTool => Tool is DrawingTool.Select or DrawingTool.NodeEdit;
+
+    private Point DocumentPoint(Point position) => PasteboardTool
+        ? new(Math.Clamp((position.X - Page.X) / Scale, PasteboardMinX, PasteboardMaxX), Math.Clamp((position.Y - Page.Y) / Scale, PasteboardMinY, PasteboardMaxY))
+        : new(Math.Clamp((position.X - Page.X) / Scale, 0, DocumentWidth), Math.Clamp((position.Y - Page.Y) / Scale, 0, DocumentHeight));
+
+    /// <summary>Dims everything outside the page and outlines the page, so what is off-stage reads as such. Exports only ever contain the page.</summary>
+    private void DrawOffPageShade(DrawingContext context, Rect page)
+    {
+        var view = new Rect(Bounds.Size);
+        var shade = new SolidColorBrush(Color.Parse("#0F1115"), 0.62);
+        context.FillRectangle(shade, new Rect(view.X, view.Y, view.Width, Math.Max(0, page.Y - view.Y)));
+        context.FillRectangle(shade, new Rect(view.X, page.Bottom, view.Width, Math.Max(0, view.Bottom - page.Bottom)));
+        context.FillRectangle(shade, new Rect(view.X, page.Y, Math.Max(0, page.X - view.X), page.Height));
+        context.FillRectangle(shade, new Rect(page.Right, page.Y, Math.Max(0, view.Right - page.Right), page.Height));
+        context.DrawRectangle(null, new Pen(new SolidColorBrush(Color.Parse("#FFFFFF"), 0.35), 1), page);
+    }
 
     public override void Render(DrawingContext context)
     {
@@ -300,11 +315,13 @@ public sealed partial class DrawingCanvas : Control
         context.FillRectangle(Brushes.Transparent, Bounds.WithX(0).WithY(0));
         var page = Page;
         context.FillRectangle(Brushes.White, page);
-        using (context.PushClip(page))
+        // Playing shows only the page. Editing also shows what sits on the pasteboard around it, dimmed.
+        using (context.PushClip(IsPlaying ? page : new Rect(Bounds.Size)))
         {
             DrawLayers(context, page);
             if (!IsPlaying)
             {
+                DrawOffPageShade(context, page);
                 if (Tool is DrawingTool.Eraser or DrawingTool.BackgroundEraser && eraserPreview is { } preview)
                 {
                     var radius = EraserRadius * Scale;
@@ -774,7 +791,7 @@ public sealed partial class DrawingCanvas : Control
         }
         if (properties.IsRightButtonPressed && TryDeleteNodeAtPointer(position)) { e.Handled = true; return; }
         if (TryZoomOutClick(e, position, properties) || TryShowRegionMenu(e, position, properties) || TryShowItemMenu(e, position, properties) || TryShowImageMenu(e, position, properties) || TryStartPan(e, position, properties)) return;
-        if (IsPlaying || activePointer != null || eraserPointer != null || !properties.IsLeftButtonPressed || !Page.Contains(position))
+        if (IsPlaying || activePointer != null || eraserPointer != null || !properties.IsLeftButtonPressed || !(Page.Contains(position) || (PasteboardTool && new Rect(Bounds.Size).Contains(position))))
             return;
         if (LayerBlocksEditing()) return;
         Focus();
@@ -1105,25 +1122,31 @@ public sealed partial class DrawingCanvas : Control
             ratio = Math.Max(ratio, Math.Max(10 / item.Width, 10 / item.Height));
             (width, height) = (item.Width * ratio, item.Height * ratio);
         }
-        width = Math.Min(width, DocumentWidth);
-        height = Math.Min(height, DocumentHeight);
+        width = Math.Min(width, PasteboardMaxX - PasteboardMinX);
+        height = Math.Min(height, PasteboardMaxY - PasteboardMinY);
         var anchorLocal = new Point(signX > 0 ? item.X : item.X + item.Width, signY > 0 ? item.Y : item.Y + item.Height);
         var anchor = RotatePoint(anchorLocal, ObjectCenter(item), item.Rotation);
         var offset = RotatePoint(new Point(-signX * width / 2, -signY * height / 2), new Point(0, 0), item.Rotation);
         var center = new Point(anchor.X - offset.X, anchor.Y - offset.Y);
         return item with
         {
-            X = Math.Clamp(center.X - width / 2, 0, DocumentWidth - width),
-            Y = Math.Clamp(center.Y - height / 2, 0, DocumentHeight - height),
+            X = Math.Clamp(center.X - width / 2, PasteboardMinX, PasteboardMaxX - width),
+            Y = Math.Clamp(center.Y - height / 2, PasteboardMinY, PasteboardMaxY - height),
             Width = width, Height = height
         };
     }
 
     private static CanvasObject MovedBy(CanvasObject item, Vector delta) => item with
     {
-        X = Math.Clamp(item.X + delta.X, 0, DocumentWidth - item.Width),
-        Y = Math.Clamp(item.Y + delta.Y, 0, DocumentHeight - item.Height)
+        X = Math.Clamp(item.X + delta.X, PasteboardMinX, PasteboardMaxX - item.Width),
+        Y = Math.Clamp(item.Y + delta.Y, PasteboardMinY, PasteboardMaxY - item.Height)
     };
+
+    /// <summary>The pasteboard: objects may sit up to two pages beyond each edge of the page (saved in the file, cropped on export).</summary>
+    private static double PasteboardMinX => -ProjectValidator.PasteboardPages * DocumentWidth;
+    private static double PasteboardMaxX => (ProjectValidator.PasteboardPages + 1) * DocumentWidth;
+    private static double PasteboardMinY => -ProjectValidator.PasteboardPages * DocumentHeight;
+    private static double PasteboardMaxY => (ProjectValidator.PasteboardPages + 1) * DocumentHeight;
 
     /// <summary>The style for a new stroke: Pencil is hard-edged, Mixer Brush picks up the colour it starts on.</summary>
     private InkStyle StrokeStyleForTool(Point start)
@@ -1582,8 +1605,8 @@ public sealed partial class DrawingCanvas : Control
             if (updated.Width != current.Width && current.Width > 0) ScaleGroup(current, updated.Width / current.Width);
             return;
         }
-        if (updated.X < 0 || updated.Y < 0 || (updated.Width < 10 && updated.Width != current.Width) || (updated.Height < 10 && updated.Height != current.Height) ||
-            updated.X + updated.Width > DocumentWidth || updated.Y + updated.Height > DocumentHeight ||
+        if (updated.X < PasteboardMinX || updated.Y < PasteboardMinY || (updated.Width < 10 && updated.Width != current.Width) || (updated.Height < 10 && updated.Height != current.Height) ||
+            updated.X + updated.Width > PasteboardMaxX || updated.Y + updated.Height > PasteboardMaxY ||
             updated.FontSize is < 6 or > 300 || updated.FontFamily.Length is < 1 or > 100 || updated.Text?.Length > 10000 || !double.IsFinite(updated.Rotation)) return;
         FinishStroke();
         ReplaceObject(updated);
@@ -1612,7 +1635,7 @@ public sealed partial class DrawingCanvas : Control
             var cy = centre.Y + (item.Y + item.Height / 2 - centre.Y) * factor;
             var x = cx - width / 2;
             var y = cy - height / 2;
-            if (x < 0 || y < 0 || x + width > DocumentWidth || y + height > DocumentHeight) return;
+            if (x < PasteboardMinX || y < PasteboardMinY || x + width > PasteboardMaxX || y + height > PasteboardMaxY) return;
             scaled.Add(item with { X = x, Y = y, Width = width, Height = height });
         }
         FinishStroke();

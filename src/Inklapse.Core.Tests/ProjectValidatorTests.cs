@@ -91,8 +91,12 @@ public class ProjectValidatorTests
     }
 
     [Fact]
-    public void RejectsObjectLeavingCanvas() =>
-        AssertInvalid(TestProjects.Blank() with { FrameObjects = new[] { new[] { TestProjects.Text(x: 1250) } } });
+    public void AllowsObjectHangingOffThePage() =>
+        ProjectValidator.Validate(TestProjects.Blank() with { FrameObjects = new[] { new[] { TestProjects.Text(x: 1250), TestProjects.Text(x: -60) } } });
+
+    [Fact]
+    public void RejectsObjectFarBeyondThePasteboard() =>
+        AssertInvalid(TestProjects.Blank() with { FrameObjects = new[] { new[] { TestProjects.Text(x: 9000) } } });
 
     [Fact]
     public void RejectsUnknownObjectKind()

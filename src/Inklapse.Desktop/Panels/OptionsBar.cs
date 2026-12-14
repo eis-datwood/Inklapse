@@ -201,8 +201,8 @@ public sealed class OptionsBar : Border
         objectVertical = new CheckBox { Content = "Vertical", Foreground = Brush.Parse("#D8D8D8"), VerticalAlignment = VerticalAlignment.Center };
         objectEdit = BarButton("Edit text");
         objectStacking = new ComboBox { ItemsSource = StackingChoices, Width = 230, Height = FieldHeight };
-        objectWidth = new NumericUpDown { Minimum = 10, Maximum = ProjectValidator.SupportedWidth, Increment = 5, FormatString = "0" };
-        objectHeight = new NumericUpDown { Minimum = 10, Maximum = ProjectValidator.SupportedHeight, Increment = 5, FormatString = "0" };
+        objectWidth = new NumericUpDown { Minimum = 10, Maximum = ProjectValidator.SupportedWidth * 5, Increment = 5, FormatString = "0" };
+        objectHeight = new NumericUpDown { Minimum = 10, Maximum = ProjectValidator.SupportedHeight * 5, Increment = 5, FormatString = "0" };
         objectRotation = new NumericUpDown { Minimum = -360, Maximum = 360, Increment = 5, FormatString = "0.#" };
         ToolTip.SetTip(objectColor, "Text or gradient start color");
         ToolTip.SetTip(objectEndColor, "Gradient end color");
@@ -215,8 +215,8 @@ public sealed class OptionsBar : Border
         objectFont.SelectionChanged += (_, _) => { if (objectFont.SelectedItem is string family) Change(i => i.Kind == ObjectKinds.Text, i => i with { FontFamily = family }); };
         objectSize.ValueChanged += (_, _) => { if (objectSize.Value is { } v) Change(i => i.Kind == ObjectKinds.Text, i => i with { FontSize = (double)v }); };
         objectVertical.IsCheckedChanged += (_, _) => Change(i => i.Kind == ObjectKinds.Text, i => i with { Vertical = objectVertical.IsChecked == true });
-        objectWidth.ValueChanged += (_, _) => { if (objectWidth.Value is { } v) Change(_ => true, i => i with { Width = Math.Min((double)v, ProjectValidator.SupportedWidth - i.X) }); };
-        objectHeight.ValueChanged += (_, _) => { if (objectHeight.Value is { } v) Change(_ => true, i => i with { Height = Math.Min((double)v, ProjectValidator.SupportedHeight - i.Y) }); };
+        objectWidth.ValueChanged += (_, _) => { if (objectWidth.Value is { } v) Change(_ => true, i => i with { Width = (double)v }); };
+        objectHeight.ValueChanged += (_, _) => { if (objectHeight.Value is { } v) Change(_ => true, i => i with { Height = (double)v }); };
         objectRotation.ValueChanged += (_, _) => { if (objectRotation.Value is { } v) Change(_ => true, i => i with { Rotation = (double)v }); };
         objectStacking.SelectionChanged += (_, _) => Change(i => i.Kind is ObjectKinds.Gradient or ObjectKinds.Image && objectStacking.SelectedIndex >= 0,
             i => i with { StackAfter = objectStacking.SelectedIndex switch { 0 => 0, 1 => canvas.StrokeCount, _ => ObjectKinds.InFront } });

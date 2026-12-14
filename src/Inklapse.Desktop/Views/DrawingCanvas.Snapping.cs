@@ -92,8 +92,8 @@ public sealed partial class DrawingCanvas
         var (dx, dy) = SnapMove(new Rect(proposed.X, proposed.Y, proposed.Width, proposed.Height), enabled);
         return proposed with
         {
-            X = Math.Clamp(proposed.X + dx, 0, DocumentWidth - proposed.Width),
-            Y = Math.Clamp(proposed.Y + dy, 0, DocumentHeight - proposed.Height)
+            X = Math.Clamp(proposed.X + dx, PasteboardMinX, PasteboardMaxX - proposed.Width),
+            Y = Math.Clamp(proposed.Y + dy, PasteboardMinY, PasteboardMaxY - proposed.Height)
         };
     }
 

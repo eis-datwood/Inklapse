@@ -496,12 +496,17 @@ public sealed partial class DrawingCanvas
             return true;
         }
         var raw = DocumentPoint(e.GetPosition(this)) - itemDragStart;
-        // Points and objects must stay on the page, so the whole selection stops at the edge together.
-        var dx = Math.Clamp(raw.X, -Math.Max(0, itemDragBounds.Left), Math.Max(0, DocumentWidth - itemDragBounds.Right));
-        var dy = Math.Clamp(raw.Y, -Math.Max(0, itemDragBounds.Top), Math.Max(0, DocumentHeight - itemDragBounds.Bottom));
+        // Strokes must stay on the page, so a selection with strokes stops at the edge together. Objects alone may go off the page, onto the pasteboard.
+        var pasteboard = itemDragStrokes.Count == 0;
+        double MinDx() => pasteboard ? PasteboardMinX - itemDragBounds.Left : -Math.Max(0, itemDragBounds.Left);
+        double MaxDx() => pasteboard ? PasteboardMaxX - itemDragBounds.Right : Math.Max(0, DocumentWidth - itemDragBounds.Right);
+        double MinDy() => pasteboard ? PasteboardMinY - itemDragBounds.Top : -Math.Max(0, itemDragBounds.Top);
+        double MaxDy() => pasteboard ? PasteboardMaxY - itemDragBounds.Bottom : Math.Max(0, DocumentHeight - itemDragBounds.Bottom);
+        var dx = Math.Clamp(raw.X, MinDx(), MaxDx());
+        var dy = Math.Clamp(raw.Y, MinDy(), MaxDy());
         var (snapX, snapY) = SnapMove(new Rect(itemDragBounds.X + dx, itemDragBounds.Y + dy, itemDragBounds.Width, itemDragBounds.Height), !e.KeyModifiers.HasFlag(KeyModifiers.Alt));
-        dx = Math.Clamp(dx + snapX, -Math.Max(0, itemDragBounds.Left), Math.Max(0, DocumentWidth - itemDragBounds.Right));
-        dy = Math.Clamp(dy + snapY, -Math.Max(0, itemDragBounds.Top), Math.Max(0, DocumentHeight - itemDragBounds.Bottom));
+        dx = Math.Clamp(dx + snapX, MinDx(), MaxDx());
+        dy = Math.Clamp(dy + snapY, MinDy(), MaxDy());
         ApplyItemOffset(dx, dy);
         itemDragMoved |= dx != 0 || dy != 0;
         InvalidateVisual();

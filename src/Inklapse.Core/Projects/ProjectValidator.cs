@@ -13,6 +13,9 @@ public static class ProjectValidator
     private const int MaxTick = 1_000_000;
     private const int MaxDuration = 1_001_000;
     private const int MaxObjects = 10_000;
+
+    /// <summary>How many page widths (or heights) beyond each edge objects may sit. Anything off the page is kept in the file and cropped when exporting.</summary>
+    public const int PasteboardPages = 2;
     private const long MaxPoints = 2_000_000;
     private const int MaxImageBase64Length = 24_000_000;
     private const long MaxTotalImageBytes = 40_000_000;
@@ -142,8 +145,9 @@ public static class ProjectValidator
         item.Kind is ObjectKinds.Text or ObjectKinds.Image or ObjectKinds.Gradient or ObjectKinds.Fill or ObjectKinds.Erase or ObjectKinds.Mask or ObjectKinds.Drawing or ObjectKinds.Shape &&
         double.IsFinite(item.X) && double.IsFinite(item.Y) && double.IsFinite(item.Width) && double.IsFinite(item.Height) &&
         double.IsFinite(item.Rotation) && Math.Abs(item.Rotation) <= 36000 &&
-        item.X >= 0 && item.Y >= 0 && item.Width >= 10 && item.Height >= 10 &&
-        item.X + item.Width <= project.Width + 0.001 && item.Y + item.Height <= project.Height + 0.001;
+        item.Width >= 10 && item.Height >= 10 && item.Width <= PasteboardPages * 2.5 * project.Width && item.Height <= PasteboardPages * 2.5 * project.Height &&
+        item.X >= -PasteboardPages * project.Width && item.Y >= -PasteboardPages * project.Height &&
+        item.X + item.Width <= (PasteboardPages + 1) * project.Width + 0.001 && item.Y + item.Height <= (PasteboardPages + 1) * project.Height + 0.001;
 
     private static void ValidateText(CanvasObject item)
     {
