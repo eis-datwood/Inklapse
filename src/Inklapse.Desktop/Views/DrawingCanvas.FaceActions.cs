@@ -80,6 +80,26 @@ public sealed partial class DrawingCanvas
     /// </summary>
     public string SwitchFeature(string feature, string drawing, int hold) => ApplyDrawings(new[] { (feature, drawing) }, hold, $"{feature}: {drawing}");
 
+    private static readonly string[] ExpressionFeatures = { "Eye", "Brow", "Nose", "Mouth", "Pupil", "Glint" };
+
+    /// <summary>The look of the faces in scope at the playhead (which drawing each expression feature shows) as an expression to save, or null when there is none.</summary>
+    public Expression? CaptureExpression(string name)
+    {
+        var scoped = ScopedFaceSets().Where(set => ExpressionFeatures.Contains(set.Feature)).ToList();
+        if (scoped.Count == 0 || string.IsNullOrWhiteSpace(name)) return null;
+        var posed = ObjectAnimator.Pose(currentObjects, CurrentTick).ToDictionary(item => item.Id, item => item.Opacity);
+        var parts = new List<ExpressionPart>();
+        foreach (var group in scoped.GroupBy(set => set.Feature))
+        {
+            var set = group.First();
+            var shown = ShownAt(set, posed);
+            var index = shown == null ? -1 : set.Members.ToList().FindIndex(item => item.Id == shown);
+            if (index >= 0) parts.Add(new ExpressionPart(group.Key, new[] { set.Labels[index] }));
+        }
+        var expression = new Expression(name.Trim(), parts.ToArray());
+        return ExpressionLibrary.IsValid(expression) ? expression : null;
+    }
+
     /// <summary>Applies a whole expression at the playhead, optionally returning to the previous look after <paramref name="hold"/> ticks.</summary>
     public string ApplyExpression(Expression expression, int hold)
     {

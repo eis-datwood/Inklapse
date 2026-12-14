@@ -239,6 +239,66 @@ internal static class DetailedFaces
         Closed("Big wedge", Poly((5, 10), (51, 6), (30, 29)), MouthDark, Fill(Ell(30, 21, 8, 4), Tongue), Tick(51, 6, 3, -3))
     };
 
+    // ---- Manga-style eyes: sharp and droopy outlines, simple dot eyes, more colours, hearts, stars and swirls ----
+
+    private static FaceVariant TiltedEye(string name, double outerY, double innerY, double lidTop, string deep, string mid, string glow)
+    {
+        var top = new[]
+        {
+            new PathNode(5, outerY, 0, 0, 7, -(outerY - lidTop) * 0.7), new PathNode(31, lidTop, -13, 0, 13, 0), new PathNode(56, innerY, 0, -(innerY - lidTop) * 0.5, 0, 0)
+        };
+        var outline = new[]
+        {
+            new PathNode(5, outerY, 0, 9, 7, -(outerY - lidTop) * 0.7), new PathNode(31, lidTop, -13, 0, 13, 0), new PathNode(56, innerY, 0, -(innerY - lidTop) * 0.5, 0, 6), new PathNode(31, 54, 16, 0, -16, 0)
+        };
+        return new FaceVariant(name, outline, true, "#FFFFFF", null, 0, new[]
+        {
+            Fill(Ell(32, 35, 12, 15), deep),
+            Fill(Ell(32, 42, 9.5, 9), mid),
+            Fill(Ell(32, 47, 6, 3.6), glow, 0.7),
+            Fill(Ell(32, 34, 5.5, 9.5), "#10142B"),
+            Fill(Ell(27, 28, 3.8, 4.4), "#FFFFFF"),
+            Fill(Ell(37, 42, 1.8, 1.8), "#FFFFFF", 0.9),
+            Stroke(top, Lash, 5.5),
+            Stroke(Seg(6, outerY - 1, 1.5, outerY - 7), Lash, 3.6)
+        });
+    }
+
+    private static FaceVariant[] AnimeEyesManga() => new[]
+    {
+        TiltedEye("Sharp", 24, 42, 12, "#2B4A8F", "#4F86D6", "#A5CFFF"),
+        TiltedEye("Droopy", 40, 32, 14, "#2B4A8F", "#4F86D6", "#A5CFFF"),
+        new FaceVariant("Dot", Ell(30, 34, 7.5, 10.5), true, "#10142B", null, 0, new[] { Fill(Ell(27, 30, 2.8, 3.3), "#FFFFFF") }),
+        AnimeEye("Red", "#7A1F2E", "#C8394F", "#F6A1AE"),
+        AnimeEye("Teal", "#17606B", "#2FB0B0", "#9FF0E8"),
+        AnimeEye("Pink", "#8A2F63", "#E05C9E", "#FFC2E2", sparkle: true),
+        AnimeEye("Grey", "#3E4458", "#8D95AD", "#DDE2F2"),
+        new FaceVariant("Heart", Ell(30, 34, 22, 27), true, "#FFFFFF", null, 0, new[]
+        {
+            Fill(Ell(21.5, 30, 9, 9), "#E5456B"), Fill(Ell(38.5, 30, 9, 9), "#E5456B"),
+            Fill(new[] { new PathNode(13, 34), new PathNode(47, 34), new PathNode(30, 53) }, "#E5456B"),
+            Fill(Ell(20, 27, 3, 2.4), "#FFFFFF", 0.8),
+            Stroke(new[] { new PathNode(7, 29, 0, 0, 1, -13), new PathNode(30, 6.5, -13, 0, 13, 0), new PathNode(53, 31, 0, -14, 0, 0) }, Lash, 5.5)
+        }),
+        new FaceVariant("Star", Ell(30, 34, 22, 27), true, "#FFFFFF", null, 0, new[]
+        {
+            Fill(Ell(30, 36, 15, 18), "#F7C948"), Fill(Star(30, 36, 14), "#FFF3B0"), Fill(Ell(25, 28, 3.6, 4), "#FFFFFF", 0.9),
+            Stroke(new[] { new PathNode(7, 29, 0, 0, 1, -13), new PathNode(30, 6.5, -13, 0, 13, 0), new PathNode(53, 31, 0, -14, 0, 0) }, Lash, 5.5)
+        }),
+        new FaceVariant("Dizzy", Ell(30, 34, 22, 27), true, "#FFFFFF", Lash, 2.5, new[]
+        {
+            Ring(Ell(30, 34, 16, 19), Lash, 2.6), Ring(Ell(30, 34, 10.5, 12.5), Lash, 2.6), Ring(Ell(30, 34, 5, 6), Lash, 2.6), Fill(Ell(30, 34, 1.6, 1.8), Lash)
+        }),
+        AnimeEye("Tearful", "#2B4A8F", "#4F86D6", "#A5CFFF", sparkle: true) with
+        {
+            Layers = AnimeEye("Tearful", "#2B4A8F", "#4F86D6", "#A5CFFF", sparkle: true).Layers!.Concat(new[]
+            {
+                Fill(Ell(30, 54, 18, 5), "#BFE6FF", 0.65),
+                Fill(new[] { new PathNode(40, 56), new PathNode(36.5, 62, 0, 0, 0, 0), new PathNode(43.5, 62, 0, 0, 0, 0) }, "#BFE6FF", 0.9)
+            }).ToArray()
+        }
+    };
+
     private static FaceVariant LipsMouth(string name, double lift)
     {
         var upper = new[]
@@ -271,7 +331,7 @@ internal static class DetailedFaces
             AnimeEye("Amber", "#8A4B12", "#E08A2B", "#FFD08A"),
             AnimeEye("Sparkle", "#2B4A8F", "#4F86D6", "#A5CFFF", sparkle: true),
             AnimeSurprised(), AnimeHalf(), AnimeHappy(), AnimeClosed(), AnimeAngry()
-        }, "Detailed Anime"),
+        }.Concat(AnimeEyesManga()).ToArray(), "Detailed Anime"),
         new FaceSet("Brow", true, 50, 20, 0.25, 0.39, 0.23, new[]
         {
             Brows("Neutral", 3, 11, 47, 11, 4, 4.5, BrowDark),
@@ -288,6 +348,11 @@ internal static class DetailedFaces
         }, "Detailed Anime"),
         new FaceSet("Nose", false, 16, 12, 0, 0.71, 0.075, new[]
         {
+            new FaceVariant("Hook", new[] { new PathNode(8.5, 2, 0, 0, 0, 3), new PathNode(7, 8, 0, -2, 0, 1.5), new PathNode(11, 9.5, -2, 0, 0, 0) }, false, null, "#C98B80", 1.5),
+            new FaceVariant("Pointed", new[] { new PathNode(8, 2), new PathNode(4.5, 9.5), new PathNode(11.5, 9.5) }, true, "#EBC1B3", "#C98B80", 1.2),
+            new FaceVariant("Round", Ell(8, 6.5, 3.4, 3), true, "#EBC1B3", "#C98B80", 1.1, new[] { Fill(Ell(7, 5.5, 1.2, 0.9), "#FFFFFF", 0.7) }),
+            new FaceVariant("Rosy", Ell(8, 6.5, 3.8, 3.2), true, "#E58A8A", null, 0, new[] { Fill(Ell(7, 5.5, 1.3, 1), "#FFFFFF", 0.6) }),
+            new FaceVariant("Piggy", Ell(5.5, 6.5, 2.2, 2.6), true, "#C98B80", null, 0, new[] { Fill(Ell(10.5, 6.5, 2.2, 2.6), "#C98B80") }),
             new FaceVariant("Dot", Ell(8, 6, 3, 2.2), true, "#C98B80", null, 0),
             new FaceVariant("Tick", FaceParts.Curve(3, 5, 13, 5, 3), false, null, "#C98B80", 1.6),
             new FaceVariant("Wedge", new[] { new PathNode(8, 1.5), new PathNode(4.5, 9), new PathNode(8, 9) }, false, null, "#C98B80", 1.4),

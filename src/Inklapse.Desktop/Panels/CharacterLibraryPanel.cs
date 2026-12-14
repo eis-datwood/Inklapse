@@ -152,6 +152,9 @@ public sealed class CharacterLibraryPanel : Border
         Refill(null);
     }
 
+    private static string ExpressionsPath { get; } = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Inklapse", "expressions.json");
+    private Expression[] savedExpressions = ExpressionLibrary.Load(ExpressionsPath);
+    private readonly TextBox expressionName = new() { PlaceholderText = "Name for this look", MinWidth = 0, HorizontalAlignment = HorizontalAlignment.Stretch };
     private StackPanel animateHost = null!;
     private string animateSignature = "";
     private readonly NumericUpDown holdTicks = new() { Minimum = 0, Maximum = 400, Increment = 1, Value = 0, FormatString = "0", Width = 110 };
@@ -165,10 +168,16 @@ public sealed class CharacterLibraryPanel : Border
     /// The Animate tab shows only what the face in scope can do: expressions it can make, Blink when it has eyes, Talk when it has a mouth,
     /// and a drawing switcher for each feature it has. It rebuilds itself when the face or the selection changes.
     /// </summary>
+    private void PersistExpressions()
+    {
+        try { ExpressionLibrary.Save(ExpressionsPath, savedExpressions); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { status.Text = "Could not save the expressions file: " + ex.Message; }
+    }
+
     private void RefreshAnimate()
     {
         var features = canvas.FaceFeaturesInScope();
-        var signature = string.Join("|", features.Select(f => f.Feature + ":" + string.Join(",", f.Drawings)));
+        var signature = string.Join("|", features.Select(f => f.Feature + ":" + string.Join(",", f.Drawings))) + "#" + string.Join(",", savedExpressions.Select(e => e.Name));
         if (signature == animateSignature) return;
         animateSignature = signature;
         animateHost.Children.Clear();
@@ -190,16 +199,39 @@ public sealed class CharacterLibraryPanel : Border
         animateHost.Children.Add(Wrapped(Labelled("Return after (ticks, 0 = stay)", holdTicks)));
 
         var expressionButtons = new List<Control>();
-        foreach (var expression in Expressions.All)
+        foreach (var expression in Expressions.All.Concat(savedExpressions))
         {
             if (!expression.Parts.Any(part => Expressions.Choose(Drawings(part.Feature), part.Prefer) != null)) continue;
             var captured = expression;
-            var button = new Button { Content = expression.Name };
+            var saved = savedExpressions.Contains(expression);
+            var button = new Button { Content = saved ? "★ " + expression.Name : expression.Name };
+            if (saved)
+            {
+                var menu = new ContextMenu();
+                var delete = new MenuItem { Header = "Delete this saved look" };
+                delete.Click += (_, _) => { savedExpressions = ExpressionLibrary.Without(savedExpressions, captured.Name); PersistExpressions(); animateSignature = ""; RefreshAnimate(); };
+                menu.Items.Add(delete);
+                button.ContextMenu = menu;
+                ToolTip.SetTip(button, "Your saved look. Right-click to delete it.");
+            }
             button.Click += (_, _) => status.Text = canvas.ApplyExpression(captured, (int)(holdTicks.Value ?? 0));
             expressionButtons.Add(button);
         }
-        if (expressionButtons.Count > 0)
-            animateHost.Children.Add(Section("Expressions", "Change the eyes, brows and mouth together.", Wrapped(expressionButtons.ToArray())));
+        var saveLook = new Button { Content = "Save the current look" };
+        saveLook.Click += (_, _) =>
+        {
+            var look = canvas.CaptureExpression(expressionName.Text ?? "");
+            if (look == null) { status.Text = "Name the look first, and make sure the face has eyes, brows or a mouth."; return; }
+            savedExpressions = ExpressionLibrary.With(savedExpressions, look);
+            PersistExpressions();
+            expressionName.Text = "";
+            status.Text = $"Saved \"{look.Name}\". It is in the list above with a star.";
+            animateSignature = "";
+            RefreshAnimate();
+        };
+        if (expressionName.Parent is Panel oldParent) oldParent.Children.Remove(expressionName);
+        animateHost.Children.Add(Section("Expressions", "Change the eyes, brows and mouth together. Set a face the way you like (use Switch a drawing below), then save that look to reuse it.",
+            Wrapped(expressionButtons.ToArray()), expressionName, Wrapped(saveLook)));
 
         if (features.Any(f => f.Feature == "Eye" && f.Drawings.Any(d => d.Contains("Closed", StringComparison.OrdinalIgnoreCase))))
         {
