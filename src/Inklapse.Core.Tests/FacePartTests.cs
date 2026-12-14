@@ -23,13 +23,26 @@ public class FacePartTests
     {
         var parts = FaceParts.Place(FaceParts.Find("Eye")!, 100, 100, 200, 200, Guid.NewGuid(), "Cat");
         var count = FaceParts.Find("Eye")!.Variants.Length;
-        Assert.Equal(count * 2, parts.Length);
-        Assert.Equal(new[] { "Eye L", "Eye R" }, parts.Select(p => p.SwapSet).Distinct());
-        Assert.Equal(2, parts.Count(p => p.Opacity == 1));
+        Assert.Equal(count * 2 + 1, parts.Length);
+        var anchor = parts.Single(p => p.Hidden);
+        Assert.Equal("Eyes", anchor.Name);
+        Assert.All(parts.Where(p => !p.Hidden), p => Assert.Equal(anchor.Id, p.Parent));
+        Assert.Equal(new[] { "Eye L", "Eye R" }, parts.Select(p => p.SwapSet).Where(s => s != null).Distinct());
+        Assert.Equal(2, parts.Count(p => p.Opacity == 1 && !p.Hidden));
         Assert.Equal(parts.Length, parts.Select(p => p.Name).Distinct().Count());
         Assert.True(parts.Where(p => p.SwapSet == "Eye L").All(p => p.X + p.Width / 2 < 200));
         Assert.True(parts.Where(p => p.SwapSet == "Eye R").All(p => p.X + p.Width / 2 > 200));
         Assert.All(parts, p => Assert.Equal("Cat", p.Group));
+    }
+
+    [Fact]
+    public void Clicking_the_right_side_mirrors_to_the_left()
+    {
+        var parts = FaceParts.PlaceAt(FaceParts.Find("Brow")!, 40, 260, 100, 200, null, null);
+        var left = parts.Where(p => p.SwapSet == "Brow L").Select(p => p.X + p.Width / 2).Distinct().Single();
+        var right = parts.Where(p => p.SwapSet == "Brow R").Select(p => p.X + p.Width / 2).Distinct().Single();
+        Assert.Equal(140, left, 3);
+        Assert.Equal(260, right, 3);
     }
 
     [Fact]

@@ -88,32 +88,57 @@ public static class FaceParts
     public static PathNode[] Mirror(PathNode[] nodes, double width) =>
         nodes.Select(n => n with { X = width - n.X, InX = -n.InX, OutX = -n.OutX }).ToArray();
 
-    /// <summary>
-    /// The shapes for a feature placed on a part whose box is (<paramref name="partX"/>, <paramref name="partY"/>, <paramref name="partWidth"/>, <paramref name="partHeight"/>):
-    /// one shape per drawing, all in one box, linked to <paramref name="parent"/>. Each side of a pair is its own swap set ("Eye L", "Eye R"); the first drawing
-    /// shows and the rest start hidden. Names are unique per drawing ("Mouth Grin") so saved clips can address them.
-    /// </summary>
+    /// <summary>Where a feature sits by default on a part: the click point for it (the left side of a pair), the centre line and the feature's width on the page.</summary>
+    public static (double X, double Y, double CentreLine, double Width) DefaultSpot(FaceSet set, double partX, double partY, double partWidth, double partHeight)
+    {
+        var line = partX + partWidth / 2;
+        return (set.Pair ? line - partWidth * set.FromCentreX : line, partY + partHeight * set.AtY, line, partWidth * set.RelativeWidth);
+    }
+
+    /// <summary>The shapes for a feature placed at its default spot on a part. See <see cref="PlaceAt"/>.</summary>
     public static CanvasObject[] Place(FaceSet set, double partX, double partY, double partWidth, double partHeight, Guid? parent, string? group)
     {
-        var scale = Math.Max(0.05, partWidth * set.RelativeWidth / set.Width);
-        var width = set.Width * scale;
-        var height = set.Height * scale;
-        var centreY = partY + partHeight * set.AtY;
-        var sides = set.Pair ? new[] { (Label: " L", Sign: -1), (Label: " R", Sign: 1) } : new[] { (Label: "", Sign: 0) };
+        var spot = DefaultSpot(set, partX, partY, partWidth, partHeight);
+        return PlaceAt(set, spot.Width, spot.X, spot.Y, spot.CentreLine, parent, group);
+    }
+
+    /// <summary>
+    /// The shapes for a feature centred on (<paramref name="x"/>, <paramref name="y"/>), <paramref name="width"/> wide on the page, linked to <paramref name="parent"/>.
+    /// One shape per drawing, all in one box; the first drawing shows and the rest start hidden. Names are unique per drawing ("Mouth Grin") so saved clips can
+    /// address them. A pair is placed at the point and mirrored across <paramref name="centreLine"/>; each side is its own swap set ("Eye L", "Eye R"),
+    /// and both hang from a hidden anchor named after the feature ("Eyes") so the pair moves, turns and animates as one.
+    /// </summary>
+    public static CanvasObject[] PlaceAt(FaceSet set, double width, double x, double y, double centreLine, Guid? parent, string? group)
+    {
+        var scale = Math.Max(0.05, width / set.Width);
+        var boxWidth = set.Width * scale;
+        var boxHeight = set.Height * scale;
         var result = new List<CanvasObject>();
-        foreach (var (label, sign) in sides)
+        Guid? holder = parent;
+        var sides = new[] { (Label: "", X: x, Mirrored: false) };
+        if (set.Pair)
         {
-            var centreX = partX + partWidth / 2 + sign * partWidth * set.FromCentreX;
+            var left = x <= centreLine;
+            var other = 2 * centreLine - x;
+            sides = new[] { (Label: " L", X: left ? x : other, Mirrored: false), (Label: " R", X: left ? other : x, Mirrored: true) };
+            var span = Math.Abs(other - x);
+            var anchor = new CanvasObject(Guid.NewGuid(), ObjectKinds.Shape, centreLine - span / 2 - 2, y - 2, span + 4, 4, Name: set.Name + "s", Group: group, Parent: parent,
+                Nodes: new[] { new PathNode(2, 2), new PathNode(span + 2, 2) }, FillColor: null, StrokeColor: Ink, StrokeWidth: 1, SourceWidth: span + 4, SourceHeight: 4, Hidden: true);
+            result.Add(anchor);
+            holder = anchor.Id;
+        }
+        foreach (var (label, centreX, mirrored) in sides)
+        {
             var swapName = set.Name + label;
             for (var i = 0; i < set.Variants.Length; i++)
             {
                 var variant = set.Variants[i];
-                var nodes = sign > 0 ? Mirror(variant.Nodes, set.Width) : variant.Nodes;
-                result.Add(new CanvasObject(Guid.NewGuid(), ObjectKinds.Shape, centreX - width / 2, centreY - height / 2, width, height,
-                    Name: $"{swapName} {variant.Name}", Group: group, Parent: parent, Opacity: i == 0 ? 1 : 0, SwapSet: swapName,
+                var nodes = mirrored ? Mirror(variant.Nodes, set.Width) : variant.Nodes;
+                result.Add(new CanvasObject(Guid.NewGuid(), ObjectKinds.Shape, centreX - boxWidth / 2, y - boxHeight / 2, boxWidth, boxHeight,
+                    Name: $"{swapName} {variant.Name}", Group: group, Parent: holder, Opacity: i == 0 ? 1 : 0, SwapSet: swapName,
                     Nodes: nodes.Select(n => new PathNode(n.X * scale, n.Y * scale, n.InX * scale, n.InY * scale, n.OutX * scale, n.OutY * scale)).ToArray(),
                     PathClosed: variant.Closed, FillColor: variant.Fill, StrokeColor: variant.Stroke, StrokeWidth: variant.Stroke == null ? 0 : variant.StrokeWidth * scale,
-                    SourceWidth: width, SourceHeight: height));
+                    SourceWidth: boxWidth, SourceHeight: boxHeight));
             }
         }
         return result.ToArray();

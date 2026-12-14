@@ -62,13 +62,15 @@ public sealed class CharacterLibraryPanel : Border
             var add = new Button { Content = set.Name == "Mouth" || set.Name == "Nose" ? set.Name : set.Name + "s" };
             add.Click += (_, _) =>
             {
-                var count = canvas.AddFaceParts(set);
-                status.Text = count == 0 ? "Could not add those." : $"Added {set.Variants.Length} {set.Name.ToLowerInvariant()} drawings" + (set.Pair ? " per side" : "") +
-                    ", linked to the selected part. Select one and use Show this one here to switch.";
+                canvas.BeginFacePlacement(set);
+                status.Text = canvas.PlacingFace == null ? "Could not start placing those." : set.Pair
+                    ? $"Click where the {set.Name.ToLowerInvariant()} goes on one side. The other side mirrors across the part's centre. Esc or right-click cancels."
+                    : $"Click where the {set.Name.ToLowerInvariant()} goes. Esc or right-click cancels.";
             };
             faceButtons.Children.Add(add);
         }
-        column.Children.Add(Section("Face parts", "Select a head, then add a starter set of eyes, brows, noses, mouths or cheeks. Each is a swap set you can cut between.", faceButtons));
+        canvas.FacePlacementEnded += message => status.Text = message;
+        column.Children.Add(Section("Face parts", "Pick a feature, then click on the head where it goes. It hangs from the part you click, and each drawing is a swap set you can cut between.", faceButtons));
         column.Children.Add(Section("Clips", "Select the character on the canvas, put the playhead where a motion should start, then apply a clip.",
             clips, Wrapped(Labelled("Speed", speed), Labelled("Repeat", repeats), reversed), Wrapped(apply, deleteClip)));
         column.Children.Add(Section("Save from the selection", "Animate the selected parts with Auto-key, or pose them, then save to the character chosen above. Parts are matched by name.",

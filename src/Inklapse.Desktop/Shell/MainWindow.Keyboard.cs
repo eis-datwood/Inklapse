@@ -66,6 +66,7 @@ public sealed partial class MainWindow
     private bool HandleEscape(KeyEventArgs e)
     {
         if (e.Key != Key.Escape || e.KeyModifiers != KeyModifiers.None) return false;
+        if (canvas.PlacingFace != null) { canvas.CancelFacePlacement(); return true; }
         if (canvas.HasMarqueeSelection) canvas.ClearMarqueeSelection();
         if (focused) ExitFocus();
         else ExitFullScreen();

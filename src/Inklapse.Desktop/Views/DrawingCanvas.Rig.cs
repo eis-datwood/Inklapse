@@ -189,29 +189,6 @@ public sealed partial class DrawingCanvas
         Changed();
     }
 
-    /// <summary>
-    /// Drops a face feature (eyes, mouth, ...) from the starter library onto the selected part, linked to it so it moves with it. With nothing selected it
-    /// goes in the middle of the page. Every drawing of it is a swap set; cut between them with "Show this one here".
-    /// </summary>
-    public int AddFaceParts(FaceSet set)
-    {
-        if (!CanEditItems || IsPlaying) return 0;
-        FinishStroke();
-        var target = SelectedObject;
-        var (x, y, width, height) = target != null
-            ? (target.X, target.Y, target.Width, target.Height)
-            : (DocumentWidth / 2 - DocumentWidth / 6, DocumentHeight / 2 - DocumentWidth / 6, DocumentWidth / 3, DocumentWidth / 3);
-        var parts = FaceParts.Place(set, x, y, width, height, target?.Id, target?.Group);
-        currentObjects.AddRange(parts);
-        selectedStrokes.Clear();
-        selectedObjects.Clear();
-        SelectedObjectId = parts[0].Id;
-        selectedObjects.Add(parts[0].Id);
-        history.Record($"Add {set.Name.ToLowerInvariant()} drawings", Capture());
-        Changed();
-        return parts.Length;
-    }
-
     // ---- Characters and clips ----
 
     /// <summary>The selected objects (every part of a selected group).</summary>

@@ -321,6 +321,7 @@ public sealed partial class DrawingCanvas : Control
                 DrawZoomBand(context);
                 DrawPenPreview(context, page);
                 DrawNodeEdit(context, page);
+                DrawFaceGhost(context, page);
                 if (SelectedObject is { } selected && selectedStrokes.Count == 0)
                 {
                     var rect = ObjectRect(selected, page);
@@ -738,6 +739,12 @@ public sealed partial class DrawingCanvas : Control
         base.OnPointerPressed(e);
         var position = e.GetPosition(this);
         var properties = e.GetCurrentPoint(this).Properties;
+        if (PlacingFace != null)
+        {
+            if (properties.IsLeftButtonPressed && Page.Contains(position)) PlaceFaceAt(DocumentPoint(position)); else CancelFacePlacement();
+            e.Handled = true;
+            return;
+        }
         if (TryZoomOutClick(e, position, properties) || TryShowRegionMenu(e, position, properties) || TryShowItemMenu(e, position, properties) || TryShowImageMenu(e, position, properties) || TryStartPan(e, position, properties)) return;
         if (IsPlaying || activePointer != null || eraserPointer != null || !properties.IsLeftButtonPressed || !Page.Contains(position))
             return;
@@ -976,6 +983,7 @@ public sealed partial class DrawingCanvas : Control
     {
         base.OnPointerMoved(e);
         UpdateHoverFeedback(e);
+        UpdateFaceHover(e);
         if (MovePan(e) || MoveReplace(e) || MovePen(e) || MoveNodeEdit(e) || MoveObjectDrag(e) || MoveItemDrag(e) || MoveEraser(e) || MoveZoomDrag(e) || MoveMarquee(e) || MoveGradient(e)) return;
         if (activeStroke == null || e.Pointer != activePointer) return;
         var point = DocumentPoint(e.GetPosition(this));
