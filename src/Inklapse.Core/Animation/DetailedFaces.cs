@@ -278,7 +278,13 @@ internal static class DetailedFaces
             Brows("Raised", 3, 13, 47, 9, 5, 4.5, BrowDark),
             Brows("Angry", 3, 7, 47, 15, 1.5, 5, BrowDark),
             Brows("Worried", 3, 14, 47, 7, 2.5, 4.5, BrowDark),
-            Brows("Flat", 3, 11, 47, 11, 0.5, 4, BrowDark)
+            Brows("Flat", 3, 11, 47, 11, 0.5, 4, BrowDark),
+            Brows("Sad", 3, 7, 47, 16, 1.5, 4.5, BrowDark),
+            Brows("Soft arch", 3, 13, 47, 13, 6, 3.2, BrowDark),
+            Brows("Thin", 3, 12, 47, 10, 3, 2.2, BrowDark),
+            Brows("Thick", 3, 12, 47, 11, 3, 6.5, BrowDark),
+            Brows("Fierce", 3, 4, 47, 16, 0.5, 6.5, BrowDark),
+            Brows("Sharp raised", 3, 14, 47, 6, 1, 3.2, BrowDark)
         }, "Detailed Anime"),
         new FaceSet("Nose", false, 16, 12, 0, 0.71, 0.075, new[]
         {

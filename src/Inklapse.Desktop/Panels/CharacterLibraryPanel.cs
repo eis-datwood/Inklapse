@@ -108,12 +108,8 @@ public sealed class CharacterLibraryPanel : Border
         }
         faceColumn.Children.Add(Section("Start a character", "Faces hang from a head. Click a shape to add it (or draw your own), then place eyes, brows and a mouth on it. Click again for a second character.", headTiles));
         faceColumn.Children.Add(Section("Face parts", "Pick a drawing, move over the head to preview, then click to place it. It hangs from the part you click.", styleBox, faceButtons));
-        var blinkTicks = new NumericUpDown { Minimum = 1, Maximum = 12, Increment = 1, Value = 2, FormatString = "0", Width = 110 };
-        var blinkEvery = new NumericUpDown { Minimum = 0, Maximum = 400, Increment = 5, Value = 0, FormatString = "0", Width = 110 };
-        var blink = new Button { Content = "Blink at the playhead" };
-        blink.Click += (_, _) => status.Text = canvas.AddBlinks((int)(blinkTicks.Value ?? 2), (int)(blinkEvery.Value ?? 0));
-        faceColumn.Children.Add(Section("Blink", "Put the playhead where the eyes should close. Repeat above 0 keeps blinking to the end.",
-            Wrapped(Labelled("Closed for (ticks)", blinkTicks), Labelled("Repeat every (ticks, 0 = once)", blinkEvery)), Wrapped(blink)));
+        var animateColumn = new StackPanel { Spacing = 10, Margin = new Thickness(10) };
+        animateHost = animateColumn;
         libraryColumn.Children.Add(Section("Clips", "Select the character on the canvas, put the playhead where a motion should start, then apply a clip.",
             clips, Wrapped(Labelled("Speed", speed), Labelled("Repeat", repeats), reversed), Wrapped(apply, deleteClip)));
         saveColumn.Children.Add(Section("Save from the selection", "Animate the selected parts with Auto-key, or pose them, then save to the character chosen above. Parts are matched by name.",
@@ -123,9 +119,11 @@ public sealed class CharacterLibraryPanel : Border
         static ScrollViewer Scrolled(Control content) => new() { Content = content, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled };
         var tabs = new TabControl
         {
+            FontSize = 14,
             ItemsSource = new[]
             {
                 new TabItem { Header = "Face", Content = Scrolled(faceColumn) },
+                new TabItem { Header = "Animate", Content = Scrolled(animateColumn) },
                 new TabItem { Header = "Characters", Content = Scrolled(libraryColumn) },
                 new TabItem { Header = "Save", Content = Scrolled(saveColumn) }
             }
@@ -149,8 +147,90 @@ public sealed class CharacterLibraryPanel : Border
         clips.SelectionChanged += (_, _) => RefreshButtons();
         // Buttons follow what is selected on the canvas.
         canvas.DrawingChanged += RefreshButtons;
-        AttachedToVisualTree += (_, _) => RefreshButtons();
+        canvas.DrawingChanged += RefreshAnimate;
+        AttachedToVisualTree += (_, _) => { RefreshButtons(); RefreshAnimate(); };
         Refill(null);
+    }
+
+    private StackPanel animateHost = null!;
+    private string animateSignature = "";
+    private readonly NumericUpDown holdTicks = new() { Minimum = 0, Maximum = 400, Increment = 1, Value = 0, FormatString = "0", Width = 110 };
+    private readonly NumericUpDown blinkTicks = new() { Minimum = 1, Maximum = 12, Increment = 1, Value = 2, FormatString = "0", Width = 110 };
+    private readonly NumericUpDown blinkEvery = new() { Minimum = 0, Maximum = 400, Increment = 5, Value = 0, FormatString = "0", Width = 110 };
+    private readonly NumericUpDown talkLength = new() { Minimum = 4, Maximum = 400, Increment = 4, Value = 16, FormatString = "0", Width = 110 };
+    private readonly NumericUpDown talkBeat = new() { Minimum = 1, Maximum = 12, Increment = 1, Value = 2, FormatString = "0", Width = 110 };
+    private readonly Dictionary<string, int> switchChoice = new();
+
+    /// <summary>
+    /// The Animate tab shows only what the face in scope can do: expressions it can make, Blink when it has eyes, Talk when it has a mouth,
+    /// and a drawing switcher for each feature it has. It rebuilds itself when the face or the selection changes.
+    /// </summary>
+    private void RefreshAnimate()
+    {
+        var features = canvas.FaceFeaturesInScope();
+        var signature = string.Join("|", features.Select(f => f.Feature + ":" + string.Join(",", f.Drawings)));
+        if (signature == animateSignature) return;
+        animateSignature = signature;
+        animateHost.Children.Clear();
+        if (features.Count == 0)
+        {
+            animateHost.Children.Add(new TextBlock
+            {
+                Text = "No face parts to animate yet. On the Face tab add a head, then place eyes, brows and a mouth. The actions for them appear here.",
+                TextWrapping = TextWrapping.Wrap, Foreground = Brush.Parse("#A8AFBF"), FontSize = 14
+            });
+            return;
+        }
+        IReadOnlyList<string> Drawings(string feature) => features.FirstOrDefault(f => f.Feature == feature)?.Drawings ?? Array.Empty<string>();
+        animateHost.Children.Add(new TextBlock
+        {
+            Text = "Put the playhead where it should happen. Each action works on the selected face, or every face when nothing is selected.",
+            TextWrapping = TextWrapping.Wrap, Foreground = Brush.Parse("#A8AFBF"), FontSize = 13
+        });
+        animateHost.Children.Add(Wrapped(Labelled("Return after (ticks, 0 = stay)", holdTicks)));
+
+        var expressionButtons = new List<Control>();
+        foreach (var expression in Expressions.All)
+        {
+            if (!expression.Parts.Any(part => Expressions.Choose(Drawings(part.Feature), part.Prefer) != null)) continue;
+            var captured = expression;
+            var button = new Button { Content = expression.Name };
+            button.Click += (_, _) => status.Text = canvas.ApplyExpression(captured, (int)(holdTicks.Value ?? 0));
+            expressionButtons.Add(button);
+        }
+        if (expressionButtons.Count > 0)
+            animateHost.Children.Add(Section("Expressions", "Change the eyes, brows and mouth together.", Wrapped(expressionButtons.ToArray())));
+
+        if (features.Any(f => f.Feature == "Eye" && f.Drawings.Any(d => d.Contains("Closed", StringComparison.OrdinalIgnoreCase))))
+        {
+            var blink = new Button { Content = "Blink at the playhead" };
+            blink.Click += (_, _) => status.Text = canvas.AddBlinks((int)(blinkTicks.Value ?? 2), (int)(blinkEvery.Value ?? 0));
+            animateHost.Children.Add(Section("Blink", "The eyes close for a few ticks, then reopen. Repeat above 0 keeps blinking to the end.",
+                Wrapped(Labelled("Closed for (ticks)", blinkTicks), Labelled("Repeat every (ticks, 0 = once)", blinkEvery)), Wrapped(blink)));
+        }
+
+        if (features.Any(f => f.Feature == "Mouth" && f.Drawings.Any(d => Expressions.OpenMouths.Contains(d, StringComparer.OrdinalIgnoreCase))))
+        {
+            var talk = new Button { Content = "Talk at the playhead" };
+            talk.Click += (_, _) => status.Text = canvas.Talk((int)(talkLength.Value ?? 16), (int)(talkBeat.Value ?? 2));
+            animateHost.Children.Add(Section("Talk", "The mouth flaps between its open shapes and its resting shape.",
+                Wrapped(Labelled("For (ticks)", talkLength), Labelled("Beat (ticks)", talkBeat)), Wrapped(talk)));
+        }
+
+        var rows = new List<Control>();
+        foreach (var feature in features)
+        {
+            var box = new ComboBox { ItemsSource = feature.Drawings, MinWidth = 120, HorizontalAlignment = HorizontalAlignment.Stretch };
+            box.SelectedIndex = Math.Clamp(switchChoice.GetValueOrDefault(feature.Feature, 0), 0, Math.Max(0, feature.Drawings.Length - 1));
+            var name = feature.Feature;
+            box.SelectionChanged += (_, _) => switchChoice[name] = box.SelectedIndex;
+            var go = new Button { Content = "Switch here" };
+            go.Click += (_, _) => { if (box.SelectedItem is string drawing) status.Text = canvas.SwitchFeature(name, drawing, (int)(holdTicks.Value ?? 0)); };
+            rows.Add(new TextBlock { Text = FaceParts.Plural(feature.Feature), FontWeight = FontWeight.SemiBold, Foreground = Brush.Parse("#C9CFDD") });
+            rows.Add(box);
+            rows.Add(Wrapped(go));
+        }
+        animateHost.Children.Add(Section("Switch a drawing", "Pick a drawing and switch the feature to it at the playhead. Use Return after to make it a quick change.", rows.ToArray()));
     }
 
     /// <summary>A small picture of a head shape with a simple face, so its character shows before it is added.</summary>
@@ -249,7 +329,14 @@ public sealed class CharacterLibraryPanel : Border
         return row;
     }
 
-    private static StackPanel Labelled(string text, Control control) => Row(new TextBlock { Text = text, VerticalAlignment = VerticalAlignment.Center, Foreground = Brush.Parse("#D8D8D8") }, control);
+    private static StackPanel Labelled(string text, Control control)
+    {
+        // Controls that live across rebuilds of a section leave their old row first.
+        if (control.Parent is Panel old) old.Children.Remove(control);
+        return LabelledRow(text, control);
+    }
+
+    private static StackPanel LabelledRow(string text, Control control) => Row(new TextBlock { Text = text, VerticalAlignment = VerticalAlignment.Center, Foreground = Brush.Parse("#D8D8D8") }, control);
 
     private static StackPanel Section(string heading, string help, params Control[] content)
     {

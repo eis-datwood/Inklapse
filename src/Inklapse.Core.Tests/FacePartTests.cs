@@ -97,4 +97,16 @@ public class FacePartTests
         }
         Assert.Equal(HeadShapes.All[0].Name, HeadShapes.Find("nonsense").Name);
     }
+
+    [Fact]
+    public void Expressions_pick_the_best_available_drawing_for_each_feature()
+    {
+        var mouths = new[] { "Smile", "Open", "Frown", "Smirk" };
+        Assert.Equal("Frown", Expressions.Choose(mouths, new[] { "Fang", "Grimace", "Frown" }));
+        Assert.Equal("Smile", Expressions.Choose(mouths, new[] { "Grin", "Smile" }));
+        Assert.Equal("Smile", Expressions.Choose(mouths, Array.Empty<string>()));
+        Assert.Null(Expressions.Choose(mouths, new[] { "Oh" }));
+        Assert.Equal("Small open", Expressions.Choose(new[] { "Small open" }, new[] { "open" }));
+        Assert.All(Expressions.All, expression => Assert.NotEmpty(expression.Parts));
+    }
 }
