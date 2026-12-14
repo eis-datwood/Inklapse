@@ -26,8 +26,9 @@ public sealed partial class DrawingCanvas
         get
         {
             if (IsPlaying) return PlaybackTick;
-            var clip = GetExposure(SelectedExposure);
-            return editTick is { } tick && tick >= clip.Start && tick < clip.Start + clip.Duration ? tick : clip.Start;
+            // The scrubbed tick counts while the selected row is showing there; otherwise the playhead sits at the selected block's start.
+            return editTick is { } tick && Exposures.Any(clip => clip.Frame == SelectedFrame && tick >= clip.Start && tick < clip.Start + clip.Duration)
+                ? tick : GetExposure(SelectedExposure).Start;
         }
     }
 
@@ -51,16 +52,22 @@ public sealed partial class DrawingCanvas
     {
         tick = Math.Clamp(tick, 0, Math.Max(0, PlaybackTiming.TotalTicks(Exposures) - 1));
         FinishStroke();
-        var frame = PlaybackTiming.ActiveFramesAt(tick, Exposures).Cast<int?>().FirstOrDefault();
-        if (frame is { } onScreen && onScreen != SelectedFrame)
+        // Rows overlap in time, so several are on screen at a tick: stay on the selected row when it is showing, otherwise move to the first that is.
+        var active = PlaybackTiming.ActiveFramesAt(tick, Exposures).ToArray();
+        int? target = active.Contains(SelectedFrame) ? SelectedFrame : active.Cast<int?>().FirstOrDefault();
+        if (target is { } onScreen)
         {
-            SelectedFrame = onScreen;
-            SelectedExposure = Enumerable.Range(0, ExposureCount)
+            var exposure = Enumerable.Range(0, ExposureCount)
                 .Where(id => GetExposure(id) is var clip && clip.Frame == onScreen && tick >= clip.Start && tick < clip.Start + clip.Duration)
-                .DefaultIfEmpty(onScreen).First();
-            SelectedObjectId = null;
-            marqueeSelection = null;
-            PlaybackFrameIndex = onScreen;
+                .DefaultIfEmpty(SelectedExposure).First();
+            if (onScreen != SelectedFrame)
+            {
+                SelectedFrame = onScreen;
+                SelectedObjectId = null;
+                marqueeSelection = null;
+                PlaybackFrameIndex = onScreen;
+            }
+            SelectedExposure = exposure;
         }
         editTick = tick;
         Changed();
