@@ -11,10 +11,34 @@ public sealed partial class DrawingCanvas
     /// <summary>The parts on the active layer (every object that can be rigged), back to front.</summary>
     public IReadOnlyList<CanvasObject> PartObjects => RiggableObjects.ToList();
 
-    /// <summary>A lane for every animated part, for the key rows in the timeline.</summary>
-    public IReadOnlyList<KeyLane> KeyLanes => PartObjects.Where(part => part.Tweens is { Length: > 0 })
-        .Select(part => new KeyLane(part.Id, string.IsNullOrWhiteSpace(part.Name) ? part.Kind : part.Name!, IsPartSelected(part.Id),
-            part.Tweens!.SelectMany(tween => tween.Keys).Select(key => (int)Math.Round(key.Time)).Distinct().OrderBy(tick => tick).ToArray())).ToList();
+    /// <summary>
+    /// A lane for every animated part, for the key rows in the timeline. The drawings of one swap set (an eye's open, closed, happy...)
+    /// share a single lane named after the set, so a blink is one row per eye instead of one per drawing.
+    /// </summary>
+    public IReadOnlyList<KeyLane> KeyLanes
+    {
+        get
+        {
+            static int[] TicksOf(IEnumerable<CanvasObject> parts) =>
+                parts.SelectMany(part => part.Tweens!).SelectMany(tween => tween.Keys).Select(key => (int)Math.Round(key.Time)).Distinct().OrderBy(tick => tick).ToArray();
+            var animated = PartObjects.Where(part => part.Tweens is { Length: > 0 }).ToList();
+            var lanes = new List<KeyLane>();
+            var done = new HashSet<string>();
+            foreach (var part in animated)
+            {
+                if (part.SwapSet == null)
+                {
+                    lanes.Add(new KeyLane(part.Id, string.IsNullOrWhiteSpace(part.Name) ? part.Kind : part.Name!, IsPartSelected(part.Id), TicksOf(new[] { part })));
+                    continue;
+                }
+                if (!done.Add(part.SwapSet)) continue;
+                var members = animated.Where(item => item.SwapSet == part.SwapSet).ToList();
+                var chosen = members.FirstOrDefault(item => IsPartSelected(item.Id)) ?? part;
+                lanes.Add(new KeyLane(chosen.Id, part.SwapSet, members.Any(item => IsPartSelected(item.Id)), TicksOf(members)));
+            }
+            return lanes;
+        }
+    }
 
     public bool IsPartSelected(Guid id) => selectedObjects.Contains(id) || SelectedObjectId == id;
 
