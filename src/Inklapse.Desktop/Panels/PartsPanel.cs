@@ -95,9 +95,24 @@ public sealed class PartsPanel : Border
             Height = RowHeight, Padding = new Thickness(6 + depth * Indent, 0, 8, 0), Cursor = new Cursor(StandardCursorType.Hand),
             Background = Brush.Parse(selected ? "#2F4F8F" : "#00000000"), Tag = part.Id
         };
-        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("18,20,*,Auto,Auto") };
-        var arrow = new TextBlock { Text = hasChildren ? (collapsed.Contains(part.Id) ? "▸" : "▾") : "", VerticalAlignment = VerticalAlignment.Center, Foreground = Brush.Parse("#B9C0CE"), FontSize = 13 };
-        arrow.PointerPressed += (_, e) => { if (!hasChildren) return; if (!collapsed.Remove(part.Id)) collapsed.Add(part.Id); Rebuild(); e.Handled = true; };
+        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("30,20,*,Auto,Auto") };
+        var arrow = new TextBlock { Text = hasChildren ? (collapsed.Contains(part.Id) ? "▸" : "▾") : "", VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center, Foreground = Brush.Parse("#B9C0CE"), FontSize = 17 };
+        // The whole cell (as wide as the column and as tall as the row) is the click target, not just the glyph.
+        var arrowBox = new Border { Background = Brush.Parse("#00000000"), Child = arrow, Margin = new Thickness(-4, 0, 2, 0), CornerRadius = new CornerRadius(4) };
+        if (hasChildren)
+        {
+            arrowBox.Cursor = new Cursor(StandardCursorType.Hand);
+            ToolTip.SetTip(arrowBox, collapsed.Contains(part.Id) ? "Expand" : "Collapse");
+            arrowBox.PointerEntered += (_, _) => arrowBox.Background = Brush.Parse("#33FFFFFF");
+            arrowBox.PointerExited += (_, _) => arrowBox.Background = Brush.Parse("#00000000");
+            arrowBox.PointerPressed += (_, e) =>
+            {
+                if (!e.GetCurrentPoint(arrowBox).Properties.IsLeftButtonPressed) return;
+                if (!collapsed.Remove(part.Id)) collapsed.Add(part.Id);
+                Rebuild();
+                e.Handled = true;
+            };
+        }
         var icon = new TextBlock { Text = Glyph(part.Kind), VerticalAlignment = VerticalAlignment.Center, Foreground = Brush.Parse(part.Hidden ? "#6A7080" : "#B7AFFA"), FontSize = 14 };
         var name = new TextBlock
         {
@@ -112,7 +127,7 @@ public sealed class PartsPanel : Border
         ToolTip.SetTip(eye, part.Hidden ? "Show this part" : "Hide this part");
         eye.PointerPressed += (_, e) => { canvas.SetPartHidden(part.Id, !part.Hidden); e.Handled = true; };
         Grid.SetColumn(icon, 1); Grid.SetColumn(name, 2); Grid.SetColumn(badges, 3); Grid.SetColumn(eye, 4);
-        foreach (var control in new Control[] { arrow, icon, name, badges, eye }) grid.Children.Add(control);
+        foreach (var control in new Control[] { arrowBox, icon, name, badges, eye }) grid.Children.Add(control);
         row.Child = grid;
         ToolTip.SetTip(row, null);
 
