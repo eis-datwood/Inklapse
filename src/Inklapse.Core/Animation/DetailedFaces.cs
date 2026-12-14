@@ -195,6 +195,50 @@ internal static class DetailedFaces
         new PathNode(48, 11, -5, 0, 7, 2), new PathNode(67, 20 - lift, -8, -7, -8, 9), new PathNode(35, 31 - lift * 0.3, 17, 0, -17, 0)
     };
 
+    // ---- Manga-style mouths: angular wedges, dark interiors with tongue and teeth, corner ticks and a lower-lip curve ----
+    private const string MouthLine = "#7A3340";
+    private const string MouthDark = "#5A1F2D";
+    private const string Tongue = "#F08A9B";
+
+    private static PathNode[] Poly(params (double X, double Y)[] points) => points.Select(p => new PathNode(p.X, p.Y)).ToArray();
+
+    private static ShapeLayer Tick(double x, double y, double dx, double dy) => Stroke(Seg(x, y, x + dx, y + dy), MouthLine, 1.8);
+
+    private static ShapeLayer Chin(double cx, double y) => Stroke(FaceParts.Curve(cx - 7, y, cx + 7, y, 1.6), MouthLine, 1.6, 0.85);
+
+    private static FaceVariant Closed(string name, PathNode[] nodes, string fill, params ShapeLayer[] layers) => new(name, nodes, true, fill, MouthLine, 2.1, layers);
+
+    private static FaceVariant[] AnimeMouthsManga() => new[]
+    {
+        Closed("Wedge", new[] { new PathNode(9, 11, 0, 0, 0, 6), new PathNode(28, 23, -12, 0, 12, 0), new PathNode(47, 11, 0, 6, 0, 0) }, MouthDark,
+            Fill(Ell(28, 19.5, 7, 2.4), Tongue), Tick(9, 11, -3, -3), Tick(47, 11, 3, -3), Chin(28, 29)),
+        new FaceVariant("Flat tick", FaceParts.Line(11, 14, 45, 14), false, null, MouthLine, 2.6, new[] { Tick(11, 14, -3, -3), Tick(45, 14, 3, -3), Chin(28, 22) }),
+        Closed("Side wedge", Poly((9, 13), (47, 7), (33, 22)), MouthDark, Fill(Ell(35, 16.5, 4.5, 2), Tongue), Tick(47, 7, 3, -3), Chin(30, 29)),
+        Closed("Round open", Ell(28, 16, 8, 8.5), MouthDark, Fill(Ell(28, 21, 5, 3.2), Tongue), Chin(28, 29)),
+        Closed("Big open", FaceParts.DShape(7, 49, 7, 30), MouthDark,
+            Fill(Poly((10, 8), (46, 8), (43, 13), (13, 13)), "#FFFFFF"), Fill(Ell(28, 25, 10, 4), Tongue), Tick(7, 7, -3, -3), Tick(49, 7, 3, -3), Chin(28, 33)),
+        Closed("Grimace", Poly((9, 9), (47, 9), (47, 23), (9, 23)), "#FFFFFF",
+            Stroke(Seg(9, 16, 47, 16), MouthLine, 1.3), Stroke(Seg(18, 9, 18, 23), MouthLine, 1.1), Stroke(Seg(28, 9, 28, 23), MouthLine, 1.1), Stroke(Seg(38, 9, 38, 23), MouthLine, 1.1),
+            Fill(Poly((9, 9), (14, 16), (9, 23)), MouthDark), Fill(Poly((47, 9), (42, 16), (47, 23)), MouthDark), Chin(28, 30)),
+        Closed("Lens", FaceParts.Almond(9, 47, 15, 2.5, 6), MouthDark, Tick(9, 15, -3, -3), Tick(47, 15, 3, -3), Chin(28, 27)),
+        new FaceVariant("Cupid", new[]
+        {
+            new PathNode(13, 15, 0, 0, 4, -3), new PathNode(22, 11, -4, 0, 3, 0), new PathNode(28, 13, -2, -1, 2, -1), new PathNode(34, 11, -3, 0, 4, 0), new PathNode(43, 15, -4, -3, 0, 0)
+        }, false, null, MouthLine, 2.4, new[] { Stroke(FaceParts.Curve(16, 16, 40, 16, 5), MouthLine, 2), Chin(28, 28) }),
+        Closed("Slit", Poly((22, 12), (38, 12), (38, 18), (22, 18)), MouthDark, Chin(30, 26)),
+        Closed("Trapezoid", Poly((10, 10), (46, 10), (41, 23), (15, 23)), MouthDark,
+            Fill(Poly((11, 10.5), (45, 10.5), (43, 15), (13, 15)), "#FFFFFF"), Fill(Ell(28, 21, 7, 2.2), Tongue), Tick(10, 10, -3, -3), Tick(46, 10, 3, -3), Chin(28, 30)),
+        Closed("Smirk wedge", Poly((25, 15), (47, 9), (37, 21)), MouthDark, Tick(47, 9, 3, -3), Chin(34, 28)),
+        Closed("Bite", Poly((8, 15), (45, 8), (49, 13), (13, 23)), "#FFFFFF", Stroke(Seg(14, 15.5, 46, 10.5), MouthLine, 1.2), Chin(30, 30)),
+        new FaceVariant("Arch", new[] { new PathNode(10, 24, 0, 0, 0, -13), new PathNode(28, 10, -12, 0, 12, 0), new PathNode(46, 24, 0, -13, 0, 0) }, false, null, MouthLine, 4.4),
+        Closed("Triangle", Poly((28, 10), (22, 21), (34, 21)), MouthDark),
+        new FaceVariant("Dot", Ell(28, 16, 3.2, 3.2), true, MouthDark, MouthLine, 1.5),
+        Closed("Sawtooth", Poly((8, 9), (13, 13), (18, 9), (23, 13), (28, 9), (33, 13), (38, 9), (43, 13), (48, 9), (46, 22), (40, 19), (34, 23), (28, 19), (22, 23), (16, 19), (10, 22)), "#FFFFFF"),
+        Closed("Square shout", Poly((10, 6), (46, 6), (46, 27), (10, 27)), MouthDark,
+            Fill(Poly((11, 7), (45, 7), (45, 12), (11, 12)), "#FFFFFF"), Fill(Ell(28, 24, 10, 3.5), Tongue), Chin(28, 32)),
+        Closed("Big wedge", Poly((5, 10), (51, 6), (30, 29)), MouthDark, Fill(Ell(30, 21, 8, 4), Tongue), Tick(51, 6, 3, -3))
+    };
+
     private static FaceVariant LipsMouth(string name, double lift)
     {
         var upper = new[]
@@ -244,7 +288,7 @@ internal static class DetailedFaces
             new FaceVariant("Nostrils", Ell(5.5, 7, 1.4, 1), true, "#C98B80", null, 0, new[] { Fill(Ell(10.5, 7, 1.4, 1), "#C98B80") }),
             new FaceVariant("Shadow", new[] { new PathNode(5, 3, 0, 0, 0, 3), new PathNode(8, 9, -2, 0, 3, 0), new PathNode(12, 8, -2, 1, 0, 0) }, false, null, "#D9A397", 1.5)
         }, "Detailed Anime"),
-        new FaceSet("Mouth", false, 56, 36, 0, 0.83, 0.22, new[]
+        new FaceSet("Mouth", false, 56, 36, 0, 0.83, 0.27, new[]
         {
             new FaceVariant("Smile", FaceParts.Curve(10, 12, 46, 12, 12), false, null, "#8A3F4A", 3.2, new[] { Stroke(Seg(10, 12, 7, 9), "#8A3F4A", 2.5), Stroke(Seg(46, 12, 49, 9), "#8A3F4A", 2.5) }),
             new FaceVariant("Open", FaceParts.DShape(8, 48, 8, 30), true, "#B8394F", "#6E2234", 2.2, new[]
@@ -289,7 +333,7 @@ internal static class DetailedFaces
                 Fill(Ell(28, 29, 11, 5), "#F08A9B"),
                 Fill(new[] { new PathNode(9, 5), new PathNode(47, 5), new PathNode(44, 12), new PathNode(12, 12) }, "#FFFFFF")
             })
-        }, "Detailed Anime"),
+        }.Concat(AnimeMouthsManga()).ToArray(), "Detailed Anime"),
 
         // ---- Detailed Human ----
         new FaceSet("Eye", true, 64, 40, 0.22, 0.49, 0.25, new[]
