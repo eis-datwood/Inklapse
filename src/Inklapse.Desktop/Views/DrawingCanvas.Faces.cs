@@ -54,6 +54,18 @@ public sealed partial class DrawingCanvas
         return FaceParts.PlaceAt(set, width, point.X, point.Y, line, target?.Id, target?.Group, PlacingVariant);
     }
 
+    /// <summary>Selects a hidden anchor together with everything hanging from it, so dragging moves the whole group and the box wraps it.</summary>
+    private void SelectWithDescendants(CanvasObject anchor)
+    {
+        selectedObjects.Add(anchor.Id);
+        for (var grew = true; grew;)
+        {
+            grew = false;
+            foreach (var item in currentObjects)
+                if (item.Parent is { } parentId && selectedObjects.Contains(parentId) && selectedObjects.Add(item.Id)) grew = true;
+        }
+    }
+
     private bool PlaceFaceAt(Point point)
     {
         if (PlacingFace is not { } set) return false;
@@ -81,6 +93,7 @@ public sealed partial class DrawingCanvas
         var first = parts.FirstOrDefault(part => part.Hidden) ?? parts.First(part => !part.Hidden);
         SelectedObjectId = first.Id;
         selectedObjects.Add(first.Id);
+        if (first.Hidden) SelectWithDescendants(first);
         Tool = DrawingTool.Select;
         history.Record($"Add {set.Name.ToLowerInvariant()} drawings", Capture());
         PlacingFace = null;

@@ -306,9 +306,11 @@ public sealed partial class DrawingCanvas
         }
         var hitObject = currentObjects.LastOrDefault(item => HitsObject(item, documentPoint));
         // A hidden anchor (a pair of eyes) is selected: grabbing anything that hangs from it drags the anchor, so both move together.
-        if (selected is { Hidden: true } anchor && hitObject != null && !e.KeyModifiers.HasFlag(KeyModifiers.Shift) && IsDescendantOf(hitObject.Id, anchor.Id))
+        if (selected is { Hidden: true } anchor && !e.KeyModifiers.HasFlag(KeyModifiers.Shift) &&
+            ((hitObject != null && IsDescendantOf(hitObject.Id, anchor.Id)) || new Rect(anchor.X, anchor.Y, anchor.Width, anchor.Height).Inflate(6 / Scale).Contains(documentPoint)))
         {
-            BeginObjectDrag(e, position, documentPoint, anchor, false);
+            SelectWithDescendants(anchor);
+            BeginItemDrag(e, documentPoint);
             Changed();
             return true;
         }
