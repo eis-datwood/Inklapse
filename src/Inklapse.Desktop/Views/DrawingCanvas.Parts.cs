@@ -1,3 +1,4 @@
+using Inklapse.Core.Animation;
 using Inklapse.Core.Model;
 
 namespace Inklapse.Desktop.Views;
@@ -20,25 +21,41 @@ public sealed partial class DrawingCanvas
         get
         {
             static int[] TicksOf(IEnumerable<CanvasObject> parts) =>
-                parts.SelectMany(part => part.Tweens!).SelectMany(tween => tween.Keys).Select(key => (int)Math.Round(key.Time)).Distinct().OrderBy(tick => tick).ToArray();
-            var animated = PartObjects.Where(part => part.Tweens is { Length: > 0 }).ToList();
+                parts.Where(part => part.Tweens != null).SelectMany(part => part.Tweens!).SelectMany(tween => tween.Keys).Select(key => (int)Math.Round(key.Time)).Distinct().OrderBy(tick => tick).ToArray();
+            var parts = PartObjects;
             var lanes = new List<KeyLane>();
-            var done = new HashSet<string>();
-            foreach (var part in animated)
+            var done = new HashSet<(string, Guid?)>();
+            var heads = parts.Where(part => part.SwapSet != null).Select(HeadOf).Distinct().Count();
+            foreach (var part in parts)
             {
                 if (part.SwapSet == null)
                 {
-                    lanes.Add(new KeyLane(part.Id, string.IsNullOrWhiteSpace(part.Name) ? part.Kind : part.Name!, IsPartSelected(part.Id), TicksOf(new[] { part })));
+                    if (part.Tweens is { Length: > 0 })
+                        lanes.Add(new KeyLane(part.Id, string.IsNullOrWhiteSpace(part.Name) ? part.Kind : part.Name!, IsPartSelected(part.Id), TicksOf(new[] { part })));
                     continue;
                 }
-                if (!done.Add(part.SwapSet)) continue;
-                var members = animated.Where(item => item.SwapSet == part.SwapSet).ToList();
-                var chosen = members.FirstOrDefault(item => IsPartSelected(item.Id)) ?? part;
+                // The drawings of a face feature (both eyes, say) share one lane per head: Eyes, Brows, Mouth...
+                var feature = FeatureOf(part.SwapSet) ?? part.SwapSet;
+                var head = HeadOf(part);
+                if (!done.Add((feature, head))) continue;
+                var sets = parts.Where(item => item.SwapSet != null && (FeatureOf(item.SwapSet) ?? item.SwapSet) == feature && HeadOf(item) == head)
+                    .GroupBy(item => item.SwapSet!).Select(group => group.ToList()).ToList();
+                var members = sets.SelectMany(set => set).ToList();
+                var selected = members.Any(item => IsPartSelected(item.Id));
+                if (!selected && !members.Any(item => item.Tweens is { Length: > 0 })) continue;
+                var first = sets[0];
+                var labels = DrawingLabels(first);
                 var ticks = TicksOf(members);
-                // Each key is labelled with the drawing it brings in (the member that turns fully on there), if any.
-                var labels = ticks.Select(tick => members.FirstOrDefault(item => item.Tweens!.Any(tween => tween.Property == Inklapse.Core.Animation.TweenProperties.Opacity
-                    && tween.Keys.Any(key => (int)Math.Round(key.Time) == tick && key.Value >= 0.99)))?.Name ?? "hidden").Select(name => name.StartsWith(part.SwapSet, StringComparison.OrdinalIgnoreCase) ? name[part.SwapSet.Length..].Trim() : name).ToArray();
-                lanes.Add(new KeyLane(chosen.Id, part.SwapSet, members.Any(item => IsPartSelected(item.Id)), ticks, labels));
+                var keyLabels = ticks.Select(tick =>
+                {
+                    var index = first.FindIndex(item => item.Tweens != null && item.Tweens.Any(tween => tween.Property == Inklapse.Core.Animation.TweenProperties.Opacity
+                        && tween.Keys.Any(key => (int)Math.Round(key.Time) == tick && key.Value >= 0.99)));
+                    return index >= 0 ? labels[index] : "hidden";
+                }).ToArray();
+                var name = sets.Count > 1 ? FaceParts.Plural(feature) : feature;
+                if (heads > 1 && head != null && currentObjects.FirstOrDefault(item => item.Id == head)?.Name is { Length: > 0 } headName) name += " · " + headName;
+                var chosen = members.FirstOrDefault(item => IsPartSelected(item.Id)) ?? part;
+                lanes.Add(new KeyLane(chosen.Id, name, selected, ticks, keyLabels));
             }
             // With something selected, show only its keys; with nothing selected, show them all.
             return lanes.Any(lane => lane.Selected) ? lanes.Where(lane => lane.Selected).ToList() : lanes;

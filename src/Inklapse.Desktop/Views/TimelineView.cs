@@ -46,6 +46,21 @@ public sealed class TimelineView : Grid
         a.Count == b.Count && a.Zip(b).All(pair => pair.First.Id == pair.Second.Id && pair.First.Name == pair.Second.Name && pair.First.Selected == pair.Second.Selected && pair.First.Ticks.SequenceEqual(pair.Second.Ticks) && (pair.First.Labels ?? Array.Empty<string>()).SequenceEqual(pair.Second.Labels ?? Array.Empty<string>()));
 
     /// <summary>One row per animated part under the ruler, with a diamond at each of its keys.</summary>
+    private DrawingCanvas? laneSource;
+
+    private void ShowDrawingMenu(Control anchor, KeyLane lane, Func<string, string> header, Action<string> pick)
+    {
+        var menu = new ContextMenu();
+        foreach (var drawing in laneSource?.LaneDrawings(lane.Id) ?? Array.Empty<string>())
+        {
+            var captured = drawing;
+            var item = new MenuItem { Header = header(drawing) };
+            item.Click += (_, _) => pick(captured);
+            menu.Items.Add(item);
+        }
+        menu.Open(anchor);
+    }
+
     private Control MakeLane(KeyLane lane, double trackWidth)
     {
         var row = new Grid { ColumnDefinitions = new ColumnDefinitions($"{LabelWidth},Auto"), Height = LaneHeight };
@@ -54,6 +69,19 @@ public sealed class TimelineView : Grid
         var track = new Canvas { Width = trackWidth, Height = LaneHeight, Background = Brush.Parse(lane.Selected ? "#2A2733" : "#1B1E25") };
         Grid.SetColumn(track, 1);
         row.Children.Add(track);
+        var isFaceLane = lane.Labels != null;
+        if (isFaceLane)
+        {
+            ToolTip.SetTip(label, "Double-click the row to add a key. Drag a key to move it. Right-click a key to change or delete it.");
+            track.PointerPressed += (_, e) =>
+            {
+                if (e.ClickCount < 2 || !e.GetCurrentPoint(track).Properties.IsLeftButtonPressed) return;
+                var tick = (int)Math.Floor(e.GetPosition(track).X / tickWidth);
+                if (tick < 0) return;
+                ShowDrawingMenu(track, lane, drawing => $"Show {drawing} at tick {tick}", drawing => laneSource?.LaneSetKey(lane.Id, tick, drawing));
+                e.Handled = true;
+            };
+        }
         for (var i = 0; i < lane.Ticks.Length; i++)
         {
             var tick = lane.Ticks[i];
@@ -74,7 +102,60 @@ public sealed class TimelineView : Grid
             Canvas.SetLeft(diamond, tick * tickWidth + tickWidth / 2 - 5);
             Canvas.SetTop(diamond, 6);
             var captured = tick;
-            diamond.PointerPressed += (_, e) => { if (e.GetCurrentPoint(diamond).Properties.IsLeftButtonPressed) { KeyLaneClicked?.Invoke(lane.Id, captured); e.Handled = true; } };
+            if (!isFaceLane)
+                diamond.PointerPressed += (_, e) => { if (e.GetCurrentPoint(diamond).Properties.IsLeftButtonPressed) { KeyLaneClicked?.Invoke(lane.Id, captured); e.Handled = true; } };
+            else
+            {
+                // Click selects and jumps to the key; dragging it sideways moves it; right-click changes or deletes it.
+                double pressX = 0;
+                var dragging = false;
+                var pressed = false;
+                diamond.PointerPressed += (_, e) =>
+                {
+                    var point = e.GetCurrentPoint(track);
+                    if (point.Properties.IsRightButtonPressed)
+                    {
+                        var menu = new ContextMenu();
+                        var change = new MenuItem { Header = "Change drawing" };
+                        foreach (var drawing in laneSource?.LaneDrawings(lane.Id) ?? Array.Empty<string>())
+                        {
+                            var name = drawing;
+                            var option = new MenuItem { Header = name };
+                            option.Click += (_, _) => laneSource?.LaneSetKey(lane.Id, captured, name);
+                            change.Items.Add(option);
+                        }
+                        var delete = new MenuItem { Header = "Delete key" };
+                        delete.Click += (_, _) => laneSource?.LaneDeleteKey(lane.Id, captured);
+                        menu.Items.Add(change);
+                        menu.Items.Add(delete);
+                        menu.Open(diamond);
+                        e.Handled = true;
+                        return;
+                    }
+                    if (!point.Properties.IsLeftButtonPressed) return;
+                    pressed = true; dragging = false; pressX = point.Position.X;
+                    e.Pointer.Capture(diamond);
+                    e.Handled = true;
+                };
+                diamond.PointerMoved += (_, e) =>
+                {
+                    if (!pressed) return;
+                    var dx = e.GetPosition(track).X - pressX;
+                    if (!dragging && Math.Abs(dx) < 4) return;
+                    dragging = true;
+                    Canvas.SetLeft(diamond, captured * tickWidth + tickWidth / 2 - 5 + Math.Round(dx / tickWidth) * tickWidth);
+                };
+                diamond.PointerReleased += (_, e) =>
+                {
+                    if (!pressed) return;
+                    pressed = false;
+                    e.Pointer.Capture(null);
+                    if (!dragging) { KeyLaneClicked?.Invoke(lane.Id, captured); return; }
+                    var target = captured + (int)Math.Round((e.GetPosition(track).X - pressX) / tickWidth);
+                    if (target != captured && target >= 0) laneSource?.LaneMoveKey(lane.Id, captured, target);
+                    else Canvas.SetLeft(diamond, captured * tickWidth + tickWidth / 2 - 5);
+                };
+            }
             track.Children.Add(diamond);
         }
         AddPlayhead(track, LaneHeight);
@@ -188,6 +269,7 @@ public sealed class TimelineView : Grid
     {
         // ExportProject completes an active stroke; refresh thumbnails only after pointer release.
         if (source.HasActiveStroke) return;
+        laneSource = source;
         SetKeyTicks(source.KeyMarkers);
         var nowLanes = source.KeyLanes;
         if (!SameLanes(lanes, nowLanes)) { lanes = nowLanes; contentRevision = -1; }
