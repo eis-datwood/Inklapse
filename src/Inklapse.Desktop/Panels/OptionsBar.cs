@@ -216,7 +216,7 @@ public sealed class OptionsBar : Border
         objectSizeField = Field("Size", objectSize);
         var panel = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 14, IsVisible = false };
         foreach (var control in new Control[] { objectKind, objectFont, objectSizeField, objectColor, objectEndColor, objectVertical, objectEdit, objectStacking,
-                     Field("W", objectWidth), Field("H", objectHeight), Field("Rotate", objectRotation), BuildAnimationControls() })
+                     Field("W", objectWidth), Field("H", objectHeight), Field("Rotate", objectRotation), BuildRigControls(), BuildAnimationControls() })
             panel.Children.Add(control);
         return panel;
     }
@@ -236,6 +236,46 @@ public sealed class OptionsBar : Border
         panel.Children.Add(strokeCount);
         panel.Children.Add(makeObject);
         return panel;
+    }
+
+    private ComboBox parentChoice = null!;
+    private ToggleButton pivotButton = null!;
+    private Button resetPivot = null!;
+    private List<Guid?> parentIds = new();
+    private Control parentField = null!;
+
+    /// <summary>Rig controls: which part this one hangs from, and the joint it turns about.</summary>
+    private Control BuildRigControls()
+    {
+        parentChoice = new ComboBox { Width = 150, Height = FieldHeight };
+        pivotButton = new ToggleButton { Content = "⌖ Set pivot", Height = FieldHeight, MinHeight = FieldHeight, FontSize = 14, Padding = new Thickness(12, 0), VerticalContentAlignment = VerticalAlignment.Center };
+        resetPivot = BarButton("Reset pivot");
+        parentField = Group(8, new TextBlock { Text = "Parent", VerticalAlignment = VerticalAlignment.Center, Foreground = Brush.Parse("#D8D8D8"), FontSize = 15 }, parentChoice);
+        ToolTip.SetTip(parentChoice, "The part this one hangs from. When the parent moves or turns, this part follows.");
+        ToolTip.SetTip(pivotButton, "Click, then click the page where this part's joint is (the shoulder for an arm). The part turns about that point. Set joints before animating.");
+        ToolTip.SetTip(resetPivot, "Put the pivot back at the part's centre");
+        parentChoice.SelectionChanged += (_, _) =>
+        {
+            if (syncingObject || parentChoice.SelectedIndex < 0 || parentChoice.SelectedIndex >= parentIds.Count) return;
+            canvas.SetParent(parentIds[parentChoice.SelectedIndex]);
+        };
+        pivotButton.IsCheckedChanged += (_, _) => canvas.PivotMode = pivotButton.IsChecked == true;
+        resetPivot.Click += (_, _) => canvas.ResetPivot();
+        return Group(10, parentField, pivotButton, resetPivot);
+    }
+
+    private void SyncRig(CanvasObject item)
+    {
+        var choices = canvas.ParentChoices();
+        parentIds = new List<Guid?> { null };
+        parentIds.AddRange(choices.Select(choice => (Guid?)choice.Id));
+        var labels = new List<string> { "None" };
+        labels.AddRange(choices.Select(choice => choice.Label));
+        parentChoice.ItemsSource = labels;
+        var at = item.Parent == null ? 0 : parentIds.IndexOf(item.Parent);
+        parentChoice.SelectedIndex = Math.Max(0, at);
+        pivotButton.IsChecked = canvas.PivotMode;
+        resetPivot.IsVisible = item.PivotX != null || item.PivotY != null;
     }
 
     private ToggleButton autoKey = null!;
@@ -308,6 +348,7 @@ public sealed class OptionsBar : Border
         if (item == null || !showFor) return;
         syncingObject = true;
         SyncAnimation(item);
+        SyncRig(item);
         objectKind.Text = item.Kind;
         var text = item.Kind == ObjectKinds.Text;
         var gradient = item.Kind == ObjectKinds.Gradient;

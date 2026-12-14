@@ -285,6 +285,12 @@ public sealed partial class DrawingCanvas
     /// </summary>
     private bool TryPressItems(PointerPressedEventArgs e, Point position, Point documentPoint)
     {
+        if (PivotMode && SelectedObject != null && !IsPlaying && !LayerBlocksEditing())
+        {
+            SetPivotAt(documentPoint);
+            e.Handled = true;
+            return true;
+        }
         if (TryStartItemTransform(e, documentPoint)) return true;
         var selected = SelectedObject;
         if (selected != null)
@@ -506,5 +512,6 @@ public sealed partial class DrawingCanvas
             context.DrawRectangle(null, new Pen(accent, 2), rect);
         }
         DrawItemHandles(context, page);
+        DrawPivot(context, page);
     }
 }

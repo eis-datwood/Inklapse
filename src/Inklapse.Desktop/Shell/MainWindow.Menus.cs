@@ -169,6 +169,7 @@ public sealed partial class MainWindow
             Item("_History panel", dock.ToggleHistory, "view.history"),
             Item("_Reset panel layout", () => { dock.ResetLayout(); canvas.Focus(); }),
             Item("_Brush settings…", ShowBrushSettings, "view.brush"),
+            Item("_Characters…", () => CharacterLibraryWindow.ShowOrActivate(this, canvas)),
             Item("_Fit canvas", canvas.ResetZoom, "view.fit"),
             Item("F_ull screen", ToggleFullScreen, "view.fullscreen"),
             Item("_Focused editing", ToggleFocus, "view.focus")

@@ -1,0 +1,133 @@
+using Avalonia;
+using Avalonia.Media;
+using Inklapse.Core.Animation;
+using Inklapse.Core.Model;
+
+namespace Inklapse.Desktop.Views;
+
+/// <summary>
+/// Rigging and characters on the canvas: choosing a part's parent and joint (pivot), saving the selected parts as a character, dropping a
+/// character in, and laying a saved clip onto the selected parts.
+/// </summary>
+public sealed partial class DrawingCanvas
+{
+    /// <summary>While on, the next click on the page moves the selected part's pivot (the joint it turns about) there.</summary>
+    public bool PivotMode { get; set; }
+
+    private IEnumerable<CanvasObject> RiggableObjects => currentObjects.Where(item => !ObjectKinds.IsMark(item.Kind) && item.Kind != ObjectKinds.Fill);
+
+    /// <summary>The parts the selected object can hang from: any other object on this layer that does not itself hang from it.</summary>
+    public IReadOnlyList<(Guid Id, string Label)> ParentChoices()
+    {
+        if (SelectedObject is not { } selected) return Array.Empty<(Guid, string)>();
+        var children = new HashSet<Guid> { selected.Id };
+        var grew = true;
+        while (grew)
+        {
+            grew = false;
+            foreach (var item in currentObjects)
+                if (item.Parent is { } parent && children.Contains(parent) && children.Add(item.Id)) grew = true;
+        }
+        return RiggableObjects.Where(item => !children.Contains(item.Id)).Select(item => (item.Id, ObjectLabel(item))).ToList();
+    }
+
+    private static string ObjectLabel(CanvasObject item) => string.IsNullOrWhiteSpace(item.Name) ? item.Kind : item.Name!;
+
+    /// <summary>Hangs the selected object from <paramref name="parent"/> (or frees it), keeping it where it is.</summary>
+    public void SetParent(Guid? parent)
+    {
+        if (SelectedObject is not { } item || item.Parent == parent) return;
+        UpdateSelectedObject(item with { Parent = parent });
+    }
+
+    /// <summary>Sets the selected object's pivot to a page point (kept as an offset from the object's centre, so it travels with the object).</summary>
+    public void SetPivotAt(Point point)
+    {
+        if (SelectedObject is not { } item) return;
+        var centre = ObjectCenter(item);
+        FinishStroke();
+        ReplaceObject(item with { PivotX = Math.Round(point.X - centre.X, 2), PivotY = Math.Round(point.Y - centre.Y, 2) }, keyEdits: false);
+        history.Record("Set pivot", Capture());
+        PivotMode = false;
+        Changed();
+    }
+
+    /// <summary>Moves the selected object's pivot back to its centre.</summary>
+    public void ResetPivot()
+    {
+        if (SelectedObject is not { } item || (item.PivotX == null && item.PivotY == null)) return;
+        FinishStroke();
+        ReplaceObject(item with { PivotX = null, PivotY = null }, keyEdits: false);
+        history.Record("Reset pivot", Capture());
+        Changed();
+    }
+
+    /// <summary>Marks the selected object's joint with a ring and cross, and its link to its parent's.</summary>
+    private void DrawPivot(DrawingContext context, Rect page)
+    {
+        if (SelectedObject is not { } item || IsPlaying) return;
+        var centre = ObjectCenter(item);
+        var pivot = new Point(centre.X + (item.PivotX ?? 0), centre.Y + (item.PivotY ?? 0));
+        Point Screen(Point at) => new(Math.Round(page.X + at.X * Scale), Math.Round(page.Y + at.Y * Scale));
+        var accent = Brush.Parse(PivotMode ? "#FFC65C" : "#E96A8D");
+        var at = Screen(pivot);
+        if (item.Parent is { } parentId && currentObjects.FirstOrDefault(o => o.Id == parentId) is { } parent)
+            context.DrawLine(new Pen(Brush.Parse("#8E86F2"), 1.5, dashStyle: new DashStyle(new[] { 3.0, 3.0 }, 0)), at, Screen(ObjectCenter(parent)));
+        context.DrawEllipse(null, new Pen(Brushes.White, 3), at, 7, 7);
+        context.DrawEllipse(null, new Pen(accent, 1.75), at, 7, 7);
+        context.DrawLine(new Pen(accent, 1.75), new Point(at.X - 11, at.Y), new Point(at.X + 11, at.Y));
+        context.DrawLine(new Pen(accent, 1.75), new Point(at.X, at.Y - 11), new Point(at.X, at.Y + 11));
+    }
+
+    // ---- Characters and clips ----
+
+    /// <summary>The selected objects (every part of a selected group).</summary>
+    public IReadOnlyList<CanvasObject> SelectedObjectList =>
+        currentObjects.Where(item => selectedObjects.Contains(item.Id) || item.Id == SelectedObjectId).ToList();
+
+    public bool HasRigSelection => SelectedObjectList.Count > 0;
+
+    /// <summary>Builds a character from the selected parts, with the animation they carry as its first clip.</summary>
+    public Character? CharacterFromSelection(string name) => CharacterRules.FromObjects(name, SelectedObjectList);
+
+    /// <summary>Captures the animation on the selected parts, from the first key to the last, as a clip.</summary>
+    public AnimationClip? ClipFromSelection(string name) => ClipOps.Capture(SelectedObjectList, name);
+
+    /// <summary>Drops a character onto this layer at the middle of the page, grouped so it moves as one, and selects it.</summary>
+    public void PlaceCharacter(Character character)
+    {
+        if (!CanEditItems || IsPlaying) return;
+        FinishStroke();
+        var taken = currentObjects.Select(item => item.Group).Where(group => group != null).ToHashSet();
+        var group = character.Name;
+        for (var n = 2; taken.Contains(group); n++) group = $"{character.Name} {n}";
+        var parts = CharacterRules.Instantiate(character, DocumentWidth / 2, DocumentHeight / 2, DocumentWidth, DocumentHeight, group);
+        currentObjects.AddRange(parts);
+        selectedStrokes.Clear();
+        selectedObjects.Clear();
+        foreach (var part in parts) selectedObjects.Add(part.Id);
+        SelectedObjectId = parts[0].Id;
+        history.Record($"Add {character.Name}", Capture());
+        Changed();
+    }
+
+    /// <summary>Lays a clip onto the selected parts (matched by name) starting at the playhead. Returns how many parts it moved.</summary>
+    public int ApplyClipToSelection(AnimationClip clip, double speed, int repeats, bool reversed)
+    {
+        if (!CanEditItems || IsPlaying) return 0;
+        var targets = SelectedObjectList;
+        var updated = ClipOps.Apply(targets, clip, CurrentTick, speed, repeats, reversed);
+        var moved = 0;
+        FinishStroke();
+        for (var i = 0; i < targets.Count; i++)
+        {
+            if (ReferenceEquals(targets[i], updated[i])) continue;
+            ReplaceObject(updated[i], keyEdits: false);
+            moved++;
+        }
+        if (moved == 0) return 0;
+        history.Record($"Apply {clip.Name}", Capture());
+        Changed();
+        return moved;
+    }
+}
