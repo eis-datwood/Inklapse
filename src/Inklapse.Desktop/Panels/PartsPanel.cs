@@ -19,6 +19,7 @@ public sealed class PartsPanel : Border
     private readonly DrawingCanvas canvas;
     private readonly StackPanel rows = new();
     private readonly HashSet<Guid> collapsed = new();
+    private readonly HashSet<string> expandedSets = new();
     private readonly List<(Border Row, CanvasObject Part)> built = new();
     private readonly TextBlock empty = new() { Text = "Draw shapes with the Pen to see them here. Drag a part onto another to link them.", TextWrapping = TextWrapping.Wrap, Foreground = Brush.Parse("#9FA8BC"), Margin = new Thickness(12), FontSize = 14 };
 
@@ -76,15 +77,74 @@ public sealed class PartsPanel : Border
         var ids = parts.Select(part => part.Id).ToHashSet();
         var children = parts.Where(part => part.Parent is { } parent && ids.Contains(parent)).GroupBy(part => part.Parent!.Value).ToDictionary(group => group.Key, group => group.ToList());
         // Front-most parts first, like the layer list, so a part's children read beneath it.
+        // The drawings of one swap set (an eye's open, closed, happy...) are one row that expands, instead of a long list.
+        void AddMany(IReadOnlyList<CanvasObject> items, int depth, Guid? owner)
+        {
+            var done = new HashSet<string>();
+            foreach (var item in items)
+            {
+                if (item.SwapSet == null) { Add(item, depth); continue; }
+                if (!done.Add(item.SwapSet)) continue;
+                var members = items.Where(other => other.SwapSet == item.SwapSet).ToList();
+                if (members.Count < 3) { foreach (var member in members) Add(member, depth); continue; }
+                var key = $"{owner}|{item.SwapSet}";
+                var open = expandedSets.Contains(key);
+                AddSetRow(item.SwapSet, members, depth, open, () => { if (!expandedSets.Remove(key)) expandedSets.Add(key); Rebuild(); });
+                if (open) foreach (var member in members) Add(member, depth + 1);
+            }
+        }
         void Add(CanvasObject part, int depth)
         {
             var kids = children.GetValueOrDefault(part.Id) ?? new List<CanvasObject>();
             AddRow(part, depth, kids.Count > 0);
             if (kids.Count == 0 || collapsed.Contains(part.Id)) return;
-            foreach (var kid in kids) Add(kid, depth + 1);
+            AddMany(kids, depth + 1, part.Id);
         }
-        foreach (var root in parts.Where(part => part.Parent is not { } parent || !ids.Contains(parent))) Add(root, 0);
+        AddMany(parts.Where(part => part.Parent is not { } parent || !ids.Contains(parent)).ToList(), 0, null);
         rebuilding = false;
+    }
+
+    /// <summary>One row for a whole swap set: its name, the drawing showing now and how many there are. The arrow shows or hides the drawings; clicking selects them all.</summary>
+    private void AddSetRow(string setName, IReadOnlyList<CanvasObject> members, int depth, bool open, Action toggle)
+    {
+        var selected = members.Any(member => canvas.IsPartSelected(member.Id));
+        var row = new Border
+        {
+            Height = RowHeight, Padding = new Thickness(6 + depth * Indent, 0, 8, 0), Cursor = new Cursor(StandardCursorType.Hand),
+            Background = Brush.Parse(selected ? "#2F4F8F" : "#00000000")
+        };
+        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("30,*,Auto") };
+        var arrow = new TextBlock { Text = open ? "▾" : "▸", VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center, Foreground = Brush.Parse("#B9C0CE"), FontSize = 17 };
+        var arrowBox = new Border { Background = Brush.Parse("#00000000"), Child = arrow, Margin = new Thickness(-4, 0, 2, 0), CornerRadius = new CornerRadius(4), Cursor = new Cursor(StandardCursorType.Hand) };
+        ToolTip.SetTip(arrowBox, open ? "Hide the drawings" : "Show the drawings");
+        arrowBox.PointerEntered += (_, _) => arrowBox.Background = Brush.Parse("#33FFFFFF");
+        arrowBox.PointerExited += (_, _) => arrowBox.Background = Brush.Parse("#00000000");
+        arrowBox.PointerPressed += (_, e) => { if (!e.GetCurrentPoint(arrowBox).Properties.IsLeftButtonPressed) return; toggle(); e.Handled = true; };
+        var showing = members.FirstOrDefault(member => member.Opacity > 0.5) ?? members[0];
+        var label = showing.Name ?? "";
+        if (label.StartsWith(setName, StringComparison.OrdinalIgnoreCase)) label = label[setName.Length..].Trim();
+        var name = new TextBlock
+        {
+            Text = setName, VerticalAlignment = VerticalAlignment.Center, FontSize = 14, Foreground = Brush.Parse("#F0F0F0"), TextTrimming = TextTrimming.CharacterEllipsis
+        };
+        var detail = new TextBlock
+        {
+            Text = $"{label}  ·  {members.Count} drawings", VerticalAlignment = VerticalAlignment.Center, FontSize = 12, Foreground = Brush.Parse("#7FD1B9"),
+            TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(8, 0, 0, 0)
+        };
+        Grid.SetColumn(name, 1); Grid.SetColumn(detail, 2);
+        foreach (var control in new Control[] { arrowBox, name, detail }) grid.Children.Add(control);
+        row.Child = grid;
+        ToolTip.SetTip(row, "A swap set: several drawings of one part, one showing at a time. Click to select them all.");
+        row.PointerPressed += (_, e) =>
+        {
+            if (!e.GetCurrentPoint(row).Properties.IsLeftButtonPressed) return;
+            var ids = members.Select(member => member.Id).ToList();
+            var ctrl = e.KeyModifiers.HasFlag(KeyModifiers.Control);
+            canvas.SelectParts(ctrl ? canvas.SelectedPartIds.Union(ids).ToList() : ids);
+            e.Handled = true;
+        };
+        rows.Children.Add(row);
     }
 
     private void AddRow(CanvasObject part, int depth, bool hasChildren)
