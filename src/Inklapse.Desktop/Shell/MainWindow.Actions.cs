@@ -53,6 +53,8 @@ public sealed partial class MainWindow
         AddSync("edit.selectAll", canvas.SelectAllRegion, () => canvas.IsKeyboardFocusWithin);
         AddSync("edit.fill", canvas.FillRegion, () => canvas.IsKeyboardFocusWithin && canvas.CanCopyRegion);
         AddSync("edit.makeObject", () => canvas.MakeObjectFromRegion(false), () => canvas.IsKeyboardFocusWithin && canvas.CanCopyRegion);
+        AddSync("edit.makeDrawing", canvas.MakeDrawingObject, () => canvas.IsKeyboardFocusWithin && canvas.CanMakeDrawingObject);
+        AddSync("edit.releaseDrawing", canvas.ReleaseDrawingObject, () => canvas.IsKeyboardFocusWithin && canvas.CanReleaseDrawingObject);
         canvas.RegionCommandRequested += RunRegionCommand;
         AddSync("edit.delete", DeleteSelection, DeleteApplies);
         AddSync("edit.deselect", canvas.ClearMarqueeSelection, () => canvas.HasMarqueeSelection);

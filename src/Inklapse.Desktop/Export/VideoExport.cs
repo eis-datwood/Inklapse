@@ -285,6 +285,15 @@ public static class VideoExport
             if (item.Kind is ObjectKinds.Image or ObjectKinds.Fill && item.PngBase64 != null) DrawImageObject(item, rect);
             else if (item.Kind == "Text") DrawTextObject(item, rect);
             else if (item.Kind == "Gradient") DrawGradientObject(item, rect);
+            else if (item.Kind == ObjectKinds.Drawing && item.Strokes != null && item.Styles != null && item.SourceWidth > 0 && item.SourceHeight > 0)
+            {
+                // Strokes in the object's own space, scaled to its box.
+                surface.Save();
+                surface.Translate(rect.Left, rect.Top);
+                surface.Scale((float)(item.Width / item.SourceWidth), (float)(item.Height / item.SourceHeight));
+                for (var i = 0; i < item.Strokes.Length; i++) DrawStroke(item.Strokes[i], item.Styles[i]);
+                surface.Restore();
+            }
             if (item.Opacity < 0.999) surface.Restore();
             surface.Restore();
         }

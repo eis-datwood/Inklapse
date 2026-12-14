@@ -515,7 +515,7 @@ public sealed partial class DrawingCanvas
         var objects = currentObjects.Where(item => selectedObjects.Contains(item.Id))
             .Select(item => item with
             {
-                StackAfter = item.Kind is ObjectKinds.Gradient or ObjectKinds.Image && item.StackAfter is { } at && at != ObjectKinds.InFront
+                StackAfter = item.Kind is ObjectKinds.Gradient or ObjectKinds.Image or ObjectKinds.Drawing && item.StackAfter is { } at && at != ObjectKinds.InFront
                     ? chosenIndexes.Count(index => index < at) : item.StackAfter
             }).ToArray();
         var layer = new ProjectLayer("copy", true, false, 1, false, new[]
@@ -612,7 +612,7 @@ public sealed partial class DrawingCanvas
             var pasted = item with
             {
                 Id = Guid.NewGuid(), X = item.X + dx, Y = item.Y + dy, Group = Regroup(item.Group),
-                StackAfter = item.Kind is ObjectKinds.Gradient or ObjectKinds.Image && item.StackAfter is { } at && at != ObjectKinds.InFront ? strokesBefore + at : item.StackAfter
+                StackAfter = item.Kind is ObjectKinds.Gradient or ObjectKinds.Image or ObjectKinds.Drawing && item.StackAfter is { } at && at != ObjectKinds.InFront ? strokesBefore + at : item.StackAfter
             };
             currentObjects.Add(pasted);
             selectedObjects.Add(pasted.Id);

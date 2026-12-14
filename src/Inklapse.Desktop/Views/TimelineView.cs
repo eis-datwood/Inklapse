@@ -621,6 +621,21 @@ public sealed class TimelineView : Grid
             if (item.Kind is ObjectKinds.Image or ObjectKinds.Fill && item.PngBase64 != null) DrawImageItem(context, item, rect);
             else if (item.Kind == "Text") DrawTextItem(context, item, rect);
             else if (item.Kind == "Gradient") context.FillRectangle(GradientBrushes.For(item), rect);
+            else if (item.Kind == ObjectKinds.Drawing && item.Strokes != null && item.Styles != null && item.SourceWidth > 0 && item.SourceHeight > 0)
+            {
+                var kx = rect.Width / item.SourceWidth;
+                var ky = rect.Height / item.SourceHeight;
+                for (var i = 0; i < item.Strokes.Length; i++)
+                {
+                    var stroke = item.Strokes[i];
+                    var color = Color.Parse(item.Styles[i].Color);
+                    var brush = new SolidColorBrush(Color.FromArgb((byte)Math.Round(255 * item.Styles[i].Opacity), color.R, color.G, color.B));
+                    var pen = new Pen(brush, Math.Max(1, item.Styles[i].Width * Math.Sqrt(kx * ky)), lineCap: PenLineCap.Round);
+                    Point At(InkPoint p) => new(rect.X + p.X * kx, rect.Y + p.Y * ky);
+                    if (stroke.Length == 1) context.DrawEllipse(brush, null, At(stroke[0]), 1, 1);
+                    for (var j = 1; j < stroke.Length; j++) context.DrawLine(pen, At(stroke[j - 1]), At(stroke[j]));
+                }
+            }
         }
 
         /// <summary>Draws an embedded PNG, decoding it once and caching it by object id.</summary>

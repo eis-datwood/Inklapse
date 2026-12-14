@@ -35,6 +35,11 @@ public static class ObjectKinds
     /// <c>MaskReveal</c> marks bring it back, in the order they were made. It reuses the eraser fields for its path and brush.
     /// </summary>
     public const string Mask = "Mask";
+    /// <summary>
+    /// Drawn strokes lifted into one object, so they can move, scale, turn, fade and take part in a rig as a unit. <c>Strokes</c> and <c>Styles</c> are in
+    /// the object's own space (0..SourceWidth by 0..SourceHeight); the object's box places and scales that space on the page, so it stays vector.
+    /// </summary>
+    public const string Drawing = "Drawing";
 
     /// <summary>
     /// An <see cref="Erase"/> mark whose <c>EraseShape</c> is set is a Marquee cut instead of a brush drag: <c>ErasePoints</c> holds two corners
@@ -60,7 +65,7 @@ public static class ObjectKinds
     public static int StackPosition(CanvasObject item, int strokeCount) => item.Kind switch
     {
         Fill => 0,
-        Gradient or Image => Math.Clamp(item.StackAfter ?? 0, 0, strokeCount),
+        Gradient or Image or Drawing => Math.Clamp(item.StackAfter ?? 0, 0, strokeCount),
         _ => strokeCount
     };
 }
@@ -73,7 +78,8 @@ public sealed record CanvasObject(Guid Id, string Kind, double X, double Y, doub
     string FontFamily = "Arial", double FontSize = 48, string Color = "#161923", string? PngBase64 = null, double Rotation = 0, string EndColor = "#FFFFFF",
     string GradientType = "Linear", string? GradientStops = null,
     double EraseRadius = 0, double EraseHardness = 1, string? ErasePoints = null, int EraseAfterStrokes = 0, int? StackAfter = null, bool MaskReveal = false, string? Name = null, string? Group = null, string? EraseShape = null, bool Vertical = false,
-    ObjectTween[]? Tweens = null, Guid? Parent = null, double? PivotX = null, double? PivotY = null, double Opacity = 1);
+    ObjectTween[]? Tweens = null, Guid? Parent = null, double? PivotX = null, double? PivotY = null, double Opacity = 1,
+    InkPoint[][]? Strokes = null, InkStyle[]? Styles = null, double SourceWidth = 0, double SourceHeight = 0);
 
 /// <summary>What one layer holds on one frame (or, for a shared layer, on every frame): strokes with their styles, and objects.</summary>
 public sealed record LayerContent(InkPoint[][] Strokes, InkStyle[] Styles, CanvasObject[] Objects);

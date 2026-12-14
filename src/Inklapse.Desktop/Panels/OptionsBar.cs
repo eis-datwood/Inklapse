@@ -79,6 +79,7 @@ public sealed class OptionsBar : Border
         regionGroup = BuildRegionGroup();
         shapeGroup = BuildShapeGroup();
         objectGroup = BuildObjectGroup();
+        strokeGroup = BuildStrokeGroup();
         BrushSize.ValueChanged += (_, _) => SyncShapeWidth();
 
         Background = Brush.Parse("#3C3C3C");
@@ -86,7 +87,7 @@ public sealed class OptionsBar : Border
         BorderThickness = new Thickness(0, 0, 0, 1);
         Padding = new Thickness(12, 4);
         Height = 44;
-        Child = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 18, Children = { toolName, brushGroup, eraserGroup, polygonGroup, paintBucketGroup, customShapeGroup, gradientGroup, typeMaskGroup, shapeGroup, regionGroup, objectGroup, hint } };
+        Child = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 18, Children = { toolName, brushGroup, eraserGroup, polygonGroup, paintBucketGroup, customShapeGroup, gradientGroup, typeMaskGroup, shapeGroup, regionGroup, objectGroup, strokeGroup, hint } };
 
         canvas.DrawingChanged += Refresh;
         canvas.RegionChanged += Refresh;
@@ -134,6 +135,9 @@ public sealed class OptionsBar : Border
         shapeGroup.IsVisible = tool is DrawingTool.Rectangle or DrawingTool.RoundedRectangle or DrawingTool.Ellipse or DrawingTool.Line or DrawingTool.Polygon or DrawingTool.Star;
         SyncShapeWidth();
         SyncObject();
+        var strokesSelected = canvas.SelectedStrokeCount > 0 && canvas.Tool is DrawingTool.Select or DrawingTool.Marquee or DrawingTool.EllipticalMarquee;
+        strokeGroup.IsVisible = strokesSelected;
+        if (strokesSelected) strokeCount.Text = canvas.SelectedStrokeCount == 1 ? "1 stroke" : $"{canvas.SelectedStrokeCount} strokes";
         regionGroup.IsVisible = tool is DrawingTool.Marquee or DrawingTool.EllipticalMarquee or DrawingTool.TextMask or DrawingTool.VerticalTextMask && canvas.MarqueeRegion != null;
         hint.Text = HintFor(tool);
         hint.IsVisible = hint.Text != "";
@@ -217,6 +221,23 @@ public sealed class OptionsBar : Border
         return panel;
     }
 
+    private readonly StackPanel strokeGroup;
+    private TextBlock strokeCount = null!;
+    private Button makeObject = null!, releaseObject = null!;
+
+    /// <summary>Shown when strokes are selected: lifts them into one object that can be moved, keyframed and rigged.</summary>
+    private StackPanel BuildStrokeGroup()
+    {
+        strokeCount = new TextBlock { VerticalAlignment = VerticalAlignment.Center, Foreground = Brush.Parse("#B7AFFA"), FontSize = 15, FontWeight = FontWeight.SemiBold };
+        makeObject = BarButton("Make object");
+        ToolTip.SetTip(makeObject, "Turn the selected strokes into one object you can animate, scale and rig (stays sharp at any size)");
+        makeObject.Click += (_, _) => canvas.MakeDrawingObject();
+        var panel = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 14, IsVisible = false };
+        panel.Children.Add(strokeCount);
+        panel.Children.Add(makeObject);
+        return panel;
+    }
+
     private ToggleButton autoKey = null!;
     private ComboBox keyEasing = null!;
     private Button removeKey = null!, clearAnimation = null!;
@@ -252,6 +273,9 @@ public sealed class OptionsBar : Border
             ItemsSource = EasingChoices.Select(choice => choice.Name).ToList(), SelectedIndex = 3, Width = 92, Height = FieldHeight,
             ItemTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<string>((name, _) => EasingSample(EasingChoices.First(choice => choice.Name == name).Curve))
         };
+        releaseObject = BarButton("Release to strokes");
+        ToolTip.SetTip(releaseObject, "Put this drawing's strokes back on the layer as ordinary strokes");
+        releaseObject.Click += (_, _) => canvas.ReleaseDrawingObject();
         removeKey = BarButton("◆ Remove key");
         clearAnimation = BarButton("Clear animation");
         tickReadout = new TextBlock { VerticalAlignment = VerticalAlignment.Center, Foreground = Brush.Parse("#FFC65C"), FontSize = 15, MinWidth = 60 };
@@ -264,7 +288,7 @@ public sealed class OptionsBar : Border
         removeKey.Click += (_, _) => canvas.RemoveKeysAtPlayhead();
         clearAnimation.Click += (_, _) => canvas.ClearSelectedAnimation();
         canvas.KeyEasing = EasingChoices[3].Curve;
-        return Group(10, tickReadout, autoKey, keyEasing, removeKey, clearAnimation);
+        return Group(10, tickReadout, autoKey, keyEasing, removeKey, clearAnimation, releaseObject);
     }
 
     private void SyncAnimation(CanvasObject item)
@@ -272,6 +296,7 @@ public sealed class OptionsBar : Border
         tickReadout.Text = $"Tick {canvas.CurrentTick}";
         var animated = item.Tweens is { Length: > 0 };
         removeKey.IsVisible = clearAnimation.IsVisible = animated;
+        releaseObject.IsVisible = item.Kind == ObjectKinds.Drawing;
         removeKey.IsEnabled = animated && canvas.SelectedKeyTicks.Contains(canvas.CurrentTick);
     }
 

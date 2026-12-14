@@ -122,6 +122,8 @@ public sealed partial class MainWindow
             Item("Select _all", canvas.SelectAllRegion, "edit.selectAll"),
             Item("_Fill selection", canvas.FillRegion, "edit.fill"),
             Item("Copy selection to new _object", () => canvas.MakeObjectFromRegion(false), "edit.makeObject"),
+            Item("Make strokes into an o_bject", canvas.MakeDrawingObject, "edit.makeDrawing"),
+            Item("Release object to _strokes", canvas.ReleaseDrawingObject, "edit.releaseDrawing"),
             Item("_Import image…", async () => await ImportImageAt(canvas.LastDocumentPoint)),
             new Separator(),
             Item("_Clear frame", canvas.ClearDrawing, enabledLike: clear),

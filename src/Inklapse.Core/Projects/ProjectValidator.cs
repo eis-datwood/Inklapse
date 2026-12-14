@@ -84,6 +84,7 @@ public static class ProjectValidator
             case ObjectKinds.Gradient: ValidateGradient(item); return 0;
             case ObjectKinds.Erase: ValidateErase(item, 500); return 0;
             case ObjectKinds.Mask: ValidateErase(item, 2000); return 0;
+            case ObjectKinds.Drawing: ValidateDrawing(item); return 0;
             default: return ValidateImage(item, imageBytesSoFar);
         }
     }
@@ -137,7 +138,7 @@ public static class ProjectValidator
     }
 
     private static bool HasValidBounds(CanvasObject item, ProjectFile project) =>
-        item.Kind is ObjectKinds.Text or ObjectKinds.Image or ObjectKinds.Gradient or ObjectKinds.Fill or ObjectKinds.Erase or ObjectKinds.Mask &&
+        item.Kind is ObjectKinds.Text or ObjectKinds.Image or ObjectKinds.Gradient or ObjectKinds.Fill or ObjectKinds.Erase or ObjectKinds.Mask or ObjectKinds.Drawing &&
         double.IsFinite(item.X) && double.IsFinite(item.Y) && double.IsFinite(item.Width) && double.IsFinite(item.Height) &&
         double.IsFinite(item.Rotation) && Math.Abs(item.Rotation) <= 36000 &&
         item.X >= 0 && item.Y >= 0 && item.Width >= 10 && item.Height >= 10 &&
@@ -164,6 +165,24 @@ public static class ProjectValidator
         }
         else if (item.EraseShape != null && (item.Kind != ObjectKinds.Erase || !ObjectKinds.IsRegionShape(item.EraseShape) || points.Length != 2))
             throw Invalid("Invalid eraser mark.");
+    }
+
+    private const int MaxDrawingStrokes = 5_000;
+    private const long MaxDrawingPoints = 250_000;
+
+    private static void ValidateDrawing(CanvasObject item)
+    {
+        if (item.Strokes == null || item.Styles == null || item.Strokes.Length != item.Styles.Length || item.Strokes.Length > MaxDrawingStrokes ||
+            !double.IsFinite(item.SourceWidth) || !double.IsFinite(item.SourceHeight) || item.SourceWidth is <= 0 or > 4096 || item.SourceHeight is <= 0 or > 4096 ||
+            item.Styles.Any(style => !IsValidStyle(style) || !BrushOptionsValidator.IsValid(style.Brush)))
+            throw Invalid("Invalid drawing object.");
+        long points = 0;
+        foreach (var stroke in item.Strokes)
+        {
+            if (stroke == null || stroke.Length == 0 || (points += stroke.Length) > MaxDrawingPoints ||
+                stroke.Any(p => p == null || !double.IsFinite(p.X) || !double.IsFinite(p.Y) || Math.Abs(p.X) > 8192 || Math.Abs(p.Y) > 8192))
+                throw Invalid("Invalid drawing object.");
+        }
     }
 
     private static void ValidateGradient(CanvasObject item)

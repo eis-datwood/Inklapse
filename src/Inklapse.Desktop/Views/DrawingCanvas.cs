@@ -521,7 +521,28 @@ public sealed partial class DrawingCanvas : Control
             }
             else if (item.Kind == "Gradient")
                 context.FillRectangle(GradientBrushes.For(item), rect);
+            else if (item.Kind == ObjectKinds.Drawing && item.Strokes != null && item.Styles != null && item.SourceWidth > 0 && item.SourceHeight > 0)
+            {
+                // The object's strokes live in their own space; scale that to the box and draw them with the normal stroke renderer.
+                var (content, styles) = DrawingContent(item);
+                var source = new Rect(0, 0, item.SourceWidth * Scale, item.SourceHeight * Scale);
+                using (context.PushTransform(Matrix.CreateScale(item.Width / item.SourceWidth, item.Height / item.SourceHeight) * Matrix.CreateTranslation(rect.X, rect.Y)))
+                    DrawStrokes(context, content, styles, source);
+            }
         }
+    }
+
+    private readonly Dictionary<Guid, (InkPoint[][] Source, List<List<Point>> Strokes, List<InkStyle> Styles)> drawingCache = new();
+
+    /// <summary>A drawing object's strokes in the form the stroke renderer takes, kept until the object's strokes change.</summary>
+    private (List<List<Point>> Strokes, List<InkStyle> Styles) DrawingContent(CanvasObject item)
+    {
+        if (drawingCache.TryGetValue(item.Id, out var cached) && ReferenceEquals(cached.Source, item.Strokes)) return (cached.Strokes, cached.Styles);
+        if (drawingCache.Count > 256) drawingCache.Clear();
+        var strokes = item.Strokes!.Select(stroke => stroke.Select(p => new Point(p.X, p.Y)).ToList()).ToList();
+        var styles = item.Styles!.ToList();
+        drawingCache[item.Id] = (item.Strokes!, strokes, styles);
+        return (strokes, styles);
     }
 
     /// <summary>The timeline tick the canvas shows: the playhead while playing, otherwise the start of the selected frame.</summary>
@@ -1507,7 +1528,7 @@ public sealed partial class DrawingCanvas : Control
         {
             if (currentObjects[i] is { Kind: ObjectKinds.Erase } mark && mark.EraseAfterStrokes > strokeIndex)
                 currentObjects[i] = mark with { EraseAfterStrokes = Math.Max(strokeIndex, mark.EraseAfterStrokes + delta) };
-            else if (currentObjects[i] is { Kind: ObjectKinds.Gradient or ObjectKinds.Image, StackAfter: { } stack } layered && stack > strokeIndex && stack != ObjectKinds.InFront)
+            else if (currentObjects[i] is { Kind: ObjectKinds.Gradient or ObjectKinds.Image or ObjectKinds.Drawing, StackAfter: { } stack } layered && stack > strokeIndex && stack != ObjectKinds.InFront)
                 currentObjects[i] = layered with { StackAfter = Math.Max(strokeIndex, stack + delta) };
         }
     }
