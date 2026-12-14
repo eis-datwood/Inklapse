@@ -93,10 +93,20 @@ public sealed class CharacterLibraryPanel : Border
         ShowStyle();
         var faceButtons = gallery;
         canvas.FacePlacementEnded += message => status.Text = message;
-        var addHead = new Button { Content = "Add a head" };
-        var headShape = new ComboBox { ItemsSource = HeadShapes.All.Select(shape => shape.Name).ToList(), SelectedIndex = 0, MinWidth = 140 };
-        addHead.Click += (_, _) => status.Text = canvas.AddHead(headShape.SelectedItem as string ?? "Human");
-        faceColumn.Children.Add(Section("Start a character", "Faces hang from a head. Pick a shape and add it (or draw your own), then place eyes, brows and a mouth on it. Add another head for a second character.", Wrapped(headShape, addHead)));
+        var headTiles = new WrapPanel { Orientation = Orientation.Horizontal, ItemSpacing = 8, LineSpacing = 8 };
+        foreach (var shape in HeadShapes.All)
+        {
+            var captured = shape.Name;
+            var tile = new Button
+            {
+                Content = new StackPanel { Spacing = 2, Children = { HeadTile(shape), new TextBlock { Text = shape.Name, FontSize = 12, HorizontalAlignment = HorizontalAlignment.Center, Foreground = Brush.Parse("#C9CFDD") } } },
+                Padding = new Thickness(4), Background = Brushes.Transparent
+            };
+            ToolTip.SetTip(tile, $"Add a {shape.Name.ToLowerInvariant()} head");
+            tile.Click += (_, _) => status.Text = canvas.AddHead(captured);
+            headTiles.Children.Add(tile);
+        }
+        faceColumn.Children.Add(Section("Start a character", "Faces hang from a head. Click a shape to add it (or draw your own), then place eyes, brows and a mouth on it. Click again for a second character.", headTiles));
         faceColumn.Children.Add(Section("Face parts", "Pick a drawing, move over the head to preview, then click to place it. It hangs from the part you click.", styleBox, faceButtons));
         var blinkTicks = new NumericUpDown { Minimum = 1, Maximum = 12, Increment = 1, Value = 2, FormatString = "0", Width = 110 };
         var blinkEvery = new NumericUpDown { Minimum = 0, Maximum = 400, Increment = 5, Value = 0, FormatString = "0", Width = 110 };
@@ -141,6 +151,41 @@ public sealed class CharacterLibraryPanel : Border
         canvas.DrawingChanged += RefreshButtons;
         AttachedToVisualTree += (_, _) => RefreshButtons();
         Refill(null);
+    }
+
+    /// <summary>A small picture of a head shape with a simple face, so its character shows before it is added.</summary>
+    private static Control HeadTile(HeadShape shape)
+    {
+        const double Box = 64;
+        var height = Box;
+        var width = Box / shape.Aspect;
+        if (width > Box) { width = Box; height = Box * shape.Aspect; }
+        var scaleX = width / 100;
+        var scaleY = height / 100;
+        var geometry = new StreamGeometry();
+        using (var g = geometry.Open())
+        {
+            var points = Inklapse.Core.Tools.BezierShapes.Flatten(shape.Nodes, true);
+            g.BeginFigure(new Point(points[0].X * scaleX, points[0].Y * scaleY), true);
+            foreach (var p in points.Skip(1)) g.LineTo(new Point(p.X * scaleX, p.Y * scaleY));
+            g.EndFigure(true);
+        }
+        var canvasBox = new Canvas { Width = width, Height = height };
+        canvasBox.Children.Add(new Avalonia.Controls.Shapes.Path { Data = geometry, Fill = Brush.Parse(shape.Fill), Stroke = Brush.Parse("#27304A"), StrokeThickness = 2, StrokeJoin = PenLineJoin.Round });
+        foreach (var x in new[] { 0.3, 0.7 })
+        {
+            var eye = new Avalonia.Controls.Shapes.Ellipse { Width = width * 0.1, Height = width * 0.13, Fill = Brush.Parse("#27304A") };
+            Canvas.SetLeft(eye, width * x - width * 0.05);
+            Canvas.SetTop(eye, height * 0.42);
+            canvasBox.Children.Add(eye);
+        }
+        var smile = new Avalonia.Controls.Shapes.Path
+        {
+            Data = Geometry.Parse($"M {width * 0.38:0.#},{height * 0.7:0.#} Q {width * 0.5:0.#},{height * 0.8:0.#} {width * 0.62:0.#},{height * 0.7:0.#}"),
+            Stroke = Brush.Parse("#27304A"), StrokeThickness = 1.6, StrokeLineCap = PenLineCap.Round
+        };
+        canvasBox.Children.Add(smile);
+        return new Border { Child = canvasBox, Width = Box + 8, Height = Box + 4, Background = Brush.Parse("#F2EFE9"), CornerRadius = new CornerRadius(5), Padding = new Thickness(4, 2) };
     }
 
     /// <summary>A small picture of one drawing, on a light card so dark lines show.</summary>
