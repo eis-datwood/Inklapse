@@ -25,7 +25,7 @@ Each animation below is an editable `.inklapse` project in the [`samples`](sampl
   <img src="samples/cat-family.gif" alt="Three cartoon cats, Juniper, Biscuit and Mochi, walk, hop and wave in a backyard" width="560">
 </div>
 
-**Cat family**: three rigged cats (Mochi, Biscuit and Juniper) built from vector drawing objects with parent links and joints, animated by laying saved clips (Idle, Walk, Wave, Hop) onto them. Open [`cat-family.inklapse`](samples/cat-family.inklapse) to see the keys on the timeline. To use the cats in your own animation, choose **View > Characters…**, **Import characters…**, pick [`cat-characters.json`](samples/cat-characters.json), then **Place in scene** and **Apply clip to selection**.
+**Cat family**: three rigged cats (Mochi, Biscuit and Juniper) built from filled Bezier shapes with parent links and joints. Eyelids and mouths are swap drawings, and saved clips (Idle, Walk, Wave, Hop, Talk) are laid onto the cats at different ticks. Open [`cat-family.inklapse`](samples/cat-family.inklapse) to see the keys on the timeline. To use the cats in your own animation, choose **View > Characters…**, **Import characters…**, pick [`cat-characters.json`](samples/cat-characters.json), then **Place in scene** and **Apply clip to selection**. Draw your own parts with the **Pen** tool (P) and reshape them with the **Direct Selection** tool (A).
 
 **New: layers, masks and blend modes**
 
