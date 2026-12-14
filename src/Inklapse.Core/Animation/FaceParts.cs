@@ -9,7 +9,7 @@ public sealed record FaceVariant(string Name, PathNode[] Nodes, bool Closed, str
 /// A feature of a face with several drawings to swap between. A pair (eyes, brows, cheeks) is placed twice, mirrored. <c>Width</c> and <c>Height</c> are the box
 /// each drawing is made in (<c>Style</c> groups sets that match, such as Human, Anime or Cat); <c>FromCentreX</c>, <c>AtY</c> and <c>RelativeWidth</c> say where it sits on the part it is placed on (fractions of that part's box).
 /// </summary>
-public sealed record FaceSet(string Name, bool Pair, double Width, double Height, double FromCentreX, double AtY, double RelativeWidth, FaceVariant[] Variants, string Style = "Cartoon");
+public sealed record FaceSet(string Name, bool Pair, double Width, double Height, double FromCentreX, double AtY, double RelativeWidth, FaceVariant[] Variants, string Style = "Cartoon", bool Behind = false);
 
 /// <summary>A starter library of eyes, brows, noses and mouths that drop onto a head as swap sets, ready to cut between.</summary>
 public static partial class FaceParts
@@ -54,7 +54,7 @@ public static partial class FaceParts
     private static FaceVariant Dot(string name, double cx, double cy, double rx, double ry, string fill) => new(name, Ellipse(cx, cy, rx, ry), true, fill, null, 0);
     private static FaceVariant Stroke(string name, PathNode[] nodes, double width) => new(name, nodes, false, null, Ink, width);
 
-    public static IReadOnlyList<FaceSet> Sets { get; } = DetailedFaces.Sets.Concat(BasicSets()).ToArray();
+    public static IReadOnlyList<FaceSet> Sets { get; } = DetailedFaces.Sets.Concat(BasicSets()).Concat(HairAndBody.Sets).ToArray();
 
     private static FaceSet[] BasicSets() => new[]
     {
@@ -252,7 +252,8 @@ public static partial class FaceParts
 
     private static FaceSet? InStyle(string name, string style) =>
         Sets.FirstOrDefault(set => set.Name.Equals(name, StringComparison.OrdinalIgnoreCase) && set.Style.Equals(style, StringComparison.OrdinalIgnoreCase))
-        ?? (AnimalStyles.Contains(style, StringComparer.OrdinalIgnoreCase) ? InStyle(name, "Animal") : null);
+        ?? (AnimalStyles.Contains(style, StringComparer.OrdinalIgnoreCase) ? InStyle(name, "Animal") : null)
+        ?? (style.Equals("Shared", StringComparison.OrdinalIgnoreCase) ? null : InStyle(name, "Shared"));
 
     /// <summary>The set for a feature in a style, or (when <paramref name="style"/> is null or has no such feature) the first of that feature.</summary>
     public static FaceSet? Find(string name, string? style = null) =>
@@ -262,13 +263,13 @@ public static partial class FaceParts
     public static bool Has(string name, string style) => InStyle(name, style) != null;
 
     /// <summary>The styles, in the order they are first defined.</summary>
-    public static IReadOnlyList<string> Styles => Sets.Select(set => set.Style).Where(style => style != "Animal").Distinct().ToList();
+    public static IReadOnlyList<string> Styles => Sets.Select(set => set.Style).Where(style => style is not ("Animal" or "Shared")).Distinct().ToList();
 
     /// <summary>The features (Eye, Brow, ...), in the order they are first defined.</summary>
     public static IReadOnlyList<string> Features => Sets.Select(set => set.Name).Distinct().ToList();
 
     /// <summary>The name for both sides of a feature ("Eyes"); names that already end in s stay as they are.</summary>
-    public static string Plural(string feature) => feature.EndsWith('s') || feature is "Nose" or "Mouth" ? feature : feature + "s";
+    public static string Plural(string feature) => feature.EndsWith('s') || feature is "Nose" or "Mouth" or "Hair" or "Fringe" or "Neck" ? feature : feature + "s";
 
     /// <summary>The nodes flipped left to right inside a box of <paramref name="width"/>, for the other side of a pair.</summary>
     public static PathNode[] Mirror(PathNode[] nodes, double width) =>

@@ -137,7 +137,9 @@ public sealed partial class DrawingCanvas
         var parts = FacePreview(set, point, target);
         // A second pair of the same feature keeps the first and gets its own names ("Eye L 2"), so the pairs never share a swap set.
         parts = NumberedAgainstExisting(parts);
-        currentObjects.AddRange(parts);
+        // Hair, ears and necks that sit behind the head go in under it, so only what sticks out shows.
+        var behindIndex = set.Behind && target != null ? currentObjects.FindIndex(item => item.Id == target.Id) : -1;
+        if (behindIndex >= 0) currentObjects.InsertRange(behindIndex, parts); else currentObjects.AddRange(parts);
         selectedStrokes.Clear();
         selectedObjects.Clear();
         // A pair is selected as one unit (its anchor), so dragging moves both; a single feature selects itself.

@@ -37,15 +37,15 @@ public static class HeadShapes
 
     public static HeadShape Find(string name) => All.FirstOrDefault(shape => shape.Name == name) ?? All[0];
 
-    private readonly record struct Spot(double X, double Y, bool Corner)
+    internal readonly record struct Spot(double X, double Y, bool Corner)
     {
         public static implicit operator Spot((double X, double Y) point) => new(point.X, point.Y, false);
     }
 
-    private static Spot Corner(double x, double y) => new(x, y, true);
+    internal static Spot Corner(double x, double y) => new(x, y, true);
 
     /// <summary>A closed smooth outline through the points (Catmull-Rom as Bézier handles); corner points keep a sharp turn.</summary>
-    private static PathNode[] Through(params Spot[] points)
+    internal static PathNode[] Through(params Spot[] points)
     {
         var count = points.Length;
         var nodes = new PathNode[count];

@@ -1,0 +1,91 @@
+using Inklapse.Core.Model;
+
+namespace Inklapse.Core.Animation;
+
+/// <summary>
+/// Hair, ears and a neck: the parts of a head that are not the face itself. They belong to every style ("Shared"), and the ones that sit behind the head
+/// (back hair, ears, neck) are placed under it so only the part sticking out shows. All drawn for Inklapse.
+/// </summary>
+internal static class HairAndBody
+{
+    private const string Ink = "#27304A";
+    private const string Hair = "#5B3A29";
+    private const string Skin = "#F4D2B8";
+    private const string Inner = "#E9AFA0";
+
+    private static PathNode[] Smooth(params HeadShapes.Spot[] points) => HeadShapes.Through(points);
+
+    /// <summary>A straight-sided outline: every point is a corner.</summary>
+    private static PathNode[] Poly(params (double X, double Y)[] points) => points.Select(p => new PathNode(p.X, p.Y)).ToArray();
+
+    private static FaceVariant Shape(string name, PathNode[] nodes, string fill, double stroke = 2.5, ShapeLayer[]? layers = null) =>
+        new(name, nodes, true, fill, Ink, stroke, layers);
+
+    private static HeadShapes.Spot C(double x, double y) => HeadShapes.Corner(x, y);
+
+    public static IReadOnlyList<FaceSet> Sets { get; } = Padded(new[]
+    {
+        // Back hair: drawn 150 wide with the head (115 wide) sitting in the middle, so it rises above and falls beside it.
+        new FaceSet("Hair", false, 150, 170, 0, 0.5, 1.3, new[]
+        {
+            Shape("Short", Smooth((75, 6), (112, 14), (136, 42), (142, 84), (134, 112), (75, 100), (16, 112), (8, 84), (14, 42), (38, 14)), Hair),
+            Shape("Bob", Smooth((75, 6), (115, 14), (138, 42), (145, 92), (142, 140), (124, 152), (104, 142), (104, 100), (46, 100), (46, 142), (26, 152), (8, 140), (5, 92), (12, 42), (35, 14)), Hair),
+            Shape("Long", Smooth((75, 6), (115, 14), (140, 44), (148, 100), (146, 160), (132, 168), (108, 166), (104, 110), (46, 110), (42, 166), (18, 168), (4, 160), (2, 100), (10, 44), (35, 14)), Hair),
+            Shape("Spiky", Poly((8, 104), (2, 56), (18, 34), (14, 6), (40, 24), (52, 0), (70, 22), (90, 0), (106, 24), (134, 6), (130, 34), (148, 56), (142, 104), (100, 98), (50, 98)), Hair),
+            Shape("Messy", Smooth((75, 8), (100, 2), (122, 20), (144, 44), (138, 70), (148, 98), (132, 126), (112, 112), (75, 102), (38, 112), (18, 126), (2, 98), (12, 70), (6, 44), (28, 20), (50, 2)), Hair)
+        }, "Shared", Behind: true),
+
+        // Front hair: bangs across the forehead, 120 wide.
+        new FaceSet("Fringe", false, 120, 60, 0, 0.2, 1.05, new[]
+        {
+            Shape("Straight", Smooth((4, 36), (10, 14), (35, 3), (60, 0), (85, 3), (110, 14), (116, 36), C(116, 52), (104, 46), C(94, 58), (80, 47), C(68, 59), (54, 47), C(42, 58), (28, 47), C(16, 58), (6, 48)), Hair),
+            Shape("Side swept", Smooth((6, 34), (14, 12), (40, 2), (70, 0), (100, 6), (116, 22), (116, 42), C(104, 36), (84, 40), (58, 44), C(34, 56), (18, 48), (8, 46)), Hair),
+            Shape("Parted", Smooth((4, 40), (10, 16), (34, 3), C(60, 14), (86, 3), (110, 16), (116, 40), C(116, 56), (96, 40), (76, 28), (60, 24), (44, 28), (24, 40), C(4, 56)), Hair),
+            Shape("Spiky", Poly((4, 30), (12, 10), (40, 2), (70, 0), (100, 6), (114, 18), (116, 30), (108, 58), (96, 34), (86, 60), (74, 34), (62, 62), (50, 34), (36, 60), (24, 34), (12, 58)), Hair)
+        }, "Shared"),
+
+        // Side ears, centred on the edge of the head so the inner half hides behind it.
+        new FaceSet("Ear", true, 30, 44, 0.5, 0.52, 0.12, new[]
+        {
+            Shape("Round", Smooth((30, 6), (14, 1), (3, 12), (1, 28), (8, 40), (30, 38)), Skin, 2.5,
+                new[] { new ShapeLayer(Smooth((26, 12), (14, 10), (9, 20), (14, 30)), false, null, Inner, 2.4) }),
+            Shape("Small", Smooth((30, 12), (18, 8), (9, 16), (9, 28), (16, 36), (30, 34)), Skin),
+            Shape("Large", Smooth((29, 6), (13, 1), (3, 13), (2, 30), (9, 41), (29, 39)), Skin),
+            Shape("Pointed", Poly((30, 14), (2, 0), (8, 18), (14, 32), (30, 38)), Skin)
+        }, "Shared", Behind: true),
+
+        // Animal ears on top of the head, tilted outwards.
+        new FaceSet("Animal ear", true, 42, 50, 0.3, 0.03, 0.3, new[]
+        {
+            Shape("Cat", Smooth(C(4, 46), C(6, 3), C(40, 30), (40, 46)), Hair, 2.5,
+                new[] { new ShapeLayer(Poly((12, 40), (13, 14), (31, 34)), true, Inner, null, 0) }),
+            Shape("Fox", Smooth(C(4, 48), C(14, 0), C(40, 34), (40, 48)), Hair, 2.5,
+                new[] { new ShapeLayer(Poly((13, 42), (16, 14), (32, 38)), true, "#F6E6D2", null, 0) }),
+            Shape("Round", HeadsEllipse(21, 27, 18, 21), Hair, 2.5, new[] { new ShapeLayer(HeadsEllipse(21, 29, 10, 12), true, Inner, null, 0) })
+        }, "Shared", Behind: true),
+
+        // A neck under the head, wide at the shoulders.
+        new FaceSet("Neck", false, 76, 50, 0, 1.04, 0.5, new[]
+        {
+            Shape("Standard", Poly((20, 0), (56, 0), (54, 28), (74, 48), (2, 48), (22, 28)), Skin),
+            Shape("Slim", Poly((26, 0), (50, 0), (49, 26), (66, 48), (10, 48), (27, 26)), Skin),
+            Shape("Strong", Poly((14, 0), (62, 0), (60, 28), (76, 48), (0, 48), (16, 28)), Skin)
+        }, "Shared", Behind: true)
+    });
+
+    /// <summary>Every box gets a margin all round so thick outlines stay inside it; the drawings shift by the margin and the placed size is unchanged.</summary>
+    private static FaceSet[] Padded(FaceSet[] sets)
+    {
+        const double Pad = 4;
+        PathNode[] Shift(PathNode[] nodes) => nodes.Select(n => n with { X = n.X + Pad, Y = n.Y + Pad }).ToArray();
+        return sets.Select(set => set with
+        {
+            Width = set.Width + 2 * Pad,
+            Height = set.Height + 2 * Pad,
+            RelativeWidth = set.RelativeWidth * (set.Width + 2 * Pad) / set.Width,
+            Variants = set.Variants.Select(v => v with { Nodes = Shift(v.Nodes), Layers = v.Layers?.Select(l => l with { Nodes = Shift(l.Nodes) }).ToArray() }).ToArray()
+        }).ToArray();
+    }
+
+    private static PathNode[] HeadsEllipse(double cx, double cy, double rx, double ry) => FaceParts.Ellipse(cx, cy, rx, ry);
+}
