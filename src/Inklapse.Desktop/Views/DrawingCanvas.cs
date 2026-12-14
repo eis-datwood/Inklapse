@@ -2035,8 +2035,20 @@ public sealed partial class DrawingCanvas : Control
     private static ProjectLayer ToProjectLayer(CanvasLayer layer, ISet<int>? onlyFrames = null) => new(layer.Name, layer.Visible, layer.Locked, layer.Opacity, layer.Shared,
         layer.Strokes.Select<List<List<Point>>, LayerContent>((slot, i) => onlyFrames != null && !onlyFrames.Contains(i)
             ? new LayerContent(Array.Empty<InkPoint[]>(), Array.Empty<InkStyle>(), Array.Empty<CanvasObject>())
-            : new LayerContent(slot.Select(stroke => stroke.Select(p => new InkPoint(p.X, p.Y)).ToArray()).ToArray(), layer.Styles[i].ToArray(), layer.Objects[i].ToArray())).ToArray(),
+            : new LayerContent(slot.Select(stroke => stroke.Select(p => new InkPoint(p.X, p.Y)).ToArray()).ToArray(), layer.Styles[i].ToArray(), layer.Objects[i].Select(AtLeastMinimumSize).ToArray())).ToArray(),
         layer.BlendMode);
+
+    /// <summary>
+    /// Saved projects need every object at least 10 x 10. A thinner one (a pair's anchor line made by an older build) is grown about its centre,
+    /// so the project can still be saved; the drawing inside is stretched with it, which for a hidden anchor line changes nothing visible.
+    /// </summary>
+    private static CanvasObject AtLeastMinimumSize(CanvasObject item)
+    {
+        if (item.Width >= 10 && item.Height >= 10) return item;
+        var width = Math.Max(10, item.Width);
+        var height = Math.Max(10, item.Height);
+        return item with { Width = width, Height = height, X = Math.Max(0, item.X - (width - item.Width) / 2), Y = Math.Max(0, item.Y - (height - item.Height) / 2) };
+    }
 
     private static CanvasLayer FromProjectLayer(ProjectLayer layer) => new(layer.Name, layer.Shared)
     {

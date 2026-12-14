@@ -297,7 +297,8 @@ public static partial class FaceParts
     /// </summary>
     public static CanvasObject[] PlaceAt(FaceSet set, double width, double x, double y, double centreLine, Guid? parent, string? group, int first = 0)
     {
-        var scale = Math.Max(0.05, width / set.Width);
+        // Saved projects need every object at least 10 x 10, so a drawing is never scaled below that.
+        var scale = Math.Max(Math.Max(0.05, width / set.Width), 10.0 / Math.Min(set.Width, set.Height));
         var boxWidth = set.Width * scale;
         var boxHeight = set.Height * scale;
         var result = new List<CanvasObject>();
@@ -309,8 +310,10 @@ public static partial class FaceParts
             var other = 2 * centreLine - x;
             sides = new[] { (Label: " L", X: left ? x : other, Mirrored: false), (Label: " R", X: left ? other : x, Mirrored: true) };
             var span = Math.Abs(other - x);
-            var anchor = new CanvasObject(Guid.NewGuid(), ObjectKinds.Shape, centreLine - span / 2 - 2, y - 2, span + 4, 4, Name: Plural(set.Name), Group: group, Parent: parent,
-                Nodes: new[] { new PathNode(2, 2), new PathNode(span + 2, 2) }, FillColor: null, StrokeColor: Ink, StrokeWidth: 1, SourceWidth: span + 4, SourceHeight: 4, Hidden: true);
+            // Saved projects need every object to be at least 10 x 10, so the thin anchor line sits in a 10-high box.
+            var anchorWidth = Math.Max(10, span + 4);
+            var anchor = new CanvasObject(Guid.NewGuid(), ObjectKinds.Shape, centreLine - anchorWidth / 2, y - 5, anchorWidth, 10, Name: Plural(set.Name), Group: group, Parent: parent,
+                Nodes: new[] { new PathNode(anchorWidth / 2 - span / 2, 5), new PathNode(anchorWidth / 2 + span / 2, 5) }, FillColor: null, StrokeColor: Ink, StrokeWidth: 1, SourceWidth: anchorWidth, SourceHeight: 10, Hidden: true);
             result.Add(anchor);
             holder = anchor.Id;
         }

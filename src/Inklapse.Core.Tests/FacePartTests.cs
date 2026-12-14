@@ -109,4 +109,16 @@ public class FacePartTests
         Assert.Equal("Small open", Expressions.Choose(new[] { "Small open" }, new[] { "open" }));
         Assert.All(Expressions.All, expression => Assert.NotEmpty(expression.Parts));
     }
+
+    [Fact]
+    public void Placed_parts_are_big_enough_to_save()
+    {
+        // Saved projects need every object to be at least 10 x 10, including the thin anchor line of a pair.
+        foreach (var set in FaceParts.Sets)
+            foreach (var width in new[] { 20.0, 60.0, 300.0 })
+            {
+                var parts = FaceParts.PlaceAt(set, width, 640, 360, 640, Guid.NewGuid(), null);
+                Assert.All(parts, part => Assert.True(part.Width >= 10 && part.Height >= 10, $"{set.Style} {set.Name} {part.Name}: {part.Width:0.0}x{part.Height:0.0}"));
+            }
+    }
 }
