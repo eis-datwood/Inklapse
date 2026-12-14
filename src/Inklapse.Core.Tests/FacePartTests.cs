@@ -79,4 +79,18 @@ public class FacePartTests
         foreach (var set in FaceParts.Sets)
             Assert.Equal(set.Variants.Length, set.Variants.Select(v => v.Name).Distinct().Count());
     }
+
+    [Fact]
+    public void Head_shapes_are_closed_outlines_inside_their_box()
+    {
+        Assert.True(HeadShapes.All.Count >= 4);
+        foreach (var head in HeadShapes.All)
+        {
+            Assert.True(head.Nodes.Length >= 4, head.Name);
+            var (left, top, right, bottom) = Inklapse.Core.Tools.BezierShapes.Bounds(head.Nodes, true, 0);
+            Assert.True(left >= -3 && top >= -3 && right <= 103 && bottom <= 103, $"{head.Name}: {left:0},{top:0},{right:0},{bottom:0}");
+            Assert.True(right - left > 80 && bottom - top > 80, head.Name);
+        }
+        Assert.Equal("Human", HeadShapes.Find("nonsense").Name);
+    }
 }

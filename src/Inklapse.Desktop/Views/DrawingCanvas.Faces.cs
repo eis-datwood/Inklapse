@@ -81,15 +81,20 @@ public sealed partial class DrawingCanvas
     }
 
     /// <summary>Adds a plain head (a skin-toned oval named "Head", "Head 2"...) for faces to be placed on, and selects it.</summary>
-    public string AddHead()
+    public string AddHead(string shapeName = "Human")
     {
         if (!CanEditItems || IsPlaying) return "Stop playback first.";
         FinishStroke();
         var count = currentObjects.Count(item => item.Name != null && (item.Name == "Head" || item.Name.StartsWith("Head ", StringComparison.Ordinal)) && item.SwapSet == null);
         var name = count == 0 ? "Head" : $"Head {count + 1}";
         var centreX = DocumentWidth * (count == 0 ? 0.5 : count % 2 == 1 ? 0.28 : 0.72);
-        var head = BezierShapes.Lift(FaceParts.Ellipse(centreX, DocumentHeight * 0.5, DocumentHeight * 0.28, DocumentHeight * 0.34), true, "#F4D2B8", "#27304A", 3,
-            Guid.NewGuid(), DocumentWidth, DocumentHeight, name);
+        var shape = HeadShapes.Find(shapeName);
+        var headHeight = DocumentHeight * 0.68;
+        var headWidth = headHeight / shape.Aspect;
+        var left = centreX - headWidth / 2;
+        var top = DocumentHeight * 0.16;
+        PathNode Place(PathNode n) => new(left + n.X * headWidth / 100, top + n.Y * headHeight / 100, n.InX * headWidth / 100, n.InY * headHeight / 100, n.OutX * headWidth / 100, n.OutY * headHeight / 100);
+        var head = BezierShapes.Lift(shape.Nodes.Select(Place).ToArray(), true, shape.Fill, "#27304A", 3, Guid.NewGuid(), DocumentWidth, DocumentHeight, name);
         if (head == null) return "Could not add a head.";
         currentObjects.Add(head);
         selectedStrokes.Clear();
