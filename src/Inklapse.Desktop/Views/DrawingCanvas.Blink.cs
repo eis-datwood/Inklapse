@@ -42,7 +42,7 @@ public sealed partial class DrawingCanvas
     /// With <paramref name="every"/> above zero the blink repeats about that often (a little uneven, so it looks alive) until the animation ends.
     /// The eyes are the selected eyes, the eyes on a selected head, or every eye on the layer when nothing relevant is selected. Returns what happened.
     /// </summary>
-    public string AddBlinks(int closedTicks, int every)
+    public string AddBlinks(int closedTicks, int every, int? from = null)
     {
         if (!CanEditItems || IsPlaying) return "Stop playback first.";
         closedTicks = Math.Clamp(closedTicks, 1, 12);
@@ -62,7 +62,7 @@ public sealed partial class DrawingCanvas
         if (eyeSets.Count == 0) return "There are no eyes to blink. Add some from Face parts first.";
 
         var total = PlaybackTiming.TotalTicks(Exposures);
-        var start = CurrentTick;
+        var start = from ?? CurrentTick;
         if (start + closedTicks >= total) return "Make the frame longer (Hold) or move the playhead earlier: there is no room for a blink here.";
 
         var posedOpacity = ObjectAnimator.Pose(currentObjects, start).ToDictionary(item => item.Id, item => item.Opacity);

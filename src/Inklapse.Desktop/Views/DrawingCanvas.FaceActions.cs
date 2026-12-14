@@ -53,6 +53,42 @@ public sealed partial class DrawingCanvas
         return result;
     }
 
+    /// <summary>How fast the animation plays, so quick actions can think in seconds. The window supplies it.</summary>
+    public Func<double> FramesPerSecond { get; set; } = () => 12;
+
+    /// <summary>Makes the animation at least <paramref name="ticks"/> long by lengthening the selected frame. Returns true when it did.</summary>
+    private bool EnsureLength(int ticks)
+    {
+        var total = PlaybackTiming.TotalTicks(Exposures);
+        if (total >= ticks) return false;
+        SetExposureDuration(SelectedExposure, GetExposure(SelectedExposure).Duration + (ticks - total));
+        return PlaybackTiming.TotalTicks(Exposures) >= ticks;
+    }
+
+    /// <summary>One click: the eyes blink about every three seconds through the whole animation. Lengthens a very short frame to fit.</summary>
+    public string QuickBlink()
+    {
+        if (!CanEditItems || IsPlaying) return "Stop playback first.";
+        var fps = Math.Max(1, FramesPerSecond());
+        var every = Math.Max(4, (int)Math.Round(3.2 * fps));
+        var closed = Math.Clamp((int)Math.Round(0.18 * fps), 1, 12);
+        var extended = EnsureLength(every * 2 + closed + 2);
+        var result = AddBlinks(closed, every, from: Math.Max(1, every / 2));
+        return result.StartsWith("Added") || result.StartsWith("Blinked") ? result + (extended ? " The frame was lengthened to fit." : "") + " Press Play to watch." : result;
+    }
+
+    /// <summary>One click: the mouth talks for about four seconds from the playhead (or from the start). Lengthens a very short frame to fit.</summary>
+    public string QuickTalk()
+    {
+        if (!CanEditItems || IsPlaying) return "Stop playback first.";
+        var fps = Math.Max(1, FramesPerSecond());
+        var length = Math.Max(8, (int)Math.Round(4 * fps));
+        var beat = Math.Clamp((int)Math.Round(0.16 * fps), 1, 12);
+        var extended = EnsureLength(CurrentTick + length + 2);
+        var result = Talk(length, beat);
+        return result.StartsWith("Talking") ? result + (extended ? " The frame was lengthened to fit." : "") + " Press Play to watch." : result;
+    }
+
     /// <summary>The features present in the faces in scope, each with the drawings it can switch to.</summary>
     public IReadOnlyList<FaceFeatureInfo> FaceFeaturesInScope()
     {
@@ -151,12 +187,12 @@ public sealed partial class DrawingCanvas
     /// Makes the mouth talk from the playhead: it flaps between one of its open shapes and its resting drawing every <paramref name="beat"/> ticks for <paramref name="length"/> ticks,
     /// picking a different open shape now and then so it does not look mechanical.
     /// </summary>
-    public string Talk(int length, int beat)
+    public string Talk(int length, int beat, int? from = null)
     {
         if (!CanEditItems || IsPlaying) return "Stop playback first.";
         var mouths = ScopedFaceSets().Where(set => set.Feature == "Mouth").ToList();
         if (mouths.Count == 0) return "There is no mouth to animate. Add one from Face parts first.";
-        var start = CurrentTick;
+        var start = from ?? CurrentTick;
         var total = PlaybackTiming.TotalTicks(Exposures);
         beat = Math.Clamp(beat, 1, 12);
         length = Math.Clamp(length, beat * 2, 400);

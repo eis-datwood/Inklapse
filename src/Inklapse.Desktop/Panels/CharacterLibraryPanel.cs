@@ -191,12 +191,23 @@ public sealed class CharacterLibraryPanel : Border
             return;
         }
         IReadOnlyList<string> Drawings(string feature) => features.FirstOrDefault(f => f.Feature == feature)?.Drawings ?? Array.Empty<string>();
-        animateHost.Children.Add(new TextBlock
+        // The quick start: one click each, no setup.
+        var canBlink = features.Any(f => f.Feature == "Eye" && f.Drawings.Any(d => d.Contains("Closed", StringComparison.OrdinalIgnoreCase)));
+        var canTalk = features.Any(f => f.Feature == "Mouth" && f.Drawings.Any(d => Expressions.OpenMouths.Contains(d, StringComparer.OrdinalIgnoreCase)));
+        var quick = new List<Control>();
+        if (canBlink)
         {
-            Text = "Put the playhead where it should happen. Each action works on the selected face, or every face when nothing is selected.",
-            TextWrapping = TextWrapping.Wrap, Foreground = Brush.Parse("#A8AFBF"), FontSize = 13
-        });
-        animateHost.Children.Add(Wrapped(Labelled("Return after (ticks, 0 = stay)", holdTicks)));
+            var quickBlink = new Button { Content = "Make them blink" };
+            quickBlink.Click += (_, _) => status.Text = canvas.QuickBlink();
+            quick.Add(quickBlink);
+        }
+        if (canTalk)
+        {
+            var quickTalk = new Button { Content = "Make it talk" };
+            quickTalk.Click += (_, _) => status.Text = canvas.QuickTalk();
+            quick.Add(quickTalk);
+        }
+        animateHost.Children.Add(Section("Quick start", "Place eyes and a mouth on a head, then click. Blinking runs through the whole animation; talking starts at the playhead. Then press Play to watch.", Wrapped(quick.ToArray())));
 
         var expressionButtons = new List<Control>();
         foreach (var expression in Expressions.All.Concat(savedExpressions))
@@ -217,6 +228,12 @@ public sealed class CharacterLibraryPanel : Border
             button.Click += (_, _) => status.Text = canvas.ApplyExpression(captured, (int)(holdTicks.Value ?? 0));
             expressionButtons.Add(button);
         }
+        animateHost.Children.Add(Section("Expressions", "Set the eyes, brows and mouth together at the playhead.", Wrapped(expressionButtons.ToArray())));
+
+        // Everything else, for when the quick start is not enough.
+        var more = new StackPanel { Spacing = 10, Margin = new Thickness(0, 6, 0, 0) };
+        more.Children.Add(new TextBlock { Text = "Put the playhead where it should happen. Each action works on the selected face, or every face when nothing is selected.", TextWrapping = TextWrapping.Wrap, Foreground = Brush.Parse("#A8AFBF"), FontSize = 13 });
+        more.Children.Add(Wrapped(Labelled("Return after (ticks, 0 = stay)", holdTicks)));
         var saveLook = new Button { Content = "Save the current look" };
         saveLook.Click += (_, _) =>
         {
@@ -225,27 +242,24 @@ public sealed class CharacterLibraryPanel : Border
             savedExpressions = ExpressionLibrary.With(savedExpressions, look);
             PersistExpressions();
             expressionName.Text = "";
-            status.Text = $"Saved \"{look.Name}\". It is in the list above with a star.";
+            status.Text = $"Saved \"{look.Name}\". It is in the Expressions list with a star.";
             animateSignature = "";
             RefreshAnimate();
         };
         if (expressionName.Parent is Panel oldParent) oldParent.Children.Remove(expressionName);
-        animateHost.Children.Add(Section("Expressions", "Change the eyes, brows and mouth together. Set a face the way you like (use Switch a drawing below), then save that look to reuse it.",
-            Wrapped(expressionButtons.ToArray()), expressionName, Wrapped(saveLook)));
-
-        if (features.Any(f => f.Feature == "Eye" && f.Drawings.Any(d => d.Contains("Closed", StringComparison.OrdinalIgnoreCase))))
+        more.Children.Add(Section("Save a look", "Set a face the way you like (use Switch a drawing), then save it to reuse it.", expressionName, Wrapped(saveLook)));
+        if (canBlink)
         {
             var blink = new Button { Content = "Blink at the playhead" };
             blink.Click += (_, _) => status.Text = canvas.AddBlinks((int)(blinkTicks.Value ?? 2), (int)(blinkEvery.Value ?? 0));
-            animateHost.Children.Add(Section("Blink", "The eyes close for a few ticks, then reopen. Repeat above 0 keeps blinking to the end.",
+            more.Children.Add(Section("Blink", "The eyes close for a few ticks, then reopen. Repeat above 0 keeps blinking to the end.",
                 Wrapped(Labelled("Closed for (ticks)", blinkTicks), Labelled("Repeat every (ticks, 0 = once)", blinkEvery)), Wrapped(blink)));
         }
-
-        if (features.Any(f => f.Feature == "Mouth" && f.Drawings.Any(d => Expressions.OpenMouths.Contains(d, StringComparer.OrdinalIgnoreCase))))
+        if (canTalk)
         {
             var talk = new Button { Content = "Talk at the playhead" };
             talk.Click += (_, _) => status.Text = canvas.Talk((int)(talkLength.Value ?? 16), (int)(talkBeat.Value ?? 2));
-            animateHost.Children.Add(Section("Talk", "The mouth flaps between its open shapes and its resting shape.",
+            more.Children.Add(Section("Talk", "The mouth flaps between its open shapes and its resting shape.",
                 Wrapped(Labelled("For (ticks)", talkLength), Labelled("Beat (ticks)", talkBeat)), Wrapped(talk)));
         }
 
@@ -262,7 +276,8 @@ public sealed class CharacterLibraryPanel : Border
             rows.Add(box);
             rows.Add(Wrapped(go));
         }
-        animateHost.Children.Add(Section("Switch a drawing", "Pick a drawing and switch the feature to it at the playhead. Use Return after to make it a quick change.", rows.ToArray()));
+        more.Children.Add(Section("Switch a drawing", "Pick a drawing and switch the feature to it at the playhead. Use Return after to make it a quick change.", rows.ToArray()));
+        animateHost.Children.Add(new Expander { Header = "More controls", Content = more, IsExpanded = false });
     }
 
     /// <summary>A small picture of a head shape with a simple face, so its character shows before it is added.</summary>

@@ -53,6 +53,7 @@ public sealed partial class MainWindow : Window
         layersPanel = new LayersPanel(canvas);
         partsPanel = new PartsPanel(canvas);
         characterPanel = new CharacterLibraryPanel(canvas);
+        canvas.FramesPerSecond = () => CurrentFps;
         propertiesPanel = new PropertiesPanel(optionsBar);
         playback = new PlaybackController(canvas, timelineView, () => CurrentFps, UpdateStatus);
         play = playback.PlayButton;

@@ -161,7 +161,7 @@ public sealed partial class DrawingCanvas
         Changed();
         var onto = target == null ? "the page" : string.IsNullOrWhiteSpace(target.Name) ? target.Kind : target.Name;
         FacePlacementEnded?.Invoke($"Placed {FaceParts.Plural(set.Name).ToLowerInvariant()} on {onto}, linked to it" + (set.Pair ? " (both sides hang from \"" + FaceParts.Plural(set.Name) + "\")" : "") +
-            "." + (set.Pair ? " Drag either one to move both; click empty canvas first to move just one." : " Drag it to move it.") + " To change the drawing, pick it in the Parts panel and click Show this one here.");
+            "." + (set.Pair ? " Drag either one to move both; click empty canvas first to move just one." : " Drag it to move it.") + (set.Name is "Eye" or "Mouth" ? " To make it blink or talk, open the Animate tab in the Characters panel." : " To change the drawing, pick it in the Parts panel and click Show this one here."));
         return true;
     }
 
