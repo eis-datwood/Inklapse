@@ -732,7 +732,7 @@ public sealed class OptionsBar : Border
         DrawingTool.Marquee or DrawingTool.EllipticalMarquee => "Drag a box to select what is inside · drag handles to resize · Ctrl+X cut, Ctrl+C copy, Delete clears",
         DrawingTool.Select => "Click to select · drag to move · corner handles resize · round handle rotates",
         DrawingTool.Pen => "Click for a corner · click and drag for a curve · click the first point to close · Enter finishes an open path · Backspace takes back a point",
-        DrawingTool.NodeEdit => "Click a shape · drag its nodes and handles · click the outline to add a node · Alt+click a node to smooth or corner it · Delete removes a node",
+        DrawingTool.NodeEdit => "Click a shape · drag its nodes and handles · double-click the outline to add a node · double-click or right-click a node to remove it · Alt+click a node to smooth or corner it",
         _ => ""
     };
 

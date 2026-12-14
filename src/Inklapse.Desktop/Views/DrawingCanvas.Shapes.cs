@@ -199,14 +199,20 @@ public sealed partial class DrawingCanvas
                     Changed();
                     return true;
                 }
+                // Double-click a node to remove it.
+                if (part == NodePart.Node && e.ClickCount >= 2 && shape.Nodes!.Length > (shape.PathClosed ? 3 : 2))
+                {
+                    DeleteSelectedNode();
+                    return true;
+                }
                 StartNodeDrag(e, part);
                 return true;
             }
-            // A click on the outline adds a node there.
+            // Double-clicking the outline adds a node there (a single click would add them by accident).
             var (lx, ly) = DrawingObjects.ToLocal(shape, documentPoint.X, documentPoint.Y);
             var nearest = BezierShapes.Nearest(shape.Nodes!, shape.PathClosed, lx, ly);
             var localTolerance = 8 / Scale * shape.SourceWidth / Math.Max(1, shape.Width);
-            if (nearest.Segment >= 0 && nearest.Distance <= localTolerance)
+            if (e.ClickCount >= 2 && nearest.Segment >= 0 && nearest.Distance <= localTolerance)
             {
                 var nodes = BezierShapes.InsertNode(shape.Nodes!, shape.PathClosed, nearest.Segment, nearest.T);
                 var closingSplit = shape.PathClosed && nearest.Segment == shape.Nodes!.Length - 1;
@@ -323,6 +329,17 @@ public sealed partial class DrawingCanvas
             X = refit.X, Y = refit.Y, Width = refit.Width, Height = refit.Height, SourceWidth = refit.SourceWidth, SourceHeight = refit.SourceHeight,
             Nodes = refit.Nodes, StrokeWidth = refit.StrokeWidth
         }, keyEdits: false);
+    }
+
+    /// <summary>Right-click on a node of the shape being edited removes it. Returns true when it did.</summary>
+    private bool TryDeleteNodeAtPointer(Point screen)
+    {
+        if (Tool != DrawingTool.NodeEdit || IsPlaying || EditedShape is not { } shape) return false;
+        var (part, index) = HitNodeAt(shape, screen);
+        if (part != NodePart.Node) return false;
+        selectedNode = index;
+        DeleteSelectedNode();
+        return true;
     }
 
     /// <summary>Deletes the selected node of the shape being edited (Delete or Backspace).</summary>

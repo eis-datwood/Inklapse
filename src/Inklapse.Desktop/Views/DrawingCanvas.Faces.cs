@@ -104,7 +104,7 @@ public sealed partial class DrawingCanvas
         Tool = DrawingTool.NodeEdit;
         history.Record("Add head", Capture());
         Changed();
-        return $"Added \"{name}\". Drag its points to reshape it (click the outline to add a point). When it looks right, pick a face part and click on the head to place it; press V to move the head instead. Double-click any shape later to edit its points again.";
+        return $"Added \"{name}\". Drag its points to reshape it (double-click the outline to add a point, right-click a point to remove it). When it looks right, pick a face part and click on the head to place it; press V to move the head instead. Double-click any shape later to edit its points again.";
     }
 
     private CanvasObject[] NumberedAgainstExisting(CanvasObject[] parts)

@@ -772,6 +772,7 @@ public sealed partial class DrawingCanvas : Control
             e.Handled = true;
             return;
         }
+        if (properties.IsRightButtonPressed && TryDeleteNodeAtPointer(position)) { e.Handled = true; return; }
         if (TryZoomOutClick(e, position, properties) || TryShowRegionMenu(e, position, properties) || TryShowItemMenu(e, position, properties) || TryShowImageMenu(e, position, properties) || TryStartPan(e, position, properties)) return;
         if (IsPlaying || activePointer != null || eraserPointer != null || !properties.IsLeftButtonPressed || !Page.Contains(position))
             return;
