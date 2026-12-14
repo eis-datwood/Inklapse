@@ -48,7 +48,7 @@ public static class ShortcutCatalog
             new("edit.properties", "Object properties", EditCategory, "Alt+Enter"),
             new("edit.settings", "Settings", EditCategory, "Ctrl+OemComma"),
 
-            new("anim.play", "Play / stop", AnimationCategory, ""),
+            new("anim.play", "Play / stop", AnimationCategory, "Space"),
             new("anim.previous", "Previous frame", AnimationCategory, ""),
             new("anim.next", "Next frame", AnimationCategory, ""),
             new(InsertFrame, "Insert new frame", AnimationCategory, "F7"),
