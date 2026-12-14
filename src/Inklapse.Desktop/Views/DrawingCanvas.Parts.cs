@@ -3,7 +3,7 @@ using Inklapse.Core.Model;
 namespace Inklapse.Desktop.Views;
 
 /// <summary>One animated part's row in the timeline: its name and the ticks it has keys at.</summary>
-public sealed record KeyLane(Guid Id, string Name, bool Selected, int[] Ticks);
+public sealed record KeyLane(Guid Id, string Name, bool Selected, int[] Ticks, string[]? Labels = null);
 
 /// <summary>What the Parts panel needs: the layer's parts, selecting them, relinking, hiding and reordering.</summary>
 public sealed partial class DrawingCanvas
@@ -34,9 +34,14 @@ public sealed partial class DrawingCanvas
                 if (!done.Add(part.SwapSet)) continue;
                 var members = animated.Where(item => item.SwapSet == part.SwapSet).ToList();
                 var chosen = members.FirstOrDefault(item => IsPartSelected(item.Id)) ?? part;
-                lanes.Add(new KeyLane(chosen.Id, part.SwapSet, members.Any(item => IsPartSelected(item.Id)), TicksOf(members)));
+                var ticks = TicksOf(members);
+                // Each key is labelled with the drawing it brings in (the member that turns fully on there), if any.
+                var labels = ticks.Select(tick => members.FirstOrDefault(item => item.Tweens!.Any(tween => tween.Property == Inklapse.Core.Animation.TweenProperties.Opacity
+                    && tween.Keys.Any(key => (int)Math.Round(key.Time) == tick && key.Value >= 0.99)))?.Name ?? "hidden").Select(name => name.StartsWith(part.SwapSet, StringComparison.OrdinalIgnoreCase) ? name[part.SwapSet.Length..].Trim() : name).ToArray();
+                lanes.Add(new KeyLane(chosen.Id, part.SwapSet, members.Any(item => IsPartSelected(item.Id)), ticks, labels));
             }
-            return lanes;
+            // With something selected, show only its keys; with nothing selected, show them all.
+            return lanes.Any(lane => lane.Selected) ? lanes.Where(lane => lane.Selected).ToList() : lanes;
         }
     }
 

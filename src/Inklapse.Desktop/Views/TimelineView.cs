@@ -43,7 +43,7 @@ public sealed class TimelineView : Grid
     public Action<Guid, int>? KeyLaneClicked { get; set; }
 
     private static bool SameLanes(IReadOnlyList<KeyLane> a, IReadOnlyList<KeyLane> b) =>
-        a.Count == b.Count && a.Zip(b).All(pair => pair.First.Id == pair.Second.Id && pair.First.Name == pair.Second.Name && pair.First.Selected == pair.Second.Selected && pair.First.Ticks.SequenceEqual(pair.Second.Ticks));
+        a.Count == b.Count && a.Zip(b).All(pair => pair.First.Id == pair.Second.Id && pair.First.Name == pair.Second.Name && pair.First.Selected == pair.Second.Selected && pair.First.Ticks.SequenceEqual(pair.Second.Ticks) && (pair.First.Labels ?? Array.Empty<string>()).SequenceEqual(pair.Second.Labels ?? Array.Empty<string>()));
 
     /// <summary>One row per animated part under the ruler, with a diamond at each of its keys.</summary>
     private Control MakeLane(KeyLane lane, double trackWidth)
@@ -54,14 +54,23 @@ public sealed class TimelineView : Grid
         var track = new Canvas { Width = trackWidth, Height = LaneHeight, Background = Brush.Parse(lane.Selected ? "#2A2733" : "#1B1E25") };
         Grid.SetColumn(track, 1);
         row.Children.Add(track);
-        foreach (var tick in lane.Ticks)
+        for (var i = 0; i < lane.Ticks.Length; i++)
         {
+            var tick = lane.Ticks[i];
+            var keyLabel = lane.Labels != null && i < lane.Labels.Length ? lane.Labels[i] : null;
+            if (!string.IsNullOrEmpty(keyLabel))
+            {
+                var text = new TextBlock { Text = keyLabel, FontSize = 11, Foreground = Brush.Parse(lane.Selected ? "#FFC65C" : "#8C7C58"), IsHitTestVisible = false };
+                Canvas.SetLeft(text, tick * tickWidth + tickWidth / 2 + 8);
+                Canvas.SetTop(text, 4);
+                track.Children.Add(text);
+            }
             var diamond = new Border
             {
                 Width = 10, Height = 10, Background = Brush.Parse(lane.Selected ? "#FFC65C" : "#8C7C58"), BorderBrush = Brush.Parse("#1B1E25"), BorderThickness = new Thickness(1),
                 RenderTransform = new RotateTransform(45), Cursor = new Cursor(StandardCursorType.Hand)
             };
-            ToolTip.SetTip(diamond, $"{lane.Name}: key at tick {tick}");
+            ToolTip.SetTip(diamond, string.IsNullOrEmpty(keyLabel) ? $"{lane.Name}: key at tick {tick}" : $"{lane.Name}: {keyLabel} from tick {tick}");
             Canvas.SetLeft(diamond, tick * tickWidth + tickWidth / 2 - 5);
             Canvas.SetTop(diamond, 6);
             var captured = tick;
