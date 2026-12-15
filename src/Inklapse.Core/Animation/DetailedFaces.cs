@@ -269,10 +269,6 @@ internal static class DetailedFaces
         TiltedEye("Sharp", 24, 42, 12, "#2B4A8F", "#4F86D6", "#A5CFFF"),
         TiltedEye("Droopy", 40, 32, 14, "#2B4A8F", "#4F86D6", "#A5CFFF"),
         new FaceVariant("Dot", Ell(30, 34, 7.5, 10.5), true, "#10142B", null, 0, new[] { Fill(Ell(27, 30, 2.8, 3.3), "#FFFFFF") }),
-        AnimeEye("Red", "#7A1F2E", "#C8394F", "#F6A1AE"),
-        AnimeEye("Teal", "#17606B", "#2FB0B0", "#9FF0E8"),
-        AnimeEye("Pink", "#8A2F63", "#E05C9E", "#FFC2E2", sparkle: true),
-        AnimeEye("Grey", "#3E4458", "#8D95AD", "#DDE2F2"),
         new FaceVariant("Heart", Ell(30, 34, 22, 27), true, "#FFFFFF", null, 0, new[]
         {
             Fill(Ell(21.5, 30, 9, 9), "#E5456B"), Fill(Ell(38.5, 30, 9, 9), "#E5456B"),
@@ -326,9 +322,6 @@ internal static class DetailedFaces
         new FaceSet("Eye", true, 60, 64, 0.25, 0.53, 0.28, new[]
         {
             AnimeEye("Open", "#2B4A8F", "#4F86D6", "#A5CFFF"),
-            AnimeEye("Green", "#1F6B4A", "#3FB07A", "#9BE8C0"),
-            AnimeEye("Violet", "#5A3A9A", "#9A6FE0", "#D6BFFF"),
-            AnimeEye("Amber", "#8A4B12", "#E08A2B", "#FFD08A"),
             AnimeEye("Sparkle", "#2B4A8F", "#4F86D6", "#A5CFFF", sparkle: true),
             AnimeSurprised(), AnimeHalf(), AnimeHappy(), AnimeClosed(), AnimeAngry()
         }.Concat(AnimeEyesManga()).ToArray(), "Detailed Anime"),

@@ -39,12 +39,34 @@ public sealed partial class DrawingCanvas
         return result;
     }
 
+    private static bool ColoursFeature(FaceColourPart part, string feature) => part switch
+    {
+        FaceColourPart.Hair => HairFeatures.Contains(feature),
+        FaceColourPart.Skin => SkinFeatures.Contains(feature),
+        _ => feature == "Eye"
+    };
+
+    /// <summary>
+    /// The sets a colour change applies to. A selected part (an eye pair, a hair) colours just itself and its pair, so a second pair of eyes keeps its own colour.
+    /// When the selection holds no part of the kind being coloured (say an eye is selected and Hair is clicked), the whole head of the selection is used.
+    /// </summary>
+    private List<FaceSetInfo> ColourSets(FaceColourPart part)
+    {
+        var scoped = ScopedFaceSets();
+        if (SelectedObjectList.Count == 0 || scoped.Any(set => ColoursFeature(part, set.Feature))) return scoped;
+        var heads = SelectedObjectList.Select(item => item.SwapSet != null ? HeadOf(item) : item.Id).Where(id => id != null).ToHashSet();
+        var sets = RiggableObjects.Where(item => item.SwapSet != null && HeadOf(item) is { } head && heads.Contains(head))
+            .GroupBy(item => item.SwapSet!).Select(group => (Feature: FeatureOf(group.Key), Name: group.Key, Members: group.ToList()))
+            .Where(set => set.Feature != null && set.Members.Count > 1);
+        return sets.Select(set => new FaceSetInfo(set.Feature!, set.Name, set.Members, DrawingLabels(set.Members))).ToList();
+    }
+
     /// <summary>Recolours hair, skin or eyes on the faces in scope (the selected face, or every face when nothing is selected).</summary>
     public string SetFaceColour(FaceColourPart part, string hex)
     {
         if (!CanEditItems || IsPlaying) return "Stop playback first.";
         if (!Color.TryParse(hex, out var colour)) return "That is not a colour.";
-        var scoped = ScopedFaceSets();
+        var scoped = ColourSets(part);
         var changed = new Dictionary<Guid, CanvasObject>();
 
         void Fill(CanvasObject item) => changed[item.Id] = item with { FillColor = Hex(colour) };
@@ -75,6 +97,7 @@ public sealed partial class DrawingCanvas
         foreach (var item in changed.Values) ReplaceObject(item, keyEdits: false);
         history.Record($"Colour {part.ToString().ToLowerInvariant()}", Capture());
         Changed();
-        return $"Changed the {part.ToString().ToLowerInvariant()} colour.";
+        var where = SelectedObjectList.Count == 0 ? "on every face" : "on the selected part";
+        return $"Changed the {part.ToString().ToLowerInvariant()} colour {where}.";
     }
 }
