@@ -94,14 +94,8 @@ public sealed partial class DrawingCanvas
         var count = currentObjects.Count(item => item.Name != null && (item.Name == "Head" || item.Name.StartsWith("Head ", StringComparison.Ordinal)) && item.SwapSet == null);
         var name = count == 0 ? "Head" : $"Head {count + 1}";
         var centreX = DocumentWidth * (count == 0 ? 0.5 : count % 2 == 1 ? 0.28 : 0.72);
-        var shape = HeadShapes.Find(shapeName);
         // Sized so hair above and a neck below still fit on the page.
-        var headHeight = DocumentHeight * 0.5;
-        var headWidth = headHeight / shape.Aspect;
-        var left = centreX - headWidth / 2;
-        var top = DocumentHeight * 0.2;
-        PathNode Place(PathNode n) => new(left + n.X * headWidth / 100, top + n.Y * headHeight / 100, n.InX * headWidth / 100, n.InY * headHeight / 100, n.OutX * headWidth / 100, n.OutY * headHeight / 100);
-        var head = BezierShapes.Lift(shape.Nodes.Select(Place).ToArray(), true, shape.Fill, "#27304A", 3, Guid.NewGuid(), DocumentWidth, DocumentHeight, name);
+        var head = BuildHead(HeadShapes.Find(shapeName), name, centreX, DocumentHeight * 0.2, DocumentHeight * 0.5);
         if (head == null) return "Could not add a head.";
         currentObjects.Add(head);
         selectedStrokes.Clear();
@@ -112,6 +106,15 @@ public sealed partial class DrawingCanvas
         history.Record("Add head", Capture());
         Changed();
         return $"Added \"{name}\". Drag its points to reshape it (double-click the outline to add a point, right-click a point to remove it). When it looks right, pick a face part and click on the head to place it; press V to move the head instead. Double-click any shape later to edit its points again.";
+    }
+
+    /// <summary>A head shape as an object: its outline scaled to <paramref name="headHeight"/> tall (and the shape's width), centred on <paramref name="centreX"/> with its top at <paramref name="top"/>.</summary>
+    private CanvasObject? BuildHead(HeadShape shape, string name, double centreX, double top, double headHeight)
+    {
+        var headWidth = headHeight / shape.Aspect;
+        var left = centreX - headWidth / 2;
+        PathNode Place(PathNode n) => new(left + n.X * headWidth / 100, top + n.Y * headHeight / 100, n.InX * headWidth / 100, n.InY * headHeight / 100, n.OutX * headWidth / 100, n.OutY * headHeight / 100);
+        return BezierShapes.Lift(shape.Nodes.Select(Place).ToArray(), true, shape.Fill, "#27304A", 3, Guid.NewGuid(), DocumentWidth, DocumentHeight, name);
     }
 
     private CanvasObject[] NumberedAgainstExisting(CanvasObject[] parts)
@@ -137,13 +140,11 @@ public sealed partial class DrawingCanvas
         }).ToArray();
     }
 
-    private bool PlaceFaceAt(Point point)
+    /// <summary>Adds placed face parts to the frame: a second pair gets its own names, back hair and ears go in under the head, and anything else goes in under the fringe.</summary>
+    private CanvasObject[] InsertFaceParts(FaceSet set, CanvasObject[] placed, CanvasObject? target)
     {
-        if (PlacingFace is not { } set) return false;
-        var target = FaceTarget(point);
-        var parts = FacePreview(set, point, target);
         // A second pair of the same feature keeps the first and gets its own names ("Eye L 2"), so the pairs never share a swap set.
-        parts = NumberedAgainstExisting(parts);
+        var parts = NumberedAgainstExisting(placed);
         // Hair, ears and necks that sit behind the head go in under it, so only what sticks out shows.
         var behindIndex = set.Behind && target != null ? currentObjects.FindIndex(item => item.Id == target.Id) : -1;
         // Front hair (the fringe) always stays above the face, so a feature placed after it goes in under it.
@@ -152,6 +153,14 @@ public sealed partial class DrawingCanvas
         if (behindIndex >= 0) currentObjects.InsertRange(behindIndex, parts);
         else if (underFringe >= 0) currentObjects.InsertRange(underFringe, parts);
         else currentObjects.AddRange(parts);
+        return parts;
+    }
+
+    private bool PlaceFaceAt(Point point)
+    {
+        if (PlacingFace is not { } set) return false;
+        var target = FaceTarget(point);
+        var parts = InsertFaceParts(set, FacePreview(set, point, target), target);
         selectedStrokes.Clear();
         selectedObjects.Clear();
         // A pair is selected as one unit (its anchor), so dragging moves both; a single feature selects itself.

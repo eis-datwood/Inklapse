@@ -254,6 +254,12 @@ public sealed class CharacterLibraryPanel : Border
         }
         animateHost.Children.Add(Section("Quick start", "Place eyes and a mouth on a head, then click. Blinking runs through the whole animation; talking starts at the playhead. Then press Play to watch.", Wrapped(quick.ToArray())));
 
+        var turnView = new ComboBox { ItemsSource = FaceViews.All, SelectedIndex = 1, MinWidth = 120 };
+        var turn = new Button { Content = "Add turned frame" };
+        turn.Click += (_, _) => status.Text = canvas.TurnTo(turnView.SelectedItem as string ?? FaceViews.Front);
+        animateHost.Children.Add(Section("Turn the head", "Adds a frame after this one with the selected character redrawn facing another way, keeping each part's drawing, height and colors. Do it again for each step of a turn (front, 3/4, side) and play.",
+            Wrapped(turnView, turn)));
+
         var expressionButtons = new List<Control>();
         foreach (var expression in Expressions.All.Concat(savedExpressions))
         {

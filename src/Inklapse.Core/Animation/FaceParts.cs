@@ -10,7 +10,7 @@ public sealed record FaceVariant(string Name, PathNode[] Nodes, bool Closed, str
 /// each drawing is made in (<c>Style</c> groups sets that match, such as Human, Anime or Cat); <c>FromCentreX</c>, <c>AtY</c> and <c>RelativeWidth</c> say where it sits on the part it is placed on (fractions of that part's box).
 /// </summary>
 public sealed record FaceSet(string Name, bool Pair, double Width, double Height, double FromCentreX, double AtY, double RelativeWidth, FaceVariant[] Variants, string Style = "Cartoon", bool Behind = false,
-    double Shift = 0, double FarScale = 1, bool FarIsLeft = false, string View = "Front");
+    double Shift = 0, double FarScale = 1, bool FarIsLeft = false, string View = "Front", double Look = 0);
 
 /// <summary>A starter library of eyes, brows, noses and mouths that drop onto a head as swap sets, ready to cut between.</summary>
 public static partial class FaceParts
@@ -344,7 +344,9 @@ public static partial class FaceParts
                     SourceWidth: sideWidth, SourceHeight: boxHeight,
                     Layers: variant.Layers?.Select(layer => layer with
                     {
-                        Nodes = (mirrored ? Mirror(layer.Nodes, set.Width) : layer.Nodes).Select(Fit).ToArray(),
+                        Nodes = (mirrored ? Mirror(layer.Nodes, set.Width) : layer.Nodes)
+                            // Irises, pupils and highlights (filled layers) slide toward where a turned head is looking; lids and lashes stay put.
+                            .Select(n => set.Look != 0 && layer.Fill != null && layer.Stroke == null ? n with { X = n.X + set.Look * set.Width } : n).Select(Fit).ToArray(),
                         StrokeWidth = layer.StrokeWidth * scale
                     }).ToArray()));
             }

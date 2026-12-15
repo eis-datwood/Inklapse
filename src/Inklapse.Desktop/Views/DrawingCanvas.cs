@@ -1840,6 +1840,13 @@ public sealed partial class DrawingCanvas : Control
         Changed();
     }
 
+    /// <summary>Copies of a frame's objects with fresh ids, and parent links pointing at the copies so rigs and faces stay joined in the new frame.</summary>
+    private static List<CanvasObject> DuplicatedObjects(IReadOnlyList<CanvasObject> source)
+    {
+        var map = source.ToDictionary(item => item.Id, _ => Guid.NewGuid());
+        return source.Select(item => item with { Id = map[item.Id], Parent = item.Parent is { } parent && map.TryGetValue(parent, out var copy) ? copy : item.Parent }).ToList();
+    }
+
     public void AddFrame(bool duplicate)
     {
         FinishStroke();
@@ -1848,7 +1855,7 @@ public sealed partial class DrawingCanvas : Control
             layer.InsertSlot(SelectedFrame + 1,
                 duplicate ? new List<List<Point>>(layer.Strokes[SelectedFrame]) : new(),
                 duplicate ? new List<InkStyle>(layer.Styles[SelectedFrame]) : new(),
-                duplicate ? layer.Objects[SelectedFrame].Select(item => item with { Id = Guid.NewGuid() }).ToList() : new());
+                duplicate ? DuplicatedObjects(layer.Objects[SelectedFrame]) : new());
         durations.Insert(SelectedFrame + 1, duplicate ? Math.Min(selectedClip.Duration, 1000) : 1);
         starts.Insert(SelectedFrame + 1, selectedClip.Start + selectedClip.Duration);
         extendToEnd.Insert(SelectedFrame + 1, false);

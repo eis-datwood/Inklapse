@@ -38,6 +38,7 @@ public static class FaceViews
         return result with
         {
             Shift = -result.Shift,
+            Look = -result.Look,
             FarIsLeft = !result.FarIsLeft,
             Variants = result.Pair ? result.Variants : result.Variants.Select(v => Mirrored(v, result.Width)).ToArray()
         };
@@ -47,11 +48,15 @@ public static class FaceViews
     private static FaceSet WithNoses(FaceSet set, FaceVariant[] noses) =>
         set with { Width = 16, Height = 12, RelativeWidth = set.RelativeWidth * 16 / set.Width, Variants = noses };
 
+    /// <summary>A mouth set in side view uses the side mouths, drawn narrow and kept the same height on the head as the front ones.</summary>
+    private static FaceSet WithMouths(FaceSet set, FaceVariant[] mouths) =>
+        set with { Width = 56, Height = 36, RelativeWidth = set.RelativeWidth * 56 / set.Width * 0.55, Variants = mouths };
+
     private static FaceSet ThreeQuarterLeft(FaceSet set)
     {
         switch (set.Name)
         {
-            case "Eye": case "Brow": return set with { Shift = -0.12, FarScale = 0.72, FromCentreX = set.FromCentreX * 0.9 };
+            case "Eye": case "Brow": return set with { Shift = -0.12, FarScale = 0.72, FromCentreX = set.FromCentreX * 0.9, Look = set.Name == "Eye" ? -0.06 : 0 };
             case "Nose": return WithNoses(set, DetailedFaces.ThreeQuarterNoses) with { Shift = -0.19 };
             case "Mouth": return Squashed(set, 0.88) with { Shift = -0.14 };
             case "Ear": case "Animal ear": return set with { Shift = -0.07, FarScale = 0.45 };
@@ -68,11 +73,11 @@ public static class FaceViews
         var single = set.Pair ? set with { Pair = false, FromCentreX = 0, Variants = set.Variants.Select(v => Mirrored(v, set.Width)).ToArray() } : set;
         switch (set.Name)
         {
-            case "Eye": return Squashed(single, 0.58) with { Shift = -0.27 };
+            case "Eye": return Squashed(single, 0.58) with { Shift = -0.27, Look = -0.08 };
             case "Brow": return Squashed(single, 0.75) with { Shift = -0.27 };
             case "Nose": { var nose = WithNoses(single, DetailedFaces.SideNoses); return nose with { Shift = -0.5, RelativeWidth = nose.RelativeWidth * 1.7 }; }
-            case "Mouth": return Squashed(single, 0.5) with { Shift = -0.4 };
-            case "Ear": case "Animal ear": return single with { Shift = 0.06, Behind = false };
+            case "Mouth": return WithMouths(single, DetailedFaces.SideMouths) with { Shift = -0.4 };
+            case "Ear": case "Animal ear": return single with { Shift = 0.15, Behind = false };
             case "Hair": return single with { Shift = 0.05 };
             case "Fringe": return Squashed(single, 0.8) with { Shift = -0.12 };
             case "Neck": return Squashed(single, 0.85) with { Shift = 0.08 };
