@@ -60,6 +60,24 @@ public sealed partial class DrawingCanvas
         });
     }
 
+    /// <summary>True when scaling by (<paramref name="sx"/>, <paramref name="sy"/>) and turning by <paramref name="angle"/> about <paramref name="pivot"/> keeps every dragged stroke point on the page.</summary>
+    private bool StrokesFit(Point pivot, double sx, double sy, double angle)
+    {
+        var radians = angle * Math.PI / 180;
+        var cos = Math.Cos(radians);
+        var sin = Math.Sin(radians);
+        foreach (var (_, original) in itemDragStrokes)
+            foreach (var p in original)
+            {
+                var dx = (p.X - pivot.X) * sx;
+                var dy = (p.Y - pivot.Y) * sy;
+                var x = pivot.X + dx * cos - dy * sin;
+                var y = pivot.Y + dx * sin + dy * cos;
+                if (x < -0.01 || y < -0.01 || x > DocumentWidth + 0.01 || y > DocumentHeight + 0.01) return false;
+            }
+        return true;
+    }
+
     private void ApplyItemTransform(Point point, KeyModifiers modifiers)
     {
         var box = itemDragBounds;
@@ -82,6 +100,18 @@ public sealed partial class DrawingCanvas
             sx = Math.Clamp(Math.Abs(sx), 0.05, 20);
             sy = Math.Clamp(Math.Abs(sy), 0.05, 20);
             if (!modifiers.HasFlag(KeyModifiers.Shift)) sx = sy = Math.Max(sx, sy);
+        }
+        // Strokes must stay on the page while objects (a shape's fill) may not be clamped the same way, so a selection with strokes is only scaled or turned as far
+        // as every stroke point stays on the page. Otherwise the outline would be squashed against the edge while its fill carried on past it.
+        if (itemDragStrokes.Count > 0 && !StrokesFit(pivot, sx, sy, angle))
+        {
+            double lo = 0, hi = 1;
+            for (var i = 0; i < 16; i++)
+            {
+                var mid = (lo + hi) / 2;
+                if (StrokesFit(pivot, 1 + (sx - 1) * mid, 1 + (sy - 1) * mid, angle * mid)) lo = mid; else hi = mid;
+            }
+            sx = 1 + (sx - 1) * lo; sy = 1 + (sy - 1) * lo; angle *= lo;
         }
         var radians = angle * Math.PI / 180;
         var cos = Math.Cos(radians);
