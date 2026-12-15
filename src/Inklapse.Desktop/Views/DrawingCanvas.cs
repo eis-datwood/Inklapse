@@ -326,6 +326,7 @@ public sealed partial class DrawingCanvas : Control
                 {
                     var radius = EraserRadius * Scale;
                     var centre = new Point(page.X + preview.X * Scale, page.Y + preview.Y * Scale);
+                    context.DrawEllipse(null, new Pen(Brushes.White, 2), centre, radius, radius);
                     context.DrawEllipse(null, new Pen(Brushes.Black, 1), centre, radius, radius);
                     if (EraserHardness < 1)
                     {
@@ -1061,7 +1062,9 @@ public sealed partial class DrawingCanvas : Control
         if (Tool is DrawingTool.Eraser or DrawingTool.BackgroundEraser or DrawingTool.Pencil or DrawingTool.HardPencil or DrawingTool.MixerBrush or DrawingTool.ColorReplacement && !IsPlaying)
         {
             eraserPreview = Page.Contains(pointerPosition) ? DocumentPoint(pointerPosition) : null;
-            Cursor = CursorOfType(StandardCursorType.Cross);
+            // The tip's circle is the pointer, as in Photoshop; when it is too small to see, or off the page, a crosshair stands in.
+            var tipDiameter = (Tool is DrawingTool.Eraser or DrawingTool.BackgroundEraser ? EraserRadius * 2 : CurrentStyle.Width) * Scale;
+            Cursor = eraserPreview != null && tipDiameter >= 6 ? CursorFactory.Hidden : CursorOfType(StandardCursorType.Cross);
             marqueeCursorSet = true;
             InvalidateVisual();
         }
@@ -1074,7 +1077,7 @@ public sealed partial class DrawingCanvas : Control
         else if (marqueeCursorSet && Tool != DrawingTool.Select) { Cursor = null; marqueeCursorSet = false; }
         else if (Tool == DrawingTool.Select && !IsPlaying && ItemHandleCursor(pointerPosition) is { } handleCursor) Cursor = handleCursor;
         else if (Tool == DrawingTool.Select && !IsPlaying && SelectedObject is { } selected) Cursor = CursorOver(selected, pointerPosition);
-        else if (Tool == DrawingTool.Select) Cursor = arrowCursor ??= new Cursor(StandardCursorType.Arrow);
+        else if (Tool == DrawingTool.Select) Cursor = CursorFactory.Move;
     }
 
     /// <summary>The pointer each remaining tool shows, as in most drawing programs: a crosshair for shapes and gradients, a text bar for type, a dropper, a hand.</summary>
@@ -1094,7 +1097,7 @@ public sealed partial class DrawingCanvas : Control
         var documentPoint = DocumentPoint(pointerPosition);
         if (IsOnRotationHandle(selected, documentPoint)) return CursorFactory.Rotate;
         if (ResizeCorner(rect, RotatePoint(pointerPosition, rect.Center, -selected.Rotation)) >= 0) return resizeCursor ??= new Cursor(StandardCursorType.TopLeftCorner);
-        return HitsObject(selected, documentPoint) ? moveCursor ??= new Cursor(StandardCursorType.SizeAll) : arrowCursor ??= new Cursor(StandardCursorType.Arrow);
+        return HitsObject(selected, documentPoint) ? moveCursor ??= new Cursor(StandardCursorType.SizeAll) : CursorFactory.Move;
     }
 
     private bool MovePan(PointerEventArgs e)

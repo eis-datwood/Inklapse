@@ -10,12 +10,15 @@ public static class CursorFactory
 {
     private const int Size = 32;
 
-    private static Cursor? zoomIn, zoomOut, rotate, bucket, dropper, nib, openHand, closedHand;
+    private static Cursor? zoomIn, zoomOut, rotate, bucket, dropper, nib, openHand, closedHand, move, hidden;
 
     public static Cursor ZoomIn => zoomIn ??= Magnifier(plus: true);
     public static Cursor ZoomOut => zoomOut ??= Magnifier(plus: false);
     public static Cursor Rotate => rotate ??= RotateArrow();
     public static Cursor Bucket => bucket ??= PaintBucket();
+    public static Cursor Move => move ??= MoveArrow();
+    /// <summary>No visible pointer, for tools that draw their own (a brush or eraser circle).</summary>
+    public static Cursor Hidden => hidden ??= Create(_ => { }, new PixelPoint(16, 16));
     public static Cursor Eyedropper => dropper ??= Dropper();
     public static Cursor PenNib => nib ??= Nib();
     public static Cursor OpenHand => openHand ??= Hand(closed: false);
@@ -114,6 +117,27 @@ public static class CursorFactory
             }
         }, 3.2f);
     }, new PixelPoint(16, 16));
+
+    /// <summary>The Move tool: a black arrow with a white edge and a small four-way move mark beside it.</summary>
+    private static Cursor MoveArrow() => Create(canvas =>
+    {
+        using var arrow = new SKPath();
+        arrow.MoveTo(5, 3); arrow.LineTo(5, 21); arrow.LineTo(9.5f, 16.5f); arrow.LineTo(13, 24); arrow.LineTo(16, 22.6f); arrow.LineTo(12.6f, 15.4f); arrow.LineTo(18.5f, 15.4f); arrow.Close();
+        using (var edge = new SKPaint { IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeWidth = 2.4f, Color = SKColors.White, StrokeJoin = SKStrokeJoin.Round }) canvas.DrawPath(arrow, edge);
+        using (var fill = new SKPaint { IsAntialias = true, Style = SKPaintStyle.Fill, Color = new SKColor(20, 20, 24) }) canvas.DrawPath(arrow, fill);
+        // The move mark: a small cross with an arrowhead on each end.
+        Outlined(canvas, (c, paint) =>
+        {
+            c.DrawLine(23, 17, 23, 29, paint);
+            c.DrawLine(17, 23, 29, 23, paint);
+            foreach (var (dx, dy) in new[] { (0, -1), (0, 1), (-1, 0), (1, 0) })
+            {
+                var tipX = 23 + dx * 6.5f; var tipY = 23 + dy * 6.5f;
+                c.DrawLine(tipX, tipY, tipX - dx * 2.2f + dy * 2.2f, tipY - dy * 2.2f + dx * 2.2f, paint);
+                c.DrawLine(tipX, tipY, tipX - dx * 2.2f - dy * 2.2f, tipY - dy * 2.2f - dx * 2.2f, paint);
+            }
+        }, 1.2f);
+    }, new PixelPoint(5, 3));
 
     /// <summary>A tipped paint bucket with a drop falling from its lip; the click point is the drop, where the paint lands.</summary>
     private static Cursor PaintBucket() => Create(canvas =>
