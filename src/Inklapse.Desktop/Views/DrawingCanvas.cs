@@ -773,7 +773,8 @@ public sealed partial class DrawingCanvas : Control
                             path.EndFigure(false);
                         }
                         cached = (stroke.Count, geometry);
-                        strokeGeometryCache[stroke] = cached;
+                        // The stroke being drawn is rewritten in place on every move (a shape keeps the same number of points), so it must never be cached.
+                        if (!ReferenceEquals(stroke, activeStroke)) strokeGeometryCache[stroke] = cached;
                     }
                     using (context.PushTransform(Matrix.CreateScale(Scale, Scale) * Matrix.CreateTranslation(page.X, page.Y)))
                     {
