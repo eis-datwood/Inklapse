@@ -90,13 +90,19 @@ public sealed class PartsPanel : Border
                 var key = $"{owner}|{item.SwapSet}";
                 var open = expandedSets.Contains(key);
                 AddSetRow(item.SwapSet, members, depth, open, () => { if (!expandedSets.Remove(key)) expandedSets.Add(key); Rebuild(); });
-                if (open) foreach (var member in members) Add(member, depth + 1);
+                if (open)
+                {
+                    // The drawings are named by what tells them apart ("Spiky", not "Hair Shared Spiky"), and the one showing is marked.
+                    var labels = DrawingCanvas.DrawingLabels(members);
+                    var showingNow = members.FirstOrDefault(member => member.Opacity > 0.5) ?? members[0];
+                    for (var i = 0; i < members.Count; i++) Add(members[i], depth + 1, labels[i] + (members[i].Id == showingNow.Id ? "   (showing)" : ""));
+                }
             }
         }
-        void Add(CanvasObject part, int depth)
+        void Add(CanvasObject part, int depth, string? label = null)
         {
             var kids = children.GetValueOrDefault(part.Id) ?? new List<CanvasObject>();
-            AddRow(part, depth, kids.Count > 0);
+            AddRow(part, depth, kids.Count > 0, label);
             if (kids.Count == 0 || collapsed.Contains(part.Id)) return;
             AddMany(kids, depth + 1, part.Id);
         }
@@ -147,7 +153,7 @@ public sealed class PartsPanel : Border
         rows.Children.Add(row);
     }
 
-    private void AddRow(CanvasObject part, int depth, bool hasChildren)
+    private void AddRow(CanvasObject part, int depth, bool hasChildren, string? label = null)
     {
         var selected = canvas.IsPartSelected(part.Id);
         var row = new Border
@@ -176,7 +182,7 @@ public sealed class PartsPanel : Border
         var icon = new TextBlock { Text = Glyph(part.Kind), VerticalAlignment = VerticalAlignment.Center, Foreground = Brush.Parse(part.Hidden ? "#6A7080" : "#B7AFFA"), FontSize = 14 };
         var name = new TextBlock
         {
-            Text = string.IsNullOrWhiteSpace(part.Name) ? part.Kind : part.Name, VerticalAlignment = VerticalAlignment.Center, FontSize = 14,
+            Text = label ?? (string.IsNullOrWhiteSpace(part.Name) ? part.Kind : part.Name), VerticalAlignment = VerticalAlignment.Center, FontSize = 14,
             Foreground = Brush.Parse(part.Hidden ? "#6A7080" : "#F0F0F0"), TextTrimming = TextTrimming.CharacterEllipsis
         };
         var badges = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0) };

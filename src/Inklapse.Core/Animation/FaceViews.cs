@@ -63,7 +63,7 @@ public static class FaceViews
     /// <summary>The side-view hair drawings (same names as the front ones) in place of the front drawings.</summary>
     private static FaceSet WithSideHair(FaceSet set) =>
         HairAndBody.SideSets.FirstOrDefault(side => side.Name == set.Name) is { } side
-            ? set with { Width = side.Width, Height = side.Height, RelativeWidth = side.RelativeWidth, Variants = side.Variants }
+            ? set with { Width = side.Width, Height = side.Height, RelativeWidth = side.RelativeWidth, Variants = side.Variants, Behind = side.Behind }
             : set;
 
     private static FaceSet ThreeQuarterLeft(FaceSet set)

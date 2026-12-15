@@ -18,7 +18,7 @@ public sealed partial class DrawingCanvas
         FaceParts.Features.OrderByDescending(feature => feature.Length).FirstOrDefault(feature => swapName == feature || swapName.StartsWith(feature + " ", StringComparison.OrdinalIgnoreCase));
 
     /// <summary>The words every drawing of a set shares at the start ("Eye L Detailed Anime") are dropped, leaving the drawing's own name ("Closed").</summary>
-    private static IReadOnlyList<string> DrawingLabels(IReadOnlyList<CanvasObject> members)
+    internal static IReadOnlyList<string> DrawingLabels(IReadOnlyList<CanvasObject> members)
     {
         var tokens = members.Select(member => (member.Name ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries)).ToList();
         var common = 0;

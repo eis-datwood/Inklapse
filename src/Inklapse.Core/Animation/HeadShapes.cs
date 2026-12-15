@@ -54,9 +54,22 @@ public static class HeadShapes
     // Profiles face left: forehead, brow, nose and lip line run down the left edge to the chin; the skull and neck fill the right.
     // A profile facing left, drawn the way a face is built: forehead, brow, the dip at the bridge of the nose, the nose tip, the under-nose corner, upper lip, the
     // mouth line, lower lip, the dip above the chin, the chin and the jaw. The points down the left edge are what make it read as a face turned sideways.
-    private static PathNode[] ProfileOutline(double nose, double brow, double chin, double jaw = 95) => Through(
-        (52, 0), (78, 5), (95, 22), (100, 46), (96, 68), (86, 86), (72, jaw), (46, 98), (chin + 12, 97), (chin + 2, 90), (chin + 1, 81), (chin - 3, 75), (chin - 1, 70),
-        (chin - 4, 66), Corner(chin + 2, 62), Corner(nose, 56), (nose + 5, 47), (brow, 35), (12, 22), (27, 6));
+    // nose: how far the tip sticks out (smaller = further); tipY: how high the tip sits; lips: fuller lips stand further out; chin: how far forward (smaller = stronger).
+    private static PathNode[] ProfileOutline(double nose, double brow, double chin, double jaw = 95, double tipY = 56, double lips = 0, double sharp = 0) => Through(
+        (52, 0), (78, 5), (95, 22), (100, 46), (96, 68), (86, 86), (72, jaw), (46, 98), (chin + 12 + sharp, 97), (chin + 2 + sharp, 90), (chin + 1, 81), (chin - 3 - lips, 75), (chin - 1, 70),
+        (chin - 4 - lips, 66), Corner(chin + 2 - lips / 2, tipY + 6), Corner(nose, tipY), (nose + 5, tipY - 9), (brow, 35), (12, 22), (27, 6));
+
+    // The profile varieties: each changes the nose, lips or chin, so the outline itself changes instead of marks being drawn inside it.
+    private static IEnumerable<(string Name, PathNode[] Outline, double Aspect, string Fill)> ProfileVarieties()
+    {
+        yield return ("Upturned", ProfileOutline(4, 9, 12, tipY: 53, lips: 1), 1.15, "#FBDCC6");
+        yield return ("Button nose", ProfileOutline(8, 10, 13, tipY: 55), 1.12, "#FBDCC6");
+        yield return ("Pointed", ProfileOutline(3, 8, 14, tipY: 57, sharp: 3), 1.2, "#FBDCC6");
+        yield return ("Aquiline", ProfileOutline(0, 5, 9, 96, tipY: 58), 1.25, Skin);
+        yield return ("Full lips", ProfileOutline(5, 9, 11, lips: 2.5), 1.15, Skin);
+        yield return ("Strong chin", ProfileOutline(3, 6, 6, 97), 1.22, Skin);
+        yield return ("Receding chin", ProfileOutline(4, 8, 18), 1.18, Skin);
+    }
 
     private static PathNode[] FemaleProfile() => ProfileOutline(5, 9, 12);
 
@@ -109,7 +122,7 @@ public static class HeadShapes
             Side("Anime", Profile(), 1.1, "#FBDCC6"),
             Side("Adult", Profile(), 1.25, Skin),
             Side("Chibi", Profile(), 0.95, "#FBDCC6")
-        };
+        }.Concat(ProfileVarieties().Select(variety => Side(variety.Name, variety.Outline, variety.Aspect, variety.Fill))).ToArray();
     }
 
     /// <summary>

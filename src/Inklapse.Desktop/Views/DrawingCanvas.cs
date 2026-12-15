@@ -506,7 +506,9 @@ public sealed partial class DrawingCanvas : Control
             // A shape clipped to its parent shows only where the parent's shape is, so shading and markings stay inside it.
             using var clip = (IDisposable?)(item.ClipToParent && ParentClip(items, item, page) is { } parentClip ? context.PushGeometryClip(parentClip) : null);
             using var transform = context.PushTransform(ObjectTransform(item, rect));
-            using var fade = context.PushOpacity(Math.Clamp(item.Opacity, 0, 1));
+            // A drawing of a swap set that is hidden but the only thing selected is shown faintly, so you can see what you are editing.
+            var ghost = item.Opacity < 0.05 && item.SwapSet != null && !IsPlaying && selectedObjects.Count == 1 && selectedObjects.Contains(item.Id);
+            using var fade = context.PushOpacity(ghost ? 0.45 : Math.Clamp(item.Opacity, 0, 1));
             if (item.Kind is ObjectKinds.Image or ObjectKinds.Fill && item.PngBase64 != null)
             {
                 if (!imageCache.TryGetValue(item.Id, out var image))
