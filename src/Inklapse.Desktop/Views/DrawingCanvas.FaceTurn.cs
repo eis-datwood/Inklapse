@@ -76,7 +76,10 @@ public sealed partial class DrawingCanvas
         var headIndex = currentObjects.FindIndex(item => item.Id == head.Id);
         var oldAspect = head.Height / head.Width;
         // The same head family in the new view (Female stays Female); a head reshaped beyond recognition falls back to the closest proportions.
-        var family = head.Nodes is { } outline && HeadShapes.Recognise(outline, oldAspect) is { } known ? HeadShapes.Family(known) : null;
+        var known = head.Nodes is { } outline ? HeadShapes.Recognise(outline, oldAspect) : null;
+        var family = known != null ? HeadShapes.Family(known) : null;
+        // Which view the head was in, so heights can be carried over between views (a profile mouth sits higher than a front one).
+        var oldView = known == null ? FaceViews.Front : FaceViews.All.Skip(1).FirstOrDefault(candidate => known.Name.EndsWith(" " + candidate, StringComparison.Ordinal)) ?? FaceViews.Front;
         var candidates = HeadShapes.ForView(view);
         var shape = candidates.FirstOrDefault(candidate => family != null && HeadShapes.Family(candidate) == family) ?? candidates.OrderBy(candidate => Math.Abs(candidate.Aspect - oldAspect)).First();
         var newHead = BuildHead(shape, head.Name ?? "Head", head.X + head.Width / 2, head.Y, head.Height);
@@ -94,7 +97,8 @@ public sealed partial class DrawingCanvas
             if (index < 0) index = Math.Min(plan.VariantIndex, set.Variants.Length - 1);
             var width = newHead.Width * set.RelativeWidth;
             var centre = newHead.X + newHead.Width / 2 + set.Shift * newHead.Width;
-            var y = newHead.Y + plan.YFraction * newHead.Height;
+            var oldAtY = FaceParts.Find(plan.Set.Name, plan.Style, oldView)?.AtY ?? plan.Set.AtY;
+            var y = newHead.Y + plan.YFraction * (oldAtY > 0 ? set.AtY / oldAtY : 1) * newHead.Height;
             var placed = FaceParts.PlaceAt(set, width, set.Pair ? centre - newHead.Width * set.FromCentreX : centre, y, centre, newHead.Id, newHead.Group, index);
             placed = placed.Select(part =>
             {

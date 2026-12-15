@@ -363,10 +363,10 @@ internal static class DetailedFaces
     /// <summary>Noses for a head in side view facing left: the bridge runs down to the tip, which points out past the face.</summary>
     internal static readonly FaceVariant[] SideNoses =
     {
-        NoseLineVariant("Point", new PathNode(9, 1, 0, 0, -2, 3), new PathNode(2.5, 8, 1.5, -3, 0, 1.5), new PathNode(8, 10.5, -2, 0, 0, 0)),
-        NoseLineVariant("Soft", new PathNode(8, 1, 0, 0, -1, 3), new PathNode(3.5, 7.5, 0.5, -2, 0, 1), new PathNode(7, 9.5, -2, 0, 0, 0)),
-        new FaceVariant("Button", Ell(5, 7, 2.6, 2.4), true, "#F0C3B2", NoseLine, 1.2),
-        NoseLineVariant("Long", new PathNode(10, 0.8, 0, 0, -2, 4), new PathNode(1.8, 9, 1.8, -3.5, 0, 1.2), new PathNode(8, 11, -2.5, 0, 0, 0))
+        NoseLineVariant("Nostril", FaceParts.Curve(3, 6, 10, 6, 2.5)),
+        NoseLineVariant("Wing", FaceParts.Curve(2, 5, 11, 7.5, 2)),
+        new FaceVariant("Shadow", Ell(6.5, 7, 3.2, 1.6), true, "#8A5A4C", null, 0),
+        new FaceVariant("Dot", Ell(6, 7, 1.4, 1.4), true, "#8A5A4C", null, 0)
     };
 
     private const string SideMouthLine = "#8A3F4A";

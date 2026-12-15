@@ -87,10 +87,11 @@ public static class FaceViews
         var single = set.Pair ? set with { Pair = false, FromCentreX = 0, Variants = set.Variants.Select(v => Mirrored(v, set.Width)).ToArray() } : set;
         switch (set.Name)
         {
-            case "Eye": return Squashed(single, 0.58) with { Shift = -0.27, Look = -0.08 };
-            case "Brow": return Squashed(single, 0.75) with { Shift = -0.27 };
-            case "Nose": { var nose = WithNoses(single, DetailedFaces.SideNoses); return nose with { Shift = -0.5, RelativeWidth = nose.RelativeWidth * 1.7 }; }
-            case "Mouth": return WithMouths(single, DetailedFaces.SideMouths) with { Shift = -0.4 };
+            // The profile outline carries the nose, lips and chin; these parts sit just inside it, at the heights of a profile.
+            case "Eye": return Squashed(single, 0.58) with { Shift = -0.27, Look = -0.08, AtY = 0.46 };
+            case "Brow": return Squashed(single, 0.75) with { Shift = -0.27, AtY = 0.36 };
+            case "Nose": return WithNoses(single, DetailedFaces.SideNoses) with { Shift = -0.4, AtY = 0.6 };
+            case "Mouth": return WithMouths(single, DetailedFaces.SideMouths) with { Shift = -0.36, AtY = 0.71 };
             case "Ear": case "Animal ear": return single with { Shift = 0.2, Behind = false };
             case "Hair": return WithSideHair(single) with { Shift = 0.0 };
             case "Fringe": return WithSideHair(single) with { Shift = -0.08 };

@@ -52,10 +52,16 @@ public static class HeadShapes
     private static PathNode[] Flip(PathNode[] nodes) => nodes.Select(n => n with { X = 100 - n.X, InX = -n.InX, OutX = -n.OutX }).ToArray();
 
     // Profiles face left: forehead, brow, nose and lip line run down the left edge to the chin; the skull and neck fill the right.
-    private static PathNode[] FemaleProfile() => Through((50, 0), (76, 5), (94, 22), (100, 46), (96, 68), (86, 86), (72, 95), (58, 97), (38, 98), (24, 98), (14, 90), (9, 76), (7, 58), (7, 42), (10, 26), (26, 7));
+    // A profile facing left, drawn the way a face is built: forehead, brow, the dip at the bridge of the nose, the nose tip, the under-nose corner, upper lip, the
+    // mouth line, lower lip, the dip above the chin, the chin and the jaw. The points down the left edge are what make it read as a face turned sideways.
+    private static PathNode[] ProfileOutline(double nose, double brow, double chin, double jaw = 95) => Through(
+        (52, 0), (78, 5), (95, 22), (100, 46), (96, 68), (86, 86), (72, jaw), (46, 98), (chin + 12, 97), (chin + 2, 90), (chin + 1, 81), (chin - 3, 75), (chin - 1, 70),
+        (chin - 4, 66), Corner(chin + 2, 62), Corner(nose, 56), (nose + 5, 47), (brow, 35), (12, 22), (27, 6));
 
-    // A male profile: a flatter brow ridge, a squarer jaw and a stronger chin.
-    private static PathNode[] MaleProfile() => Through((52, 0), (78, 5), (95, 24), (100, 48), (97, 70), (88, 86), (74, 95), (60, 97), (40, 99), (22, 100), (11, 92), (7, 78), (5, 60), (4, 44), (6, 30), (12, 18), (28, 5));
+    private static PathNode[] FemaleProfile() => ProfileOutline(5, 9, 12);
+
+    // A male profile: a flatter brow ridge, a longer nose, a squarer jaw and a stronger chin.
+    private static PathNode[] MaleProfile() => ProfileOutline(2, 4, 8, 96);
 
     private static readonly string Shade = "#3B4A7A";
 
@@ -80,7 +86,7 @@ public static class HeadShapes
     private static ShapeLayer[]? Shading(PathNode[] outline, bool farOnRight, double depth) =>
         Crescent(outline, farOnRight, 14, 92, depth) is { } layer ? new[] { layer } : null;
 
-    private static PathNode[] Profile() => Through((50, 0), (76, 6), (94, 24), (100, 46), (96, 68), (86, 84), (70, 94), (50, 98), (32, 100), (18, 92), (10, 74), (6, 56), (7, 40), (10, 24), (26, 6));
+    private static PathNode[] Profile() => ProfileOutline(8, 10, 13);
 
     /// <summary>Heads for a view: the front heads turned three-quarters, or side profiles. Names read "Anime 3/4 Left".</summary>
     public static IReadOnlyList<HeadShape> ForView(string view)

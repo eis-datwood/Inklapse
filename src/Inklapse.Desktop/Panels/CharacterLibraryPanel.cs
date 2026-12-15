@@ -105,7 +105,7 @@ public sealed class CharacterLibraryPanel : Border
                 var label = View() == FaceViews.Front ? shape.Name : shape.Name[..^(View().Length + 1)];
                 var tile = new Button
                 {
-                    Content = new StackPanel { Spacing = 2, Children = { HeadTile(shape), new TextBlock { Text = label, FontSize = 12, HorizontalAlignment = HorizontalAlignment.Center, Foreground = Brush.Parse("#C9CFDD") } } },
+                    Content = new StackPanel { Spacing = 2, Children = { HeadTile(shape, View()), new TextBlock { Text = label, FontSize = 12, HorizontalAlignment = HorizontalAlignment.Center, Foreground = Brush.Parse("#C9CFDD") } } },
                     Padding = new Thickness(4), Background = Brushes.Transparent
                 };
                 ToolTip.SetTip(tile, $"Add a {label.ToLowerInvariant()} head" + (View() == FaceViews.Front ? "" : $" ({View()})"));
@@ -332,7 +332,8 @@ public sealed class CharacterLibraryPanel : Border
     }
 
     /// <summary>A small picture of a head shape with a simple face, so its character shows before it is added.</summary>
-    private static Control HeadTile(HeadShape shape)
+    /// <summary>A small picture of a head for a view: its outline and shading, with the eyes and mouth where that view puts them.</summary>
+    private static Control HeadTile(HeadShape shape, string view)
     {
         const double Box = 64;
         var height = Box;
@@ -350,16 +351,35 @@ public sealed class CharacterLibraryPanel : Border
         }
         var canvasBox = new Canvas { Width = width, Height = height };
         canvasBox.Children.Add(new Avalonia.Controls.Shapes.Path { Data = geometry, Fill = Brush.Parse(shape.Fill), Stroke = Brush.Parse("#27304A"), StrokeThickness = 2, StrokeJoin = PenLineJoin.Round });
-        foreach (var x in new[] { 0.3, 0.7 })
+        foreach (var layer in shape.Shading ?? Array.Empty<ShapeLayer>())
         {
-            var eye = new Avalonia.Controls.Shapes.Ellipse { Width = width * 0.1, Height = width * 0.13, Fill = Brush.Parse("#27304A") };
-            Canvas.SetLeft(eye, width * x - width * 0.05);
-            Canvas.SetTop(eye, height * 0.42);
+            var shade = Inklapse.Core.Tools.BezierShapes.Flatten(layer.Nodes, true);
+            if (shade.Count < 3 || layer.Fill == null) continue;
+            var shadeGeometry = new StreamGeometry();
+            using (var g = shadeGeometry.Open())
+            {
+                g.BeginFigure(new Point(shade[0].X * scaleX, shade[0].Y * scaleY), true);
+                foreach (var p in shade.Skip(1)) g.LineTo(new Point(p.X * scaleX, p.Y * scaleY));
+                g.EndFigure(true);
+            }
+            canvasBox.Children.Add(new Avalonia.Controls.Shapes.Path { Data = shadeGeometry, Fill = new SolidColorBrush(Color.Parse(layer.Fill), layer.Opacity) });
+        }
+        // Eyes as (position across the head, size), and the mouth as (centre, width), for a head facing left; a head facing right is the mirror image.
+        var right = FaceViews.FacesRight(view);
+        double Across(double f) => right ? 1 - f : f;
+        var eyes = FaceViews.IsSide(view) ? new[] { (0.24, 0.8) } : FaceViews.IsThreeQuarter(view) ? new[] { (0.22, 1.0), (0.6, 0.72) } : new[] { (0.3, 1.0), (0.7, 1.0) };
+        var (mouthAt, mouthWidth) = FaceViews.IsSide(view) ? (0.16, 0.1) : FaceViews.IsThreeQuarter(view) ? (0.4, 0.2) : (0.5, 0.24);
+        foreach (var (x, size) in eyes)
+        {
+            var eye = new Avalonia.Controls.Shapes.Ellipse { Width = width * 0.1 * size, Height = width * 0.13, Fill = Brush.Parse("#27304A") };
+            Canvas.SetLeft(eye, width * Across(x) - eye.Width / 2);
+            Canvas.SetTop(eye, height * (FaceViews.IsSide(view) ? 0.4 : 0.42));
             canvasBox.Children.Add(eye);
         }
+        var mouthY = FaceViews.IsSide(view) ? 0.69 : 0.7;
         var smile = new Avalonia.Controls.Shapes.Path
         {
-            Data = Geometry.Parse($"M {width * 0.38:0.#},{height * 0.7:0.#} Q {width * 0.5:0.#},{height * 0.8:0.#} {width * 0.62:0.#},{height * 0.7:0.#}"),
+            Data = Geometry.Parse($"M {width * Across(mouthAt - mouthWidth / 2):0.#},{height * mouthY:0.#} Q {width * Across(mouthAt):0.#},{height * (mouthY + 0.1):0.#} {width * Across(mouthAt + mouthWidth / 2):0.#},{height * mouthY:0.#}"),
             Stroke = Brush.Parse("#27304A"), StrokeThickness = 1.6, StrokeLineCap = PenLineCap.Round
         };
         canvasBox.Children.Add(smile);
