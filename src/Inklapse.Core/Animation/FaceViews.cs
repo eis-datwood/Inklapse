@@ -95,7 +95,7 @@ public static class FaceViews
             case "Ear": case "Animal ear": return single with { Shift = 0.2, Behind = false };
             case "Hair": return WithSideHair(single) with { Shift = 0.0 };
             case "Fringe": return WithSideHair(single) with { Shift = -0.08 };
-            case "Neck": return Squashed(single, 0.85) with { Shift = 0.08 };
+            case "Neck": return WithSideHair(single) with { Shift = 0.1 };
             default: return Squashed(single, 0.7) with { Shift = -0.2 };
         }
     }

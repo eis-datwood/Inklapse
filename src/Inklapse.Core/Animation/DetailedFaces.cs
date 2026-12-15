@@ -374,12 +374,12 @@ internal static class DetailedFaces
     /// <summary>Mouths for a head in side view facing left: short lines and small wedges at the front edge of the face.</summary>
     internal static readonly FaceVariant[] SideMouths =
     {
-        new FaceVariant("Smile", FaceParts.Curve(18, 17, 38, 14, 5), false, null, SideMouthLine, 3, new[] { Stroke(Seg(18, 17, 16, 14), SideMouthLine, 2.4) }),
-        new FaceVariant("Closed", FaceParts.Curve(18, 16, 38, 16, 1.2), false, null, SideMouthLine, 3),
+        new FaceVariant("Smile", FaceParts.Curve(18, 17, 38, 14, 5), false, null, SideMouthLine, 2.2, new[] { Stroke(Seg(18, 17, 16, 14), SideMouthLine, 2.4) }),
+        new FaceVariant("Closed", FaceParts.Curve(18, 16, 38, 16, 1.2), false, null, SideMouthLine, 2.2),
         new FaceVariant("Open", new[] { new PathNode(19, 10), new PathNode(38, 12.5), new PathNode(27, 25) }, true, "#B8394F", "#6E2234", 2.2, new[] { Fill(Ell(30, 18, 4, 2.4), "#F08A9B") }),
         new FaceVariant("Small open", Ell(24, 16, 5, 6), true, "#B8394F", "#6E2234", 2),
-        new FaceVariant("Smirk", new[] { new PathNode(19, 12, 0, 0, 3, 3), new PathNode(36, 16, -6, -1, 0, 0) }, false, null, SideMouthLine, 3),
-        new FaceVariant("Frown", FaceParts.Curve(18, 19, 38, 16, -4), false, null, SideMouthLine, 3),
+        new FaceVariant("Smirk", new[] { new PathNode(19, 12, 0, 0, 3, 3), new PathNode(36, 16, -6, -1, 0, 0) }, false, null, SideMouthLine, 2.2),
+        new FaceVariant("Frown", FaceParts.Curve(18, 19, 38, 16, -4), false, null, SideMouthLine, 2.2),
         new FaceVariant("Shout", new[] { new PathNode(18, 7), new PathNode(40, 11), new PathNode(26, 29) }, true, "#B8394F", "#6E2234", 2.2, new[] { Fill(Ell(28, 21, 5, 3), "#F08A9B") })
     };
 

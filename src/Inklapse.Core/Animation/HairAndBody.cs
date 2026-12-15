@@ -23,6 +23,10 @@ internal static class HairAndBody
 
     private static HeadShapes.Spot C(double x, double y) => HeadShapes.Corner(x, y);
 
+    /// <summary>A faint line down the neck, where the muscle from the ear to the collarbone shows.</summary>
+    private static ShapeLayer[] MuscleLine(double x0, double y0, double x1, double y1) =>
+        new[] { new ShapeLayer(new[] { new PathNode(x0, y0, 0, 0, 1, 10), new PathNode(x1, y1, -1, -8, 0, 0) }, false, null, "#C98B80", 1.6, 0.55) };
+
     public static IReadOnlyList<FaceSet> Sets { get; } = Padded(new[]
     {
         // Back hair: drawn 150 wide with the head (115 wide) sitting in the middle, so it rises above and falls beside it.
@@ -64,12 +68,13 @@ internal static class HairAndBody
             Shape("Round", HeadsEllipse(21, 27, 18, 21), Hair, 2.5, new[] { new ShapeLayer(HeadsEllipse(21, 29, 10, 12), true, Inner, null, 0) })
         }, "Shared", Behind: true),
 
-        // A neck under the head, wide at the shoulders.
-        new FaceSet("Neck", false, 76, 50, 0, 1.04, 0.5, new[]
+        // An anime neck: a slim column that meets the jaw behind the chin and eases out a little at the base, with a soft muscle line. "Shoulders" adds the slope out to the shoulders.
+        new FaceSet("Neck", false, 76, 36, 0, 1.0, 1.14, new[]
         {
-            Shape("Standard", Poly((20, 0), (56, 0), (54, 28), (74, 48), (2, 48), (22, 28)), Skin),
-            Shape("Slim", Poly((26, 0), (50, 0), (49, 26), (66, 48), (10, 48), (27, 26)), Skin),
-            Shape("Strong", Poly((14, 0), (62, 0), (60, 28), (76, 48), (0, 48), (16, 28)), Skin)
+            Shape("Standard", Smooth(C(23, 0), C(53, 0), (52, 14), (54, 25), C(58, 36), C(18, 36), (22, 25), (24, 14)), Skin, 2.5, MuscleLine(31, 4, 36, 24)),
+            Shape("Slim", Smooth(C(26, 0), C(50, 0), (49, 14), (50, 25), C(54, 36), C(22, 36), (26, 25), (27, 14)), Skin, 2.5, MuscleLine(32, 4, 36, 24)),
+            Shape("Strong", Smooth(C(18, 0), C(58, 0), (57, 14), (59, 25), C(65, 36), C(11, 36), (17, 25), (19, 14)), Skin, 2.5, MuscleLine(28, 4, 35, 24)),
+            Shape("Shoulders", Smooth(C(23, 0), C(53, 0), (52, 14), (58, 24), C(76, 32), C(76, 36), C(0, 36), C(0, 32), (18, 24), (24, 14)), Skin)
         }, "Shared", Behind: true)
     });
 
@@ -86,6 +91,14 @@ internal static class HairAndBody
             Shape("Long", Smooth(C(28, 58), (32, 34), (58, 12), (96, 8), (126, 30), (140, 66), (144, 120), (142, 158), C(124, 172), C(106, 168), C(106, 120), (98, 94), (78, 76), (52, 68), C(38, 66)), Hair),
             Shape("Spiky", Poly((30, 60), (26, 30), (46, 34), (52, 8), (72, 24), (88, 2), (100, 24), (122, 10), (122, 36), (144, 50), (136, 74), (146, 98), (134, 118), (116, 100), (100, 84), (70, 72), (46, 66)), Hair),
             Shape("Messy", Smooth(C(30, 58), (36, 30), (62, 10), (94, 6), (118, 18), (140, 46), (138, 76), (146, 104), (128, 126), (112, 108), (104, 88), (80, 74), (56, 68)), Hair)
+        }, "Shared", Behind: true),
+        // The neck leans back from under the jaw toward the shoulders.
+        new FaceSet("Neck", false, 76, 36, 0, 1.0, 1.14, new[]
+        {
+            Shape("Standard", Smooth(C(16, 0), C(46, 0), (47, 14), (50, 25), C(55, 36), C(25, 36), (22, 25), (19, 14)), Skin, 2.5, MuscleLine(30, 3, 36, 24)),
+            Shape("Slim", Smooth(C(19, 0), C(43, 0), (44, 14), (46, 25), C(50, 36), C(28, 36), (25, 25), (22, 14)), Skin, 2.5, MuscleLine(30, 3, 35, 24)),
+            Shape("Strong", Smooth(C(12, 0), C(50, 0), (52, 14), (55, 25), C(62, 36), C(20, 36), (17, 25), (15, 14)), Skin, 2.5, MuscleLine(28, 3, 36, 24)),
+            Shape("Shoulders", Smooth(C(16, 0), C(46, 0), (47, 14), (54, 24), C(76, 32), C(76, 36), C(10, 36), C(8, 32), (22, 24), (19, 14)), Skin)
         }, "Shared", Behind: true),
         new FaceSet("Fringe", false, 120, 60, 0, 0.2, 1.05, new[]
         {
