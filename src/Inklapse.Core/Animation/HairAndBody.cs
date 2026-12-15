@@ -23,6 +23,29 @@ internal static class HairAndBody
 
     private static HeadShapes.Spot C(double x, double y) => HeadShapes.Corner(x, y);
 
+    /// <summary>
+    /// A neck as drawn in manga: skin filled, with only its two sides outlined (the bottom is left open, as the body carries on from there). It runs from
+    /// under the jaw (<paramref name="topLeft"/> to <paramref name="topRight"/>) down to the base, easing out a little; <paramref name="shoulders"/> slopes the base out to the shoulders.
+    /// </summary>
+    private static FaceVariant OpenNeck(string name, double topLeft, double topRight, double midLeft, double midRight, double baseLeft, double baseRight, bool shoulders = false)
+    {
+        const double MidY = 14, BaseY = 36;
+        var fill = Smooth(C(topLeft, 0), C(topRight, 0), (midRight, MidY), C(baseRight, BaseY), C(baseLeft, BaseY), (midLeft, MidY));
+        PathNode[] Side(double top, double mid, double bottom, double direction) => new[]
+        {
+            new PathNode(top, 0, 0, 0, 0, 6),
+            new PathNode(mid, MidY, 0, -6, 0, shoulders ? 3 : 7),
+            new PathNode(bottom, BaseY, shoulders ? direction * 6 : 0, shoulders ? -3 : -8, 0, 0)
+        };
+        var layers = new List<ShapeLayer>
+        {
+            new(Side(topLeft, midLeft, baseLeft, 1), false, null, Ink, 2.5, 1),
+            new(Side(topRight, midRight, baseRight, -1), false, null, Ink, 2.5, 1)
+        };
+        if (!shoulders) layers.Add(MuscleLine(topLeft + 9, 4, topLeft + 15, 24)[0]);
+        return new FaceVariant(name, fill, true, Skin, null, 0, layers.ToArray());
+    }
+
     /// <summary>A faint line down the neck, where the muscle from the ear to the collarbone shows.</summary>
     private static ShapeLayer[] MuscleLine(double x0, double y0, double x1, double y1) =>
         new[] { new ShapeLayer(new[] { new PathNode(x0, y0, 0, 0, 1, 10), new PathNode(x1, y1, -1, -8, 0, 0) }, false, null, "#C98B80", 1.6, 0.55) };
@@ -69,12 +92,12 @@ internal static class HairAndBody
         }, "Shared", Behind: true, Swappable: false),
 
         // An anime neck: a slim column that meets the jaw behind the chin and eases out a little at the base, with a soft muscle line. "Shoulders" adds the slope out to the shoulders.
-        new FaceSet("Neck", false, 76, 36, 0, 1.0, 1.14, new[]
+        new FaceSet("Neck", false, 76, 36, 0, 1.0, 1.05, new[]
         {
-            Shape("Standard", Smooth(C(23, 0), C(53, 0), (52, 14), (54, 25), C(58, 36), C(18, 36), (22, 25), (24, 14)), Skin, 2.5, MuscleLine(31, 4, 36, 24)),
-            Shape("Slim", Smooth(C(26, 0), C(50, 0), (49, 14), (50, 25), C(54, 36), C(22, 36), (26, 25), (27, 14)), Skin, 2.5, MuscleLine(32, 4, 36, 24)),
-            Shape("Strong", Smooth(C(18, 0), C(58, 0), (57, 14), (59, 25), C(65, 36), C(11, 36), (17, 25), (19, 14)), Skin, 2.5, MuscleLine(28, 4, 35, 24)),
-            Shape("Shoulders", Smooth(C(23, 0), C(53, 0), (52, 14), (58, 24), C(76, 32), C(76, 36), C(0, 36), C(0, 32), (18, 24), (24, 14)), Skin)
+            OpenNeck("Standard", 20, 56, 20.5, 55.5, 17, 59),
+            OpenNeck("Slim", 23, 53, 23.5, 52.5, 20, 56),
+            OpenNeck("Strong", 16, 60, 16.5, 59.5, 12, 64),
+            OpenNeck("Shoulders", 20, 56, 20.5, 55.5, 0, 76, shoulders: true)
         }, "Shared", Behind: true, Swappable: false)
     });
 
@@ -93,12 +116,12 @@ internal static class HairAndBody
             Shape("Messy", Smooth(C(30, 58), (36, 30), (62, 10), (94, 6), (118, 18), (140, 46), (138, 76), (146, 104), (128, 126), (112, 108), (104, 88), (80, 74), (56, 68)), Hair)
         }, "Shared", Swappable: false),
         // The neck leans back from under the jaw toward the shoulders.
-        new FaceSet("Neck", false, 76, 36, 0, 1.0, 1.14, new[]
+        new FaceSet("Neck", false, 76, 36, 0, 1.0, 1.1, new[]
         {
-            Shape("Standard", Smooth(C(16, 0), C(46, 0), (47, 14), (50, 25), C(55, 36), C(25, 36), (22, 25), (19, 14)), Skin, 2.5, MuscleLine(30, 3, 36, 24)),
-            Shape("Slim", Smooth(C(19, 0), C(43, 0), (44, 14), (46, 25), C(50, 36), C(28, 36), (25, 25), (22, 14)), Skin, 2.5, MuscleLine(30, 3, 35, 24)),
-            Shape("Strong", Smooth(C(12, 0), C(50, 0), (52, 14), (55, 25), C(62, 36), C(20, 36), (17, 25), (15, 14)), Skin, 2.5, MuscleLine(28, 3, 36, 24)),
-            Shape("Shoulders", Smooth(C(16, 0), C(46, 0), (47, 14), (54, 24), C(76, 32), C(76, 36), C(10, 36), C(8, 32), (22, 24), (19, 14)), Skin)
+            OpenNeck("Standard", 18, 50, 19, 51, 24, 56),
+            OpenNeck("Slim", 21, 47, 22, 48, 26, 53),
+            OpenNeck("Strong", 14, 54, 15, 55, 20, 62),
+            OpenNeck("Shoulders", 18, 50, 19, 51, 24, 76, shoulders: true)
         }, "Shared", Behind: true, Swappable: false),
         new FaceSet("Fringe", false, 120, 60, 0, 0.2, 1.05, new[]
         {
