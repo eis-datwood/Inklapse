@@ -28,7 +28,7 @@ public sealed partial class DrawingCanvas
     }
 
     /// <summary>The swap sets in scope: those of the selected parts (and the other side of a pair, and everything under a selected head), or all of them.</summary>
-    private List<FaceSetInfo> ScopedFaceSets()
+    private List<FaceSetInfo> ScopedFaceSets(bool includeSingles = false)
     {
         var swapped = RiggableObjects.Where(item => item.SwapSet != null).ToList();
         var names = new HashSet<string>();
@@ -48,7 +48,7 @@ public sealed partial class DrawingCanvas
             var feature = FeatureOf(name);
             if (feature == null) continue;
             var members = swapped.Where(item => item.SwapSet == name).ToList();
-            if (members.Count > 1) result.Add(new FaceSetInfo(feature, name, members, DrawingLabels(members)));
+            if (members.Count > 1 || includeSingles) result.Add(new FaceSetInfo(feature, name, members, DrawingLabels(members)));
         }
         return result;
     }

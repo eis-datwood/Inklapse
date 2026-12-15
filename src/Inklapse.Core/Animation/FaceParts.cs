@@ -10,7 +10,8 @@ public sealed record FaceVariant(string Name, PathNode[] Nodes, bool Closed, str
 /// each drawing is made in (<c>Style</c> groups sets that match, such as Human, Anime or Cat); <c>FromCentreX</c>, <c>AtY</c> and <c>RelativeWidth</c> say where it sits on the part it is placed on (fractions of that part's box).
 /// </summary>
 public sealed record FaceSet(string Name, bool Pair, double Width, double Height, double FromCentreX, double AtY, double RelativeWidth, FaceVariant[] Variants, string Style = "Cartoon", bool Behind = false,
-    double Shift = 0, double FarScale = 1, bool FarIsLeft = false, string View = "Front", double Look = 0);
+    double Shift = 0, double FarScale = 1, bool FarIsLeft = false, string View = "Front", double Look = 0,
+    bool Swappable = true);
 
 /// <summary>A starter library of eyes, brows, noses and mouths that drop onto a head as swap sets, ready to cut between.</summary>
 public static partial class FaceParts
@@ -335,6 +336,8 @@ public static partial class FaceParts
             var swapName = set.Name + label;
             for (var i = 0; i < set.Variants.Length; i++)
             {
+                // Hair, ears and necks are not cut between while animating, so only the drawing picked is placed.
+                if (!set.Swappable && i != first) continue;
                 var variant = set.Variants[i];
                 var nodes = mirrored ? Mirror(variant.Nodes, set.Width) : variant.Nodes;
                 result.Add(new CanvasObject(Guid.NewGuid(), ObjectKinds.Shape, centreX - sideWidth / 2, y - boxHeight / 2, sideWidth, boxHeight,

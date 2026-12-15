@@ -69,7 +69,7 @@ public sealed partial class DrawingCanvas
     /// </summary>
     private List<FaceSetInfo> ColorSets(FaceColorPart part)
     {
-        var scoped = ScopedFaceSets();
+        var scoped = ScopedFaceSets(includeSingles: true);
         // Picking one eye (or one hair...) colors just that one, so eyes can differ. The Eyes group or the head colors them all.
         var picked = SelectedObjectList.Where(item => item.SwapSet != null).Select(item => item.SwapSet!).ToHashSet();
         if (picked.Count > 0 && SelectedObjectList.All(item => item.SwapSet != null))
@@ -81,7 +81,7 @@ public sealed partial class DrawingCanvas
         var heads = SelectedObjectList.Select(item => item.SwapSet != null ? HeadOf(item) : item.Id).Where(id => id != null).ToHashSet();
         var sets = RiggableObjects.Where(item => item.SwapSet != null && HeadOf(item) is { } head && heads.Contains(head))
             .GroupBy(item => item.SwapSet!).Select(group => (Feature: FeatureOf(group.Key), Name: group.Key, Members: group.ToList()))
-            .Where(set => set.Feature != null && set.Members.Count > 1);
+            .Where(set => set.Feature != null);
         return sets.Select(set => new FaceSetInfo(set.Feature!, set.Name, set.Members, DrawingLabels(set.Members))).ToList();
     }
 
