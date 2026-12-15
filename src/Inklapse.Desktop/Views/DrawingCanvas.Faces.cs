@@ -98,6 +98,7 @@ public sealed partial class DrawingCanvas
         var head = BuildHead(HeadShapes.Find(shapeName), name, centreX, DocumentHeight * 0.2, DocumentHeight * 0.5);
         if (head == null) return "Could not add a head.";
         currentObjects.Add(head);
+        AddNeck(head, shapeName);
         selectedStrokes.Clear();
         selectedObjects.Clear();
         SelectedObjectId = head.Id;
@@ -105,7 +106,7 @@ public sealed partial class DrawingCanvas
         Tool = DrawingTool.NodeEdit;
         history.Record("Add head", Capture());
         Changed();
-        return $"Added \"{name}\". Drag its points to reshape it (double-click the outline to add a point, right-click a point to remove it). When it looks right, pick a face part and click on the head to place it; press V to move the head instead. Double-click any shape later to edit its points again.";
+        return $"Added \"{name}\" with a neck (select the neck in Parts to change or delete it). Drag its points to reshape it (double-click the outline to add a point, right-click a point to remove it). When it looks right, pick a face part and click on the head to place it; press V to move the head instead. Double-click any shape later to edit its points again.";
     }
 
     /// <summary>A head shape as an object: its outline scaled to <paramref name="headHeight"/> tall (and the shape's width), centred on <paramref name="centreX"/> with its top at <paramref name="top"/>.</summary>
@@ -121,6 +122,18 @@ public sealed partial class DrawingCanvas
         {
             Layers = shape.Shading.Select(layer => layer with { Nodes = layer.Nodes.Select(Place).Select(n => n with { X = n.X - head.X, Y = n.Y - head.Y }).ToArray() }).ToArray()
         };
+    }
+
+    /// <summary>Hangs a neck from a new head, in the head's skin color and the right place for the view the head is drawn in (animal heads have none).</summary>
+    private void AddNeck(CanvasObject head, string shapeName)
+    {
+        if (shapeName is "Cat" or "Dog") return;
+        var view = FaceViews.All.Skip(1).FirstOrDefault(candidate => shapeName.EndsWith(" " + candidate, StringComparison.Ordinal)) ?? FaceViews.Front;
+        if (FaceParts.Find("Neck", "Shared", view) is not { } set) return;
+        var centre = head.X + head.Width / 2 + set.Shift * head.Width;
+        var parts = FaceParts.PlaceAt(set, head.Width * set.RelativeWidth, centre, head.Y + head.Height * set.AtY, centre, head.Id, head.Group)
+            .Select(part => part with { FillColor = head.FillColor }).ToArray();
+        InsertFaceParts(set, parts, head);
     }
 
     private CanvasObject[] NumberedAgainstExisting(CanvasObject[] parts)

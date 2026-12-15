@@ -335,7 +335,7 @@ public sealed class CharacterLibraryPanel : Border
     /// <summary>A small picture of a head for a view: its outline and shading, with the eyes and mouth where that view puts them.</summary>
     private static Control HeadTile(HeadShape shape, string view)
     {
-        const double Box = 64;
+        const double Box = 52, NeckRoom = 12;
         var height = Box;
         var width = Box / shape.Aspect;
         if (width > Box) { width = Box; height = Box * shape.Aspect; }
@@ -349,7 +349,20 @@ public sealed class CharacterLibraryPanel : Border
             foreach (var p in points.Skip(1)) g.LineTo(new Point(p.X * scaleX, p.Y * scaleY));
             g.EndFigure(true);
         }
-        var canvasBox = new Canvas { Width = width, Height = height };
+        var canvasBox = new Canvas { Width = width, Height = height + NeckRoom };
+        // The neck first, so the head sits over it: straight down for a front view, leaning toward the back of the head when turned.
+        var neckLean = FaceViews.IsSide(view) ? 0.14 : FaceViews.IsThreeQuarter(view) ? 0.05 : 0;
+        double Lean(double f) => FaceViews.FacesRight(view) ? 1 - (f + neckLean) : f + neckLean;
+        var neck = new Avalonia.Controls.Shapes.Polygon
+        {
+            Points = new Avalonia.Collections.AvaloniaList<Point>
+            {
+                new(width * Lean(0.36), height * 0.8), new(width * Lean(0.64), height * 0.8), new(width * Lean(0.62), height + 3), new(width * Lean(0.8), height + NeckRoom),
+                new(width * Lean(0.2), height + NeckRoom), new(width * Lean(0.38), height + 3)
+            },
+            Fill = Brush.Parse(shape.Fill), Stroke = Brush.Parse("#27304A"), StrokeThickness = 2, StrokeJoin = PenLineJoin.Round
+        };
+        canvasBox.Children.Add(neck);
         canvasBox.Children.Add(new Avalonia.Controls.Shapes.Path { Data = geometry, Fill = Brush.Parse(shape.Fill), Stroke = Brush.Parse("#27304A"), StrokeThickness = 2, StrokeJoin = PenLineJoin.Round });
         foreach (var layer in shape.Shading ?? Array.Empty<ShapeLayer>())
         {
@@ -383,7 +396,7 @@ public sealed class CharacterLibraryPanel : Border
             Stroke = Brush.Parse("#27304A"), StrokeThickness = 1.6, StrokeLineCap = PenLineCap.Round
         };
         canvasBox.Children.Add(smile);
-        return new Border { Child = canvasBox, Width = Box + 8, Height = Box + 4, Background = Brush.Parse("#F2EFE9"), CornerRadius = new CornerRadius(5), Padding = new Thickness(4, 2) };
+        return new Border { Child = canvasBox, Width = Box + 16, Height = Box + NeckRoom + 6, Background = Brush.Parse("#F2EFE9"), CornerRadius = new CornerRadius(5), Padding = new Thickness(4, 2) };
     }
 
     /// <summary>A small picture of one drawing, on a light card so dark lines show.</summary>
