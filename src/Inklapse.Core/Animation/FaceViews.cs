@@ -73,7 +73,7 @@ public static class FaceViews
             case "Eye": case "Brow": return set with { Shift = -0.12, FarScale = 0.72, FromCentreX = set.FromCentreX * 0.9, Look = set.Name == "Eye" ? -0.06 : 0 };
             case "Nose": return WithNoses(set, DetailedFaces.ThreeQuarterNoses) with { Shift = -0.19 };
             case "Mouth": return Squashed(set, 0.88) with { Shift = -0.14 };
-            case "Ear": case "Animal ear": return set with { Shift = -0.07, FarScale = 0.45 };
+            case "Ear": case "Animal ear": return set with { Shift = -0.045, FarScale = 0.45, FromCentreX = set.FromCentreX * 0.92 };
             case "Hair": return Skewed(set, 1.02, 0.88) with { Shift = -0.05 };
             case "Fringe": return Skewed(set, 1.0, 0.86) with { Shift = -0.08 };
             case "Neck": return Squashed(set, 0.95) with { Shift = -0.05 };
