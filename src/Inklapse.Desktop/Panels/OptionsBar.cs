@@ -339,6 +339,7 @@ public sealed class OptionsBar : Border
     private Button lookFill = null!, lookStroke = null!;
     private NumericUpDown lookWidth = null!, lookTaperStart = null!, lookTaperEnd = null!;
     private CheckBox lookClip = null!;
+    private Button partColour = null!;
     private Control lookTaper = null!;
 
     /// <summary>Fill, outline and outline width of the selected shape object.</summary>
@@ -382,7 +383,14 @@ public sealed class OptionsBar : Border
         ToolTip.SetTip(lookFill, "Fill color");
         ToolTip.SetTip(lookStroke, "Outline color");
         lookTaper = Group(10, Field("Taper start %", lookTaperStart), Field("end %", lookTaperEnd));
-        shapeLook = Group(10, Group(6, lookFillOn, lookFill), Group(6, lookStrokeOn, lookStroke), Field("Line", lookWidth), lookTaper, lookClip);
+        partColour = new Button { Padding = new Thickness(8, 0), Height = FieldHeight - 6, VerticalAlignment = VerticalAlignment.Center };
+        partColour.Click += async (_, _) =>
+        {
+            if (canvas.SelectedObject is not { } item || canvas.ColourPartOf(item) is not { } part || TopLevel.GetTopLevel(this) is not Window owner) return;
+            if (await ColorPickerDialog.ShowHex(owner, item.FillColor ?? "#4F86D6") is { } hex) canvas.SetFaceColour(part, hex);
+        };
+        ToolTip.SetTip(partColour, "Recolour this part (and its pair, such as both eyes) in one go, keeping the shading");
+        shapeLook = Group(10, partColour, Group(6, lookFillOn, lookFill), Group(6, lookStrokeOn, lookStroke), Field("Line", lookWidth), lookTaper, lookClip);
         return shapeLook;
     }
 
@@ -391,6 +399,9 @@ public sealed class OptionsBar : Border
         var shape = item.Kind == ObjectKinds.Shape;
         shapeLook.IsVisible = shape;
         if (!shape) return;
+        var colourPart = canvas.ColourPartOf(item);
+        partColour.IsVisible = colourPart != null;
+        partColour.Content = colourPart switch { DrawingCanvas.FaceColourPart.Eyes => "Eye colour…", DrawingCanvas.FaceColourPart.Hair => "Hair colour…", _ => "Skin colour…" };
         lookFillOn.IsChecked = item.FillColor != null;
         lookStrokeOn.IsChecked = item.StrokeColor != null;
         lookFill.Background = Brush.Parse(item.FillColor ?? "#FFFFFF");

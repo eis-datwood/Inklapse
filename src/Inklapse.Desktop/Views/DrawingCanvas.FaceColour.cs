@@ -39,6 +39,15 @@ public sealed partial class DrawingCanvas
         return result;
     }
 
+    /// <summary>Which colour a face part takes (eyes, hair or skin), or null when it is not a face part with one.</summary>
+    public FaceColourPart? ColourPartOf(CanvasObject item)
+    {
+        if (item.SwapSet == null || FeatureOf(item.SwapSet) is not { } feature) return null;
+        if (feature == "Eye") return FaceColourPart.Eyes;
+        if (HairFeatures.Contains(feature)) return FaceColourPart.Hair;
+        return SkinFeatures.Contains(feature) ? FaceColourPart.Skin : null;
+    }
+
     private static bool ColoursFeature(FaceColourPart part, string feature) => part switch
     {
         FaceColourPart.Hair => HairFeatures.Contains(feature),
