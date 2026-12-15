@@ -166,6 +166,7 @@ public sealed partial class MainWindow
         Header = "_View",
         Items =
         {
+            Item("_Simple mode (on / off)", ToggleSimpleMode),
             CheckItem("_Onion skin", onion),
             CheckItem("Edit _background", backgroundMode),
             Item("_Layers panel", dock.ToggleLayers, "view.layers"),

@@ -30,4 +30,12 @@ public sealed class SettingsStorageTests : IDisposable
         File.WriteAllText(FilePath, "{ not json");
         Assert.False(SettingsStorage.Load(FilePath).ShowBackgroundInTimelinePreviews);
     }
+
+    [Fact]
+    public void Simple_mode_is_off_by_default_and_remembered()
+    {
+        Assert.False(SettingsStorage.Load(FilePath).SimpleMode);
+        SettingsStorage.Save(FilePath, new AppSettings { SimpleMode = true });
+        Assert.True(SettingsStorage.Load(FilePath).SimpleMode);
+    }
 }

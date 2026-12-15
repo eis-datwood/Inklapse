@@ -18,12 +18,13 @@ public sealed partial class MainWindow
     private readonly Button focusButton = UtilityButton("⛶", 22, "Toggle focused editing (F12)");
     private readonly Button focusAddFrame = UtilityButton("+", 23, "New blank frame");
     private ScrollViewer toolboxScroll = null!;
+    private UniformGrid slotsGrid = null!;
     private BrushOptions? brushOptions;
     private Flyout eraserSettings = null!;
 
     private void BuildToolbox()
     {
-        var slots = new UniformGrid { Columns = 1, Rows = ToolCatalog.Slots.Count, Margin = new Thickness(0), HorizontalAlignment = HorizontalAlignment.Center };
+        var slots = slotsGrid = new UniformGrid { Columns = 1, Rows = ToolCatalog.Slots.Count, Margin = new Thickness(0), HorizontalAlignment = HorizontalAlignment.Center };
         foreach (var tool in ToolCatalog.Slots)
         {
             var button = CreateSlotButton(tool);
@@ -44,6 +45,7 @@ public sealed partial class MainWindow
         toolsPanel.Children.Add(Divider());
         toolsPanel.Children.Add(focusButton);
         toolsPanel.Children.Add(focusAddFrame);
+        advancedToolboxControls.AddRange(new Control[] { focusButton, focusAddFrame, inspector.Button, colors.SwapButton });
 
         toolboxScroll = new ScrollViewer { Content = toolsPanel, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
         toolboxScroll.AddHandler(KeyDownEvent, (_, e) =>

@@ -139,7 +139,7 @@ public sealed partial class MainWindow
     private void WireFullScreenMenu() =>
         PropertyChanged += (_, e) => { if (e.Property == WindowStateProperty) UpdateMenuVisibility(); };
 
-    private void UpdateMenuVisibility() => menu.IsVisible = !focused && !IsFullScreen;
+    private void UpdateMenuVisibility() => menu.IsVisible = !focused && !IsFullScreen && !simple;
 
     private void ExitFocus()
     {

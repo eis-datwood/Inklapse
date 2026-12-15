@@ -71,6 +71,7 @@ public sealed partial class MainWindow : Window
         Content = BuildRoot();
 
         WireFileHandling();
+        WireSimpleMode();
         WireKeyboard();
         WireFullScreenMenu();
         WireTimelineSettings();
@@ -133,7 +134,7 @@ public sealed partial class MainWindow : Window
         {
             new Image { Source = new Avalonia.Media.Imaging.Bitmap(AssetLoader.Open(AppIconUri)), Width = 24, Height = 24 },
             new TextBlock { Text = "Inklapse", FontSize = 24, FontWeight = FontWeight.Bold, Foreground = Brush.Parse("#B7AFFA"), VerticalAlignment = VerticalAlignment.Center },
-            documentName, openButton, saveButton, saveAsButton, undo, redo, clear, BuildWorkspaceSwitch()
+            documentName, openButton, saveButton, saveAsButton, undo, redo, clear, (workspaceSwitch = BuildWorkspaceSwitch()), simpleToggle
         }
     };
 

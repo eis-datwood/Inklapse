@@ -212,6 +212,27 @@ internal sealed class DockWorkspace
         if (!timelineWasHidden) factory.RestoreDockable(timeline);
     }
 
+    private readonly Dictionary<Tool, bool> hiddenBeforeSimple = new();
+
+    /// <summary>Simple mode: hides every panel beside the canvas (remembering which were already hidden), and brings them back when it ends.</summary>
+    public void SetSimple(bool on)
+    {
+        var panels = new[] { layers, parts, characters, properties, history };
+        if (on)
+        {
+            foreach (var panel in panels)
+            {
+                hiddenBeforeSimple[panel] = IsHidden(panel);
+                if (!IsHidden(panel)) factory.HideDockable(panel);
+            }
+            return;
+        }
+        foreach (var panel in panels)
+            if (hiddenBeforeSimple.TryGetValue(panel, out var wasHidden) && !wasHidden && IsHidden(panel)) factory.RestoreDockable(panel);
+        hiddenBeforeSimple.Clear();
+        ShowLayers();
+    }
+
     /// <summary>Brings every panel back to its home dock, closes floating windows and restores the default proportions.</summary>
     public void ResetLayout()
     {

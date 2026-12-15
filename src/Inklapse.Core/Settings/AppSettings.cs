@@ -8,6 +8,9 @@ public sealed record AppSettings
     /// <summary>Timeline frame previews also show the background layer. Off: a preview shows only that frame's own contents.</summary>
     public bool ShowBackgroundInTimelinePreviews { get; init; }
 
+    /// <summary>Simple mode: a few big tools, no side panels and a bare timeline, for young or new users.</summary>
+    public bool SimpleMode { get; init; }
+
     /// <summary>Projects opened or saved lately, newest first, for File ▸ Open Recent.</summary>
     public List<string> RecentFiles { get; init; } = new();
 

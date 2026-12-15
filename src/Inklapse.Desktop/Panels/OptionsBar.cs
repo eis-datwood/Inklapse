@@ -66,7 +66,11 @@ public sealed class OptionsBar : Border
         brushPanelButton.Click += (_, _) => BrushSettingsRequested?.Invoke();
         ToolTip.SetTip(brushPanelButton, "Open the full Brush panel (F5)");
 
-        brushGroup = Group(14, Field("Size", BrushSize), Field("Opacity", BrushOpacity), Field("Hardness", BrushHardness), Field("Smoothing", smoothing), presetsButton, brushPanelButton);
+        var opacityField = Field("Opacity", BrushOpacity);
+        var hardnessField = Field("Hardness", BrushHardness);
+        var smoothingField = Field("Smoothing", smoothing);
+        advancedBrushControls = new Control[] { opacityField, hardnessField, smoothingField, presetsButton, brushPanelButton };
+        brushGroup = Group(14, Field("Size", BrushSize), opacityField, hardnessField, smoothingField, presetsButton, brushPanelButton);
         eraserGroup = Group(16, Field("Size", EraserSize), Field("Hardness", EraserHardness));
         polygonGroup = Group(16, Field("Sides", polygonSides), Field("Corners", cornerRadius), star, indentField);
         customShapeGroup = BuildCustomShapeGroup();
@@ -96,6 +100,14 @@ public sealed class OptionsBar : Border
         canvas.DrawingChanged += Refresh;
         canvas.RegionChanged += Refresh;
         Refresh();
+    }
+
+    private readonly Control[] advancedBrushControls;
+
+    /// <summary>Simple mode: the brush shows just its size.</summary>
+    public bool Simple
+    {
+        set { foreach (var control in advancedBrushControls) control.IsVisible = !value; }
     }
 
     /// <summary>The controls for whatever is selected (a part's size, look, rig and keys), hosted by the Properties panel.</summary>

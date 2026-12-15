@@ -53,6 +53,7 @@ public sealed partial class MainWindow
 
     private void BuildTimelinePanel()
     {
+        var holdLabel = new TextBlock { Text = "Hold (ticks)", VerticalAlignment = VerticalAlignment.Center };
         var controls = new StackPanel
         {
             Orientation = Orientation.Horizontal, Spacing = 10,
@@ -60,7 +61,7 @@ public sealed partial class MainWindow
             {
                 addFrame, duplicateFrame, deleteFrame, deleteClip, play,
                 new TextBlock { Text = "FPS", VerticalAlignment = VerticalAlignment.Center }, fps,
-                new TextBlock { Text = "Hold (ticks)", VerticalAlignment = VerticalAlignment.Center }, hold, onion
+                holdLabel, hold, onion
             }
         };
         var hint = new TextBlock
@@ -68,6 +69,7 @@ public sealed partial class MainWindow
             Text = "Select a clip, then Ctrl+click an empty tick in its row to repeat it. Drag clips or edges to edit. Ctrl+wheel zooms.",
             Foreground = Brush.Parse("#9098AB")
         };
+        advancedTimelineControls.AddRange(new Control[] { deleteClip, holdLabel, hold, hint });
         Grid.SetRow(hint, 1);
         Grid.SetRow(timelineView, 2);
         timelinePanel = new Grid { Margin = new Thickness(20, 10), RowDefinitions = new RowDefinitions("Auto,Auto,*"), RowSpacing = 8 };
