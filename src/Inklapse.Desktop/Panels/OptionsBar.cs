@@ -181,8 +181,8 @@ public sealed class OptionsBar : Border
     public void AddObjectMoreButton(Button more) => objectGroup.Children.Add(more);
 
     /// <summary>
-    /// The selected object's properties, in the bar like Photoshop's Move tool: size and rotation for every object, plus font, size, colour and
-    /// orientation for text, the colours of a gradient, and where an image or gradient sits among the strokes.
+    /// The selected object's properties, in the bar like Photoshop's Move tool: size and rotation for every object, plus font, size, color and
+    /// orientation for text, the colors of a gradient, and where an image or gradient sits among the strokes.
     /// </summary>
     private Panel BuildObjectGroup()
     {
@@ -339,7 +339,9 @@ public sealed class OptionsBar : Border
     private Button lookFill = null!, lookStroke = null!;
     private NumericUpDown lookWidth = null!, lookTaperStart = null!, lookTaperEnd = null!;
     private CheckBox lookClip = null!;
-    private Button partColour = null!;
+    private Button partColor = null!;
+    private Border partColorSwatch = null!;
+    private TextBlock partColorLabel = null!;
     private Control lookTaper = null!;
 
     /// <summary>Fill, outline and outline width of the selected shape object.</summary>
@@ -383,14 +385,16 @@ public sealed class OptionsBar : Border
         ToolTip.SetTip(lookFill, "Fill color");
         ToolTip.SetTip(lookStroke, "Outline color");
         lookTaper = Group(10, Field("Taper start %", lookTaperStart), Field("end %", lookTaperEnd));
-        partColour = new Button { Padding = new Thickness(8, 0), Height = FieldHeight - 6, VerticalAlignment = VerticalAlignment.Center };
-        partColour.Click += async (_, _) =>
+        partColorSwatch = new Border { Width = 36, Height = FieldHeight - 10, CornerRadius = new CornerRadius(3), BorderBrush = Brush.Parse("#00000088"), BorderThickness = new Thickness(1) };
+        partColorLabel = new TextBlock { VerticalAlignment = VerticalAlignment.Center, Foreground = Brush.Parse("#D8D8D8") };
+        partColor = new Button { Padding = new Thickness(6, 0), Height = FieldHeight - 6, VerticalAlignment = VerticalAlignment.Center, Content = Group(8, partColorSwatch, partColorLabel) };
+        partColor.Click += async (_, _) =>
         {
-            if (canvas.SelectedObject is not { } item || canvas.ColourPartOf(item) is not { } part || TopLevel.GetTopLevel(this) is not Window owner) return;
-            if (await ColorPickerDialog.ShowHex(owner, item.FillColor ?? "#4F86D6") is { } hex) canvas.SetFaceColour(part, hex);
+            if (canvas.SelectedObject is not { } item || canvas.ColorPartOf(item) is not { } part || TopLevel.GetTopLevel(this) is not Window owner) return;
+            if (await ColorPickerDialog.ShowHex(owner, DrawingCanvas.CurrentColorOf(item)) is { } hex) canvas.SetFaceColor(part, hex);
         };
-        ToolTip.SetTip(partColour, "Recolour this part (and its pair, such as both eyes) in one go, keeping the shading");
-        shapeLook = Group(10, partColour, Group(6, lookFillOn, lookFill), Group(6, lookStrokeOn, lookStroke), Field("Line", lookWidth), lookTaper, lookClip);
+        ToolTip.SetTip(partColor, "Recolor this part (and its pair, such as both eyes) in one go, keeping the shading");
+        shapeLook = Group(10, partColor, Group(6, lookFillOn, lookFill), Group(6, lookStrokeOn, lookStroke), Field("Line", lookWidth), lookTaper, lookClip);
         return shapeLook;
     }
 
@@ -399,9 +403,10 @@ public sealed class OptionsBar : Border
         var shape = item.Kind == ObjectKinds.Shape;
         shapeLook.IsVisible = shape;
         if (!shape) return;
-        var colourPart = canvas.ColourPartOf(item);
-        partColour.IsVisible = colourPart != null;
-        partColour.Content = colourPart switch { DrawingCanvas.FaceColourPart.Eyes => "Eye colour…", DrawingCanvas.FaceColourPart.Hair => "Hair colour…", _ => "Skin colour…" };
+        var colorPart = canvas.ColorPartOf(item);
+        partColor.IsVisible = colorPart != null;
+        partColorLabel.Text = colorPart switch { DrawingCanvas.FaceColorPart.Eyes => "Eye color", DrawingCanvas.FaceColorPart.Hair => "Hair color", _ => "Skin color" };
+        partColorSwatch.Background = Brush.Parse(DrawingCanvas.CurrentColorOf(item));
         lookFillOn.IsChecked = item.FillColor != null;
         lookStrokeOn.IsChecked = item.StrokeColor != null;
         lookFill.Background = Brush.Parse(item.FillColor ?? "#FFFFFF");
@@ -533,7 +538,7 @@ public sealed class OptionsBar : Border
         var text = item.Kind == ObjectKinds.Text;
         var gradient = item.Kind == ObjectKinds.Gradient;
         var stackable = item.Kind is ObjectKinds.Gradient or ObjectKinds.Image;
-        // The list has the font, size field and orientation toggle; the colour swatch serves text and gradients.
+        // The list has the font, size field and orientation toggle; the color swatch serves text and gradients.
         objectFont.IsVisible = objectSizeField.IsVisible = objectVertical.IsVisible = objectEdit.IsVisible = text;
         objectColor.IsVisible = text || gradient;
         objectEndColor.IsVisible = gradient;
@@ -561,7 +566,7 @@ public sealed class OptionsBar : Border
     private string shapeFillColor = "#F5A340";
     private bool syncingShape;
 
-    /// <summary>Photoshop's shape options: fill, stroke width and line type. The stroke colour is the foreground colour.</summary>
+    /// <summary>Photoshop's shape options: fill, stroke width and line type. The stroke color is the foreground color.</summary>
     private Control BuildShapeGroup()
     {
         var label = (string text) => new TextBlock { Text = text, VerticalAlignment = VerticalAlignment.Center, Foreground = Brush.Parse("#D8D8D8"), FontSize = 15 };
@@ -733,10 +738,10 @@ public sealed class OptionsBar : Border
     {
         DrawingTool.Hand => "Drag to pan when zoomed in · double-click to fit the canvas",
         DrawingTool.Zoom => "Click to zoom in · Alt+click or right-click to zoom out · drag a box to zoom to that area · Ctrl+wheel also zooms",
-        DrawingTool.Eyedropper => "Click a stroke or object to use its colour as the foreground",
-        DrawingTool.PaintBucket => "Click inside an outline to fill it · Alt+click recolours a stroke or object · Magic Eraser removes a fill",
+        DrawingTool.Eyedropper => "Click a stroke or object to use its color as the foreground",
+        DrawingTool.PaintBucket => "Click inside an outline to fill it · Alt+click recolors a stroke or object · Magic Eraser removes a fill",
         DrawingTool.MagicEraser => "Click an object to delete it · click a stroke to delete that one continuous stroke",
-        DrawingTool.ColorReplacement => "Drag over strokes, text or gradients to recolour them with the foreground colour",
+        DrawingTool.ColorReplacement => "Drag over strokes, text or gradients to recolor them with the foreground color",
         DrawingTool.Polygon => "Drag from the centre · the drag angle rotates the shape · tick Star for pointed stars",
         DrawingTool.Star => "Drag out a box · pick the shape from the list",
         DrawingTool.TextMask or DrawingTool.VerticalTextMask => "Click and type to turn text into a selection · drag it to move · drag a corner to resize · drag the round handle to rotate (Shift snaps) · double-click to retype",
