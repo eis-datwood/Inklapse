@@ -75,7 +75,10 @@ public sealed partial class DrawingCanvas
         var removed = currentObjects.Select((item, index) => (item, index)).Where(pair => pair.item.Id == head.Id || IsDescendantOf(pair.item.Id, head.Id)).Select(pair => pair.index).ToList();
         var headIndex = currentObjects.FindIndex(item => item.Id == head.Id);
         var oldAspect = head.Height / head.Width;
-        var shape = HeadShapes.ForView(view).OrderBy(candidate => Math.Abs(candidate.Aspect - oldAspect)).First();
+        // The same head family in the new view (Female stays Female); a head reshaped beyond recognition falls back to the closest proportions.
+        var family = head.Nodes is { } outline && HeadShapes.Recognise(outline, oldAspect) is { } known ? HeadShapes.Family(known) : null;
+        var candidates = HeadShapes.ForView(view);
+        var shape = candidates.FirstOrDefault(candidate => family != null && HeadShapes.Family(candidate) == family) ?? candidates.OrderBy(candidate => Math.Abs(candidate.Aspect - oldAspect)).First();
         var newHead = BuildHead(shape, head.Name ?? "Head", head.X + head.Width / 2, head.Y, head.Height);
         if (newHead == null) return "Could not turn that head.";
         newHead = newHead with { FillColor = head.FillColor, StrokeColor = head.StrokeColor, StrokeWidth = head.StrokeWidth };

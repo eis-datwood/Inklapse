@@ -55,7 +55,7 @@ public static partial class FaceParts
     private static FaceVariant Dot(string name, double cx, double cy, double rx, double ry, string fill) => new(name, Ellipse(cx, cy, rx, ry), true, fill, null, 0);
     private static FaceVariant Stroke(string name, PathNode[] nodes, double width) => new(name, nodes, false, null, Ink, width);
 
-    public static IReadOnlyList<FaceSet> Sets { get; } = DetailedFaces.Sets.Concat(BasicSets()).Concat(HairAndBody.Sets).ToArray();
+    public static IReadOnlyList<FaceSet> Sets { get; } = DetailedFaces.Sets.Concat(FaceBuilds.Sets).Concat(BasicSets()).Concat(HairAndBody.Sets).ToArray();
 
     private static FaceSet[] BasicSets() => new[]
     {

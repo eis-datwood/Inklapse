@@ -149,4 +149,24 @@ public class FacePartTests
         Assert.NotEqual(left.FarIsLeft, right.FarIsLeft);
         Assert.Equal("Detailed Anime", FaceViews.Apply(FaceParts.Find("Nose", "Detailed Anime")!, "Side Right").Style);
     }
+    [Fact]
+    public void Heads_are_recognised_by_their_outline_in_every_view()
+    {
+        foreach (var view in FaceViews.All)
+            foreach (var shape in HeadShapes.ForView(view))
+                Assert.Equal(shape.Name, HeadShapes.Recognise(shape.Nodes, shape.Aspect)?.Name);
+        Assert.Equal("Female", HeadShapes.Family(HeadShapes.Find("Female 3/4 Left")));
+        Assert.Equal("Male", HeadShapes.Family(HeadShapes.Find("Male")));
+    }
+
+    [Fact]
+    public void Female_and_male_builds_have_the_same_drawings_as_Detailed_Anime()
+    {
+        foreach (var style in new[] { "Detailed Anime Female", "Detailed Anime Male" })
+        {
+            Assert.Contains(style, FaceParts.Styles);
+            foreach (var feature in new[] { "Eye", "Brow", "Nose", "Mouth" })
+                Assert.Equal(FaceParts.Find(feature, "Detailed Anime")!.Variants.Select(v => v.Name), FaceParts.Find(feature, style)!.Variants.Select(v => v.Name));
+        }
+    }
 }

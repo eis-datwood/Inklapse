@@ -106,6 +106,37 @@ public static class HeadShapes
         };
     }
 
+    /// <summary>
+    /// The head shape an outline came from (so a turned copy keeps the same family): the one whose points sit closest to these, with the same number of points
+    /// and a similar height-to-width. Null when it was reshaped too much to tell.
+    /// </summary>
+    public static HeadShape? Recognise(PathNode[] outline, double aspect)
+    {
+        if (outline.Length < 3) return null;
+        var minX = outline.Min(n => n.X); var maxX = outline.Max(n => n.X); var minY = outline.Min(n => n.Y); var maxY = outline.Max(n => n.Y);
+        if (maxX - minX < 1 || maxY - minY < 1) return null;
+        var best = (Shape: (HeadShape?)null, Distance: double.MaxValue);
+        foreach (var shape in FaceViews.All.SelectMany(ForView))
+        {
+            if (shape.Nodes.Length != outline.Length) continue;
+            var sx = shape.Nodes.Min(n => n.X); var sw = shape.Nodes.Max(n => n.X) - sx;
+            var sy = shape.Nodes.Min(n => n.Y); var sh = shape.Nodes.Max(n => n.Y) - sy;
+            var distance = Math.Abs(shape.Aspect - aspect);
+            for (var i = 0; i < outline.Length; i++)
+            {
+                var dx = (outline[i].X - minX) / (maxX - minX) - (shape.Nodes[i].X - sx) / sw;
+                var dy = (outline[i].Y - minY) / (maxY - minY) - (shape.Nodes[i].Y - sy) / sh;
+                distance += (dx * dx + dy * dy) / outline.Length * 10;
+            }
+            if (distance < best.Distance) best = (shape, distance);
+        }
+        return best.Distance < 0.5 ? best.Shape : null;
+    }
+
+    /// <summary>The name of a head shape without its view ("Female 3/4 Left" is "Female").</summary>
+    public static string Family(HeadShape shape) =>
+        FaceViews.All.Skip(1).FirstOrDefault(view => shape.Name.EndsWith(" " + view, StringComparison.Ordinal)) is { } view ? shape.Name[..^(view.Length + 1)] : shape.Name;
+
     public static HeadShape Find(string name) =>
         All.FirstOrDefault(shape => shape.Name == name) ?? FaceViews.All.Skip(1).SelectMany(ForView).FirstOrDefault(shape => shape.Name == name) ?? All[0];
 
