@@ -3,7 +3,7 @@ using Inklapse.Core.Model;
 namespace Inklapse.Core.Animation;
 
 /// <summary>A starter head: a closed outline in a 100 × 100 box (stretched by <see cref="Aspect"/> when placed) and a skin colour to fill it with.</summary>
-public sealed record HeadShape(string Name, PathNode[] Nodes, double Aspect, string Fill);
+public sealed record HeadShape(string Name, PathNode[] Nodes, double Aspect, string Fill, ShapeLayer[]? Shading = null);
 
 /// <summary>
 /// Ready-made heads to hang a face from. Each outline is a few points placed where a face has landmarks (crown, temple, cheekbone, jaw angle, chin)
@@ -15,6 +15,9 @@ public static class HeadShapes
 
     public static IReadOnlyList<HeadShape> All { get; } = new[]
     {
+        // Female: a softer jaw tapering to a small chin, a high rounded forehead. Male: a wider, squarer jaw and a flatter brow line.
+        new HeadShape("Female", Through((50, 0), (80, 4), (95, 22), (98, 44), (93, 64), (80, 84), (64, 97), (50, 100), (36, 97), (20, 84), (7, 64), (2, 44), (5, 22), (20, 4)), 1.22, "#FBDCC6"),
+        new HeadShape("Male", Through((50, 0), (82, 3), (96, 20), (99, 48), (98, 72), (89, 90), (70, 99), (50, 100), (30, 99), (11, 90), (2, 72), (1, 48), (4, 20), (18, 3)), 1.3, Skin),
         // Anime heads follow the usual construction: a wide skull circle with the jaw tapering below it. Tapered = a small pointed chin, angular = a squarer jaw,
         // chibi = a big round skull with a very short chin.
         new HeadShape("Anime", Through((50, 0), (78, 5), (95, 22), (100, 42), (96, 60), (86, 76), (72, 90), (60, 98), (50, 100), (40, 98), (28, 90), (14, 76), (4, 60), (0, 42), (5, 22), (22, 5)), 1.12, "#FBDCC6"),
@@ -49,6 +52,34 @@ public static class HeadShapes
     private static PathNode[] Flip(PathNode[] nodes) => nodes.Select(n => n with { X = 100 - n.X, InX = -n.InX, OutX = -n.OutX }).ToArray();
 
     // Profiles face left: forehead, brow, nose and lip line run down the left edge to the chin; the skull and neck fill the right.
+    private static PathNode[] FemaleProfile() => Through((50, 0), (76, 5), (94, 22), (100, 46), (96, 68), (86, 86), (72, 95), (58, 97), (38, 98), (24, 98), (14, 90), (9, 76), (7, 58), (7, 42), (10, 26), (26, 7));
+
+    // A male profile: a flatter brow ridge, a squarer jaw and a stronger chin.
+    private static PathNode[] MaleProfile() => Through((52, 0), (78, 5), (95, 24), (100, 48), (97, 70), (88, 86), (74, 95), (60, 97), (40, 99), (22, 100), (11, 92), (7, 78), (5, 60), (4, 44), (6, 30), (12, 18), (28, 5));
+
+    private static readonly string Shade = "#3B4A7A";
+
+    /// <summary>
+    /// A cel-shadow crescent along one side of an outline: the outline's points on that side from <paramref name="fromY"/> to <paramref name="toY"/>, and a curve
+    /// pulled in from them by up to <paramref name="depth"/>. It is filled with a translucent blue-grey, so it works over any skin color.
+    /// </summary>
+    private static ShapeLayer? Crescent(PathNode[] outline, bool right, double fromY, double toY, double depth)
+    {
+        var run = outline.Where(n => (right ? n.X > 55 : n.X < 45) && n.Y >= fromY && n.Y <= toY).OrderBy(n => n.Y).ToList();
+        if (run.Count < 3) return null;
+        var spots = new List<Spot>();
+        for (var i = 0; i < run.Count; i++) spots.Add(i == 0 || i == run.Count - 1 ? Corner(run[i].X, run[i].Y) : (run[i].X, run[i].Y));
+        for (var i = run.Count - 2; i >= 1; i--)
+        {
+            var amount = depth * Math.Sin(Math.PI * i / (run.Count - 1));
+            spots.Add((run[i].X + (right ? -amount : amount), run[i].Y));
+        }
+        return new ShapeLayer(Through(spots.ToArray()), true, Shade, null, 0, 0.2);
+    }
+
+    private static ShapeLayer[]? Shading(PathNode[] outline, bool farOnRight, double depth) =>
+        Crescent(outline, farOnRight, 14, 92, depth) is { } layer ? new[] { layer } : null;
+
     private static PathNode[] Profile() => Through((50, 0), (76, 6), (94, 24), (100, 46), (96, 68), (86, 84), (70, 94), (50, 98), (32, 100), (18, 92), (10, 74), (6, 56), (7, 40), (10, 24), (26, 6));
 
     /// <summary>Heads for a view: the front heads turned three-quarters, or side profiles. Names read "Anime 3/4 Left".</summary>
@@ -57,14 +88,21 @@ public static class HeadShapes
         if (view == FaceViews.Front || !FaceViews.All.Contains(view)) return All;
         var right = FaceViews.FacesRight(view);
         if (FaceViews.IsThreeQuarter(view))
-            return All.Select(shape => new HeadShape($"{shape.Name} {view}", right ? Flip(ThreeQuarter(shape.Nodes)) : ThreeQuarter(shape.Nodes), shape.Aspect, shape.Fill)).ToArray();
-        var profile = Profile();
-        if (right) profile = Flip(profile);
+            return All.Select(shape =>
+            {
+                var turned = right ? Flip(ThreeQuarter(shape.Nodes)) : ThreeQuarter(shape.Nodes);
+                return new HeadShape($"{shape.Name} {view}", turned, shape.Aspect, shape.Fill, Shading(turned, !right, 13));
+            }).ToArray();
+        PathNode[] Facing(PathNode[] outline) => right ? Flip(outline) : outline;
+        HeadShape Side(string name, PathNode[] outline, double aspect, string fill) =>
+            new($"{name} {view}", Facing(outline), aspect, fill, Shading(Facing(outline), !right, 16));
         return new[]
         {
-            new HeadShape($"Anime {view}", profile, 1.1, "#FBDCC6"),
-            new HeadShape($"Adult {view}", profile, 1.25, Skin),
-            new HeadShape($"Chibi {view}", profile, 0.95, "#FBDCC6")
+            Side("Female", FemaleProfile(), 1.15, "#FBDCC6"),
+            Side("Male", MaleProfile(), 1.22, Skin),
+            Side("Anime", Profile(), 1.1, "#FBDCC6"),
+            Side("Adult", Profile(), 1.25, Skin),
+            Side("Chibi", Profile(), 0.95, "#FBDCC6")
         };
     }
 

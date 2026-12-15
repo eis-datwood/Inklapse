@@ -114,7 +114,13 @@ public sealed partial class DrawingCanvas
         var headWidth = headHeight / shape.Aspect;
         var left = centreX - headWidth / 2;
         PathNode Place(PathNode n) => new(left + n.X * headWidth / 100, top + n.Y * headHeight / 100, n.InX * headWidth / 100, n.InY * headHeight / 100, n.OutX * headWidth / 100, n.OutY * headHeight / 100);
-        return BezierShapes.Lift(shape.Nodes.Select(Place).ToArray(), true, shape.Fill, "#27304A", 3, Guid.NewGuid(), DocumentWidth, DocumentHeight, name);
+        var head = BezierShapes.Lift(shape.Nodes.Select(Place).ToArray(), true, shape.Fill, "#27304A", 3, Guid.NewGuid(), DocumentWidth, DocumentHeight, name);
+        if (head == null || shape.Shading == null) return head;
+        // The shading is drawn in the same 100-unit box as the outline, so it is placed the same way, then made relative to the head object.
+        return head with
+        {
+            Layers = shape.Shading.Select(layer => layer with { Nodes = layer.Nodes.Select(Place).Select(n => n with { X = n.X - head.X, Y = n.Y - head.Y }).ToArray() }).ToArray()
+        };
     }
 
     private CanvasObject[] NumberedAgainstExisting(CanvasObject[] parts)
