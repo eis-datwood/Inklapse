@@ -333,6 +333,13 @@ public sealed partial class DrawingCanvas : Control
                         context.DrawEllipse(null, new Pen(Brushes.Black, 1, DashStyle.Dash), centre, core, core);
                     }
                 }
+                if (Tool is DrawingTool.Pencil or DrawingTool.HardPencil or DrawingTool.MixerBrush or DrawingTool.ColorReplacement && eraserPreview is { } brushAt && CurrentStyle.Width * Scale >= 4)
+                {
+                    var brushCentre = new Point(page.X + brushAt.X * Scale, page.Y + brushAt.Y * Scale);
+                    var brushRadius = CurrentStyle.Width * Scale / 2;
+                    context.DrawEllipse(null, new Pen(Brushes.White, 2), brushCentre, brushRadius, brushRadius);
+                    context.DrawEllipse(null, new Pen(Brushes.Black, 1), brushCentre, brushRadius, brushRadius);
+                }
                 DrawItemSelection(context, page);
                 DrawGuides(context, page);
                 DrawZoomBand(context);
@@ -1050,21 +1057,36 @@ public sealed partial class DrawingCanvas : Control
         UpdatePenHover(e);
         // While something is being dragged (rotating, resizing, moving) the cursor stays as it was when the drag began.
         if ((activeObjectPointer != null || itemDragPointer != null || marqueePointer != null || zoomPointer != null || nodePointer != null || penPointer != null) && Tool is not (DrawingTool.Eraser or DrawingTool.BackgroundEraser)) return;
-        if (Tool is DrawingTool.Eraser or DrawingTool.BackgroundEraser && !IsPlaying)
+        // Brushes and erasers show a crosshair and the circle they paint or erase with, drawn at the pointer.
+        if (Tool is DrawingTool.Eraser or DrawingTool.BackgroundEraser or DrawingTool.Pencil or DrawingTool.HardPencil or DrawingTool.MixerBrush or DrawingTool.ColorReplacement && !IsPlaying)
         {
             eraserPreview = Page.Contains(pointerPosition) ? DocumentPoint(pointerPosition) : null;
+            Cursor = CursorOfType(StandardCursorType.Cross);
+            marqueeCursorSet = true;
             InvalidateVisual();
         }
         else if (Tool == DrawingTool.Zoom && !IsPlaying) { Cursor = e.KeyModifiers.HasFlag(KeyModifiers.Alt) ? CursorFactory.ZoomOut : CursorFactory.ZoomIn; marqueeCursorSet = true; }
         else if (MarqueeToolActive && !IsPlaying) { Cursor = MarqueeCursor(pointerPosition); marqueeCursorSet = true; }
         else if (Tool == DrawingTool.PaintBucket && !IsPlaying) { Cursor = CursorFactory.Bucket; marqueeCursorSet = true; }
-        else if (Tool == DrawingTool.Pen && !IsPlaying) { Cursor = CursorOfType(StandardCursorType.Cross); marqueeCursorSet = true; }
+        else if (Tool == DrawingTool.Pen && !IsPlaying) { Cursor = CursorFactory.PenNib; marqueeCursorSet = true; }
         else if (Tool == DrawingTool.NodeEdit && !IsPlaying) { Cursor = NodeEditCursor(pointerPosition) ?? CursorOfType(StandardCursorType.Arrow); marqueeCursorSet = true; }
+        else if (!IsPlaying && ToolCursor() is { } toolCursor) { Cursor = toolCursor; marqueeCursorSet = true; }
         else if (marqueeCursorSet && Tool != DrawingTool.Select) { Cursor = null; marqueeCursorSet = false; }
         else if (Tool == DrawingTool.Select && !IsPlaying && ItemHandleCursor(pointerPosition) is { } handleCursor) Cursor = handleCursor;
         else if (Tool == DrawingTool.Select && !IsPlaying && SelectedObject is { } selected) Cursor = CursorOver(selected, pointerPosition);
         else if (Tool == DrawingTool.Select) Cursor = arrowCursor ??= new Cursor(StandardCursorType.Arrow);
     }
+
+    /// <summary>The pointer each remaining tool shows, as in most drawing programs: a crosshair for shapes and gradients, a text bar for type, a dropper, a hand.</summary>
+    private Cursor? ToolCursor() => Tool switch
+    {
+        DrawingTool.Gradient or DrawingTool.Rectangle or DrawingTool.RoundedRectangle or DrawingTool.Ellipse or DrawingTool.Polygon or DrawingTool.Line or DrawingTool.Star
+            or DrawingTool.MagicEraser => CursorOfType(StandardCursorType.Cross),
+        DrawingTool.Text or DrawingTool.VerticalText => CursorOfType(StandardCursorType.Ibeam),
+        DrawingTool.Eyedropper => CursorFactory.Eyedropper,
+        DrawingTool.Hand => panPointer != null ? CursorFactory.ClosedHand : CursorFactory.OpenHand,
+        _ => null
+    };
 
     private Cursor CursorOver(CanvasObject selected, Point pointerPosition)
     {

@@ -66,7 +66,7 @@ public sealed partial class DrawingCanvas
     /// <summary>Over a handle: the rotate cursor, or a resize cursor pointing along that handle. Over the selection: the move cursor.</summary>
     private Cursor? MarqueeCursor(Point pointerPosition)
     {
-        if (!RegionUsable || marqueeSelection is not { } region) return ItemHandleCursor(pointerPosition);
+        if (!RegionUsable || marqueeSelection is not { } region) return ItemHandleCursor(pointerPosition) ?? CursorOfType(StandardCursorType.Cross);
         var point = DocumentPoint(pointerPosition);
         foreach (var (index, at) in HandlePoints(region))
         {
@@ -89,7 +89,7 @@ public sealed partial class DrawingCanvas
                 1 or 5 => StandardCursorType.SizeNorthSouth, _ => StandardCursorType.SizeWestEast
             });
         }
-        return PointGrabsRegion(point) ? CursorOfType(StandardCursorType.SizeAll) : null;
+        return PointGrabsRegion(point) ? CursorOfType(StandardCursorType.SizeAll) : CursorOfType(StandardCursorType.Cross);
     }
 
     /// <summary>Right-click on a selection: the commands that work on it.</summary>
