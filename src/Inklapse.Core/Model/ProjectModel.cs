@@ -1,6 +1,16 @@
+using Inklapse.Core.Animation;
 namespace Inklapse.Core.Model;
 
 public sealed record InkPoint(double X, double Y);
+
+/// <summary>
+/// A point on a Bezier path. <c>InX/InY</c> and <c>OutX/OutY</c> are the control handles as offsets from the point: the curve arrives along the
+/// "in" handle and leaves along the "out" handle. Zero handles make a corner.
+/// </summary>
+public sealed record PathNode(double X, double Y, double InX = 0, double InY = 0, double OutX = 0, double OutY = 0);
+
+/// <summary>An extra path painted over a shape's own, in the same space (the iris, pupil and highlights of an eye). <c>Opacity</c> fades just this layer.</summary>
+public sealed record ShapeLayer(PathNode[] Nodes, bool Closed, string? Fill, string? Stroke, double StrokeWidth, double Opacity = 1);
 
 /// <summary>Colour, width and brush behaviour of one stroke. <c>Brush</c> is null for the plain vector pen.</summary>
 /// <summary>
@@ -34,6 +44,16 @@ public static class ObjectKinds
     /// <c>MaskReveal</c> marks bring it back, in the order they were made. It reuses the eraser fields for its path and brush.
     /// </summary>
     public const string Mask = "Mask";
+    /// <summary>
+    /// Drawn strokes lifted into one object, so they can move, scale, turn, fade and take part in a rig as a unit. <c>Strokes</c> and <c>Styles</c> are in
+    /// the object's own space (0..SourceWidth by 0..SourceHeight); the object's box places and scales that space on the page, so it stays vector.
+    /// </summary>
+    public const string Drawing = "Drawing";
+    /// <summary>
+    /// One Bezier path with a fill and an outline that move, scale and turn as a unit. <c>Nodes</c> are in the object's own space (0..SourceWidth by
+    /// 0..SourceHeight); <c>FillColor</c> and <c>StrokeColor</c> are optional.
+    /// </summary>
+    public const string Shape = "Shape";
 
     /// <summary>
     /// An <see cref="Erase"/> mark whose <c>EraseShape</c> is set is a Marquee cut instead of a brush drag: <c>ErasePoints</c> holds two corners
@@ -59,7 +79,7 @@ public static class ObjectKinds
     public static int StackPosition(CanvasObject item, int strokeCount) => item.Kind switch
     {
         Fill => 0,
-        Gradient or Image => Math.Clamp(item.StackAfter ?? 0, 0, strokeCount),
+        Gradient or Image or Drawing or Shape => Math.Clamp(item.StackAfter ?? 0, 0, strokeCount),
         _ => strokeCount
     };
 }
@@ -71,7 +91,11 @@ public static class ObjectKinds
 public sealed record CanvasObject(Guid Id, string Kind, double X, double Y, double Width, double Height, string? Text = null,
     string FontFamily = "Arial", double FontSize = 48, string Color = "#161923", string? PngBase64 = null, double Rotation = 0, string EndColor = "#FFFFFF",
     string GradientType = "Linear", string? GradientStops = null,
-    double EraseRadius = 0, double EraseHardness = 1, string? ErasePoints = null, int EraseAfterStrokes = 0, int? StackAfter = null, bool MaskReveal = false, string? Name = null, string? Group = null, string? EraseShape = null, bool Vertical = false);
+    double EraseRadius = 0, double EraseHardness = 1, string? ErasePoints = null, int EraseAfterStrokes = 0, int? StackAfter = null, bool MaskReveal = false, string? Name = null, string? Group = null, string? EraseShape = null, bool Vertical = false,
+    ObjectTween[]? Tweens = null, Guid? Parent = null, double? PivotX = null, double? PivotY = null, double Opacity = 1,
+    InkPoint[][]? Strokes = null, InkStyle[]? Styles = null, double SourceWidth = 0, double SourceHeight = 0,
+    PathNode[]? Nodes = null, bool PathClosed = false, string? FillColor = null, string? StrokeColor = null, double StrokeWidth = 0, string? SwapSet = null,
+    bool ClipToParent = false, double TaperStart = 1, double TaperEnd = 1, bool Hidden = false, ShapeLayer[]? Layers = null);
 
 /// <summary>What one layer holds on one frame (or, for a shared layer, on every frame): strokes with their styles, and objects.</summary>
 public sealed record LayerContent(InkPoint[][] Strokes, InkStyle[] Styles, CanvasObject[] Objects);

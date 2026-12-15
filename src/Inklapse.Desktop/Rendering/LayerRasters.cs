@@ -19,7 +19,7 @@ public sealed class LayerRasters
 
     private readonly Dictionary<string, Entry> entries = new();
 
-    public WriteableBitmap Get(string id, int key, int width, int height, Func<ProjectLayer> layer, IReadOnlyList<int> frames, bool ignoreMask)
+    public WriteableBitmap Get(string id, int key, int width, int height, Func<ProjectLayer> layer, IReadOnlyList<int> frames, bool ignoreMask, double tick = 0)
     {
         if (!entries.TryGetValue(id, out var entry)) entries[id] = entry = new Entry();
         if (entry.Bitmap == null || entry.Bitmap.PixelSize.Width != width || entry.Bitmap.PixelSize.Height != height)
@@ -32,7 +32,7 @@ public sealed class LayerRasters
             using var buffer = entry.Bitmap.Lock();
             var info = new SKImageInfo(width, height, SKColorType.Bgra8888, SKAlphaType.Premul);
             using var surface = SKSurface.Create(info, buffer.Address, buffer.RowBytes);
-            VideoExport.DrawLayerOnly(surface.Canvas, layer(), 1280, 720, frames, width / 1280f, ignoreMask);
+            VideoExport.DrawLayerOnly(surface.Canvas, layer(), 1280, 720, frames, width / 1280f, ignoreMask, tick);
             surface.Canvas.Flush();
             entry.Key = key;
         }

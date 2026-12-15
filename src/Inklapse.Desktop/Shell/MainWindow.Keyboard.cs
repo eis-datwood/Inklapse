@@ -16,7 +16,7 @@ public sealed partial class MainWindow
     private async Task HandleKeyDown(KeyEventArgs e)
     {
         if (fileBusy) return;
-        if (HandleInlineEditorKeys(e) || HandleEscape(e)) return;
+        if (HandleInlineEditorKeys(e) || HandlePenKeys(e) || HandleEscape(e)) return;
         await RunShortcut(e);
     }
 
@@ -51,10 +51,22 @@ public sealed partial class MainWindow
         return e.Handled || !isSave;
     }
 
+    /// <summary>While a Pen path is open, Enter finishes it, Escape finishes it too, and Backspace takes back the last node.</summary>
+    private bool HandlePenKeys(KeyEventArgs e)
+    {
+        if (!canvas.PenActive || e.KeyModifiers != KeyModifiers.None || !canvas.IsKeyboardFocusWithin) return false;
+        if (e.Key is Key.Enter or Key.Escape) canvas.FinishPen(closed: false);
+        else if (e.Key == Key.Back) canvas.PenBackspace();
+        else return false;
+        e.Handled = true;
+        return true;
+    }
+
     /// <summary>Escape clears a marquee selection, then leaves focused editing, then full screen. It cannot be reassigned.</summary>
     private bool HandleEscape(KeyEventArgs e)
     {
         if (e.Key != Key.Escape || e.KeyModifiers != KeyModifiers.None) return false;
+        if (canvas.PlacingFace != null) { canvas.CancelFacePlacement(); return true; }
         if (canvas.HasMarqueeSelection) canvas.ClearMarqueeSelection();
         if (focused) ExitFocus();
         else ExitFullScreen();

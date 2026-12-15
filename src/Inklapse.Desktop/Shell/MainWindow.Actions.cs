@@ -53,6 +53,8 @@ public sealed partial class MainWindow
         AddSync("edit.selectAll", canvas.SelectAllRegion, () => canvas.IsKeyboardFocusWithin);
         AddSync("edit.fill", canvas.FillRegion, () => canvas.IsKeyboardFocusWithin && canvas.CanCopyRegion);
         AddSync("edit.makeObject", () => canvas.MakeObjectFromRegion(false), () => canvas.IsKeyboardFocusWithin && canvas.CanCopyRegion);
+        AddSync("edit.makeDrawing", canvas.MakeDrawingObject, () => canvas.IsKeyboardFocusWithin && canvas.CanMakeDrawingObject);
+        AddSync("edit.releaseDrawing", canvas.ReleaseDrawingObject, () => canvas.IsKeyboardFocusWithin && canvas.CanReleaseDrawingObject);
         canvas.RegionCommandRequested += RunRegionCommand;
         AddSync("edit.delete", DeleteSelection, DeleteApplies);
         AddSync("edit.deselect", canvas.ClearMarqueeSelection, () => canvas.HasMarqueeSelection);
@@ -110,12 +112,13 @@ public sealed partial class MainWindow
 
     /// <summary>Delete means the marquee contents, the selected timeline block, or the selected object, depending on where focus is.</summary>
     private bool DeleteApplies() =>
-        canvas.IsKeyboardFocusWithin && (canvas.HasMarqueeSelection || canvas.SelectedObject != null || canvas.HasItemSelection) ||
+        canvas.IsKeyboardFocusWithin && (canvas.HasMarqueeSelection || canvas.SelectedObject != null || canvas.HasItemSelection || canvas.CanDeleteNode) ||
         timelineView.IsKeyboardFocusWithin && canvas.CanDeleteSelectedExposure;
 
     private void DeleteSelection()
     {
-        if (canvas.IsKeyboardFocusWithin && canvas.HasMarqueeSelection) canvas.DeleteMarqueeContents();
+        if (canvas.IsKeyboardFocusWithin && canvas.CanDeleteNode) canvas.DeleteSelectedNode();
+        else if (canvas.IsKeyboardFocusWithin && canvas.HasMarqueeSelection) canvas.DeleteMarqueeContents();
         else if (timelineView.IsKeyboardFocusWithin && canvas.CanDeleteSelectedExposure) { StopPlayback(); canvas.DeleteSelectedExposure(); }
         else if (canvas.IsKeyboardFocusWithin && canvas.HasItemSelection) canvas.DeleteSelectedItems();
         else if (canvas.IsKeyboardFocusWithin && canvas.SelectedObject != null) canvas.DeleteSelectedObject();

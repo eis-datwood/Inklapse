@@ -1,3 +1,4 @@
+using Inklapse.Core.Animation;
 namespace Inklapse.Core.Projects;
 
 /// <summary>
@@ -12,6 +13,9 @@ public static class ProjectValidator
     private const int MaxTick = 1_000_000;
     private const int MaxDuration = 1_001_000;
     private const int MaxObjects = 10_000;
+
+    /// <summary>How many page widths (or heights) beyond each edge objects may sit. Anything off the page is kept in the file and cropped when exporting.</summary>
+    public const int PasteboardPages = 2;
     private const long MaxPoints = 2_000_000;
     private const int MaxImageBase64Length = 24_000_000;
     private const long MaxTotalImageBytes = 40_000_000;
@@ -75,13 +79,16 @@ public static class ProjectValidator
     {
         if (item == null || item.Id == Guid.Empty || !ids.Add(item.Id) || !HasValidBounds(item, project))
             throw Invalid("Invalid object bounds or identity.");
-        if (!IsValidLabel(item.Name) || !IsValidLabel(item.Group)) throw Invalid("Invalid item name.");
+        if (!IsValidLabel(item.Name) || !IsValidLabel(item.Group) || !IsValidLabel(item.SwapSet)) throw Invalid("Invalid item name.");
+        if (!ObjectAnimator.IsValid(item)) throw Invalid("Invalid object animation.");
         switch (item.Kind)
         {
             case ObjectKinds.Text: ValidateText(item); return 0;
             case ObjectKinds.Gradient: ValidateGradient(item); return 0;
             case ObjectKinds.Erase: ValidateErase(item, 500); return 0;
             case ObjectKinds.Mask: ValidateErase(item, 2000); return 0;
+            case ObjectKinds.Drawing: ValidateDrawing(item); return 0;
+            case ObjectKinds.Shape: ValidateShape(item); return 0;
             default: return ValidateImage(item, imageBytesSoFar);
         }
     }
@@ -135,11 +142,12 @@ public static class ProjectValidator
     }
 
     private static bool HasValidBounds(CanvasObject item, ProjectFile project) =>
-        item.Kind is ObjectKinds.Text or ObjectKinds.Image or ObjectKinds.Gradient or ObjectKinds.Fill or ObjectKinds.Erase or ObjectKinds.Mask &&
+        item.Kind is ObjectKinds.Text or ObjectKinds.Image or ObjectKinds.Gradient or ObjectKinds.Fill or ObjectKinds.Erase or ObjectKinds.Mask or ObjectKinds.Drawing or ObjectKinds.Shape &&
         double.IsFinite(item.X) && double.IsFinite(item.Y) && double.IsFinite(item.Width) && double.IsFinite(item.Height) &&
         double.IsFinite(item.Rotation) && Math.Abs(item.Rotation) <= 36000 &&
-        item.X >= 0 && item.Y >= 0 && item.Width >= 10 && item.Height >= 10 &&
-        item.X + item.Width <= project.Width + 0.001 && item.Y + item.Height <= project.Height + 0.001;
+        item.Width >= 10 && item.Height >= 10 && item.Width <= PasteboardPages * 2.5 * project.Width && item.Height <= PasteboardPages * 2.5 * project.Height &&
+        item.X >= -PasteboardPages * project.Width && item.Y >= -PasteboardPages * project.Height &&
+        item.X + item.Width <= (PasteboardPages + 1) * project.Width + 0.001 && item.Y + item.Height <= (PasteboardPages + 1) * project.Height + 0.001;
 
     private static void ValidateText(CanvasObject item)
     {
@@ -162,6 +170,53 @@ public static class ProjectValidator
         }
         else if (item.EraseShape != null && (item.Kind != ObjectKinds.Erase || !ObjectKinds.IsRegionShape(item.EraseShape) || points.Length != 2))
             throw Invalid("Invalid eraser mark.");
+    }
+
+    private const int MaxShapeNodes = 2_000;
+
+    private static void ValidateShape(CanvasObject item)
+    {
+        static bool Finite(double value, double limit) => double.IsFinite(value) && Math.Abs(value) <= limit;
+        if (item.Nodes == null || item.Nodes.Length is < 2 or > MaxShapeNodes || !double.IsFinite(item.SourceWidth) || !double.IsFinite(item.SourceHeight) ||
+            item.SourceWidth is <= 0 or > 4096 || item.SourceHeight is <= 0 or > 4096 ||
+            (item.FillColor == null && item.StrokeColor == null) ||
+            (item.FillColor != null && !HexColor.IsValid(item.FillColor)) || (item.StrokeColor != null && !HexColor.IsValid(item.StrokeColor)) ||
+            !double.IsFinite(item.StrokeWidth) || item.StrokeWidth is < 0 or > 100 || (item.StrokeColor != null && item.StrokeWidth < 0.5) ||
+            !IsValidLabel(item.SwapSet) || !double.IsFinite(item.TaperStart) || !double.IsFinite(item.TaperEnd) || item.TaperStart is < 0 or > 1 || item.TaperEnd is < 0 or > 1 ||
+            item.Nodes.Any(n => n == null || !Finite(n.X, 8192) || !Finite(n.Y, 8192) || !Finite(n.InX, 8192) || !Finite(n.InY, 8192) || !Finite(n.OutX, 8192) || !Finite(n.OutY, 8192)))
+            throw Invalid("Invalid shape object.");
+        if (item.Layers != null && (item.Layers.Length > MaxShapeLayers || item.Layers.Any(layer => !IsValidLayer(layer))))
+            throw Invalid("Invalid shape layer.");
+    }
+
+    private const int MaxShapeLayers = 24;
+
+    private static bool IsValidLayer(ShapeLayer? layer)
+    {
+        static bool Finite(double value) => double.IsFinite(value) && Math.Abs(value) <= 8192;
+        return layer?.Nodes != null && layer.Nodes.Length is >= 2 and <= MaxShapeNodes && (layer.Fill != null || layer.Stroke != null) &&
+            (layer.Fill == null || HexColor.IsValid(layer.Fill)) && (layer.Stroke == null || HexColor.IsValid(layer.Stroke)) &&
+            double.IsFinite(layer.StrokeWidth) && layer.StrokeWidth is >= 0 and <= 100 && (layer.Stroke == null || layer.StrokeWidth >= 0.1) &&
+            double.IsFinite(layer.Opacity) && layer.Opacity is >= 0 and <= 1 &&
+            layer.Nodes.All(n => n != null && Finite(n.X) && Finite(n.Y) && Finite(n.InX) && Finite(n.InY) && Finite(n.OutX) && Finite(n.OutY));
+    }
+
+    private const int MaxDrawingStrokes = 5_000;
+    private const long MaxDrawingPoints = 250_000;
+
+    private static void ValidateDrawing(CanvasObject item)
+    {
+        if (item.Strokes == null || item.Styles == null || item.Strokes.Length != item.Styles.Length || item.Strokes.Length > MaxDrawingStrokes ||
+            !double.IsFinite(item.SourceWidth) || !double.IsFinite(item.SourceHeight) || item.SourceWidth is <= 0 or > 4096 || item.SourceHeight is <= 0 or > 4096 ||
+            item.Styles.Any(style => !IsValidStyle(style) || !BrushOptionsValidator.IsValid(style.Brush)))
+            throw Invalid("Invalid drawing object.");
+        long points = 0;
+        foreach (var stroke in item.Strokes)
+        {
+            if (stroke == null || stroke.Length == 0 || (points += stroke.Length) > MaxDrawingPoints ||
+                stroke.Any(p => p == null || !double.IsFinite(p.X) || !double.IsFinite(p.Y) || Math.Abs(p.X) > 8192 || Math.Abs(p.Y) > 8192))
+                throw Invalid("Invalid drawing object.");
+        }
     }
 
     private static void ValidateGradient(CanvasObject item)

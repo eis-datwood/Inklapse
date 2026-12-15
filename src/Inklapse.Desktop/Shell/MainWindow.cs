@@ -1,3 +1,4 @@
+using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
 using Avalonia.Styling;
 using Avalonia;
@@ -33,6 +34,9 @@ public sealed partial class MainWindow : Window
     private readonly InlineTextEditor inlineEditor;
     private readonly PlaybackController playback;
     private readonly LayersPanel layersPanel;
+    private readonly PartsPanel partsPanel;
+    private readonly CharacterLibraryPanel characterPanel;
+    private PropertiesPanel propertiesPanel = null!;
     private DockWorkspace dock = null!;
     private Menu menu = null!;
     private Control topBar = null!;
@@ -47,6 +51,10 @@ public sealed partial class MainWindow : Window
         optionsBar.AddObjectMoreButton(inspector.Button);
         inlineEditor = new InlineTextEditor(canvas);
         layersPanel = new LayersPanel(canvas);
+        partsPanel = new PartsPanel(canvas);
+        characterPanel = new CharacterLibraryPanel(canvas);
+        canvas.FramesPerSecond = () => CurrentFps;
+        propertiesPanel = new PropertiesPanel(optionsBar);
         playback = new PlaybackController(canvas, timelineView, () => CurrentFps, UpdateStatus);
         play = playback.PlayButton;
 
@@ -57,7 +65,7 @@ public sealed partial class MainWindow : Window
         WireFrameButtons();
         WireTimelineView();
         WireBrushAndColors();
-        dock = new DockWorkspace(() => new WindowFrame(new PixelRect(Position, PixelSize.FromSize(ClientSize, RenderScaling)), RenderScaling), toolboxScroll, workspace, layersPanel, historyPanel, timelinePanel);
+        dock = new DockWorkspace(() => new WindowFrame(new PixelRect(Position, PixelSize.FromSize(ClientSize, RenderScaling)), RenderScaling), toolboxScroll, workspace, layersPanel, partsPanel, characterPanel, propertiesPanel, historyPanel, timelinePanel);
         menu = BuildMenu();
         topBar = BuildTopBar();
         Content = BuildRoot();
@@ -125,7 +133,47 @@ public sealed partial class MainWindow : Window
         {
             new Image { Source = new Avalonia.Media.Imaging.Bitmap(AssetLoader.Open(AppIconUri)), Width = 24, Height = 24 },
             new TextBlock { Text = "Inklapse", FontSize = 24, FontWeight = FontWeight.Bold, Foreground = Brush.Parse("#B7AFFA"), VerticalAlignment = VerticalAlignment.Center },
-            documentName, openButton, saveButton, saveAsButton, undo, redo, clear
+            documentName, openButton, saveButton, saveAsButton, undo, redo, clear, BuildWorkspaceSwitch()
         }
     };
+
+    /// <summary>Draw | Rig | Animate: shows the controls and panels for the job at hand.</summary>
+    private Control BuildWorkspaceSwitch()
+    {
+        var modes = new Dictionary<WorkspaceMode, ToggleButton>();
+        var panel = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2, Margin = new Thickness(24, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+        foreach (var mode in Enum.GetValues<WorkspaceMode>())
+        {
+            var button = new ToggleButton
+            {
+                Content = mode.ToString(), Padding = new Thickness(16, 6), MinHeight = 34, FontSize = 15,
+                IsChecked = mode == optionsBar.Workspace, CornerRadius = new CornerRadius(mode == WorkspaceMode.Draw ? 6 : 0, mode == WorkspaceMode.Animate ? 6 : 0, mode == WorkspaceMode.Animate ? 6 : 0, mode == WorkspaceMode.Draw ? 6 : 0)
+            };
+            ToolTip.SetTip(button, mode switch
+            {
+                WorkspaceMode.Draw => "Draw: shapes, strokes and how they look",
+                WorkspaceMode.Rig => "Rig: parts, parents, joints, swap drawings and characters",
+                _ => "Animate: the playhead, keys and easing"
+            });
+            button.Click += (_, _) =>
+            {
+                SetWorkspace(mode);
+                foreach (var (other, toggle) in modes) toggle.IsChecked = other == mode;
+            };
+            modes[mode] = button;
+            panel.Children.Add(button);
+        }
+        workspaceButtons = modes;
+        return panel;
+    }
+
+    private Dictionary<WorkspaceMode, ToggleButton> workspaceButtons = new();
+
+    /// <summary>Switches workspace: the options bar shows that job's controls and the matching panel comes to the front.</summary>
+    public void SetWorkspace(WorkspaceMode mode)
+    {
+        optionsBar.Workspace = mode;
+        if (mode == WorkspaceMode.Rig) dock.ShowParts(); else dock.ShowLayers();
+        foreach (var (other, toggle) in workspaceButtons) toggle.IsChecked = other == mode;
+    }
 }

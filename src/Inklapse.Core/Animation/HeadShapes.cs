@@ -1,0 +1,64 @@
+using Inklapse.Core.Model;
+
+namespace Inklapse.Core.Animation;
+
+/// <summary>A starter head: a closed outline in a 100 × 100 box (stretched by <see cref="Aspect"/> when placed) and a skin colour to fill it with.</summary>
+public sealed record HeadShape(string Name, PathNode[] Nodes, double Aspect, string Fill);
+
+/// <summary>
+/// Ready-made heads to hang a face from. Each outline is a few points placed where a face has landmarks (crown, temple, cheekbone, jaw angle, chin)
+/// and joined by smooth curves, so dragging one point reshapes the head naturally.
+/// </summary>
+public static class HeadShapes
+{
+    private const string Skin = "#F4D2B8";
+
+    public static IReadOnlyList<HeadShape> All { get; } = new[]
+    {
+        // Anime heads follow the usual construction: a wide skull circle with the jaw tapering below it. Tapered = a small pointed chin, angular = a squarer jaw,
+        // chibi = a big round skull with a very short chin.
+        new HeadShape("Anime", Through((50, 0), (78, 5), (95, 22), (100, 42), (96, 60), (86, 76), (72, 90), (60, 98), (50, 100), (40, 98), (28, 90), (14, 76), (4, 60), (0, 42), (5, 22), (22, 5)), 1.12, "#FBDCC6"),
+        new HeadShape("Anime angular", Through((50, 0), (80, 5), (96, 24), (100, 44), (98, 66), (90, 84), (76, 96), (62, 100), (38, 100), (24, 96), (10, 84), (2, 66), (0, 44), (4, 24), (20, 5)), 1.2, "#FBDCC6"),
+        new HeadShape("Chibi", Through((50, 0), (82, 6), (98, 28), (100, 52), (92, 76), (72, 92), (50, 98), (28, 92), (8, 76), (0, 52), (2, 28), (18, 6)), 0.88, "#FBDCC6"),
+        new HeadShape("Adult", Through((50, 0), (79, 4), (94, 24), (96, 48), (90, 70), (76, 88), (60, 98), (50, 100), (40, 98), (24, 88), (10, 70), (4, 48), (6, 24), (21, 4)), 1.32, Skin),
+        new HeadShape("Soft", Through((50, 0), (82, 8), (98, 36), (97, 62), (80, 90), (50, 100), (20, 90), (3, 62), (2, 36), (18, 8)), 1.12, Skin),
+        new HeadShape("Strong jaw", Through((50, 0), (80, 3), (95, 20), (97, 50), (95, 76), (84, 94), (66, 100), (50, 100), (34, 100), (16, 94), (5, 76), (3, 50), (5, 20), (20, 3)), 1.3, Skin),
+        // The common face-shape families, each a short run of editable points.
+        new HeadShape("Heart", Through((50, 2), (78, 0), (96, 14), (100, 34), (92, 56), (76, 78), (62, 94), (50, 100), (38, 94), (24, 78), (8, 56), (0, 34), (4, 14), (22, 0)), 1.15, "#FBDCC6"),
+        new HeadShape("Diamond", Through((50, 0), (68, 6), (84, 24), (100, 48), (86, 70), (68, 88), (50, 100), (32, 88), (14, 70), (0, 48), (16, 24), (32, 6)), 1.25, Skin),
+        new HeadShape("Oblong", Through((50, 0), (78, 4), (92, 18), (96, 45), (94, 72), (82, 92), (62, 100), (38, 100), (18, 92), (6, 72), (4, 45), (8, 18), (22, 4)), 1.5, Skin),
+        new HeadShape("Egg", Through((50, 0), (74, 6), (90, 24), (98, 50), (96, 72), (80, 92), (50, 100), (20, 92), (4, 72), (2, 50), (10, 24), (26, 6)), 1.05, "#FBDCC6"),
+        new HeadShape("Pear", Through((50, 0), (70, 2), (82, 16), (90, 38), (98, 62), (94, 84), (72, 98), (50, 100), (28, 98), (6, 84), (2, 62), (10, 38), (18, 16), (30, 2)), 1.1, Skin),
+        new HeadShape("Round", Through((50, 0), (85, 15), (100, 50), (85, 85), (50, 100), (15, 85), (0, 50), (15, 15)), 1.0, Skin),
+        new HeadShape("Oval", Through((50, 0), (85, 15), (100, 50), (85, 85), (50, 100), (15, 85), (0, 50), (15, 15)), 1.28, Skin),
+        new HeadShape("Cat", Through(Corner(11, 0), (30, 11), (50, 14), (70, 11), Corner(89, 0), (98, 36), (96, 70), (78, 92), (50, 100), (22, 92), (4, 70), (2, 36)), 0.92, "#E8B96B"),
+        new HeadShape("Dog", Through(Corner(4, 10), (22, 2), (50, 0), (78, 2), Corner(96, 10), (100, 46), (92, 76), (70, 96), (50, 100), (30, 96), (8, 76), (0, 46)), 1.0, "#D9B38C")
+    };
+
+    public static HeadShape Find(string name) => All.FirstOrDefault(shape => shape.Name == name) ?? All[0];
+
+    internal readonly record struct Spot(double X, double Y, bool Corner)
+    {
+        public static implicit operator Spot((double X, double Y) point) => new(point.X, point.Y, false);
+    }
+
+    internal static Spot Corner(double x, double y) => new(x, y, true);
+
+    /// <summary>A closed smooth outline through the points (Catmull-Rom as Bézier handles); corner points keep a sharp turn.</summary>
+    internal static PathNode[] Through(params Spot[] points)
+    {
+        var count = points.Length;
+        var nodes = new PathNode[count];
+        for (var i = 0; i < count; i++)
+        {
+            var previous = points[(i + count - 1) % count];
+            var next = points[(i + 1) % count];
+            var p = points[i];
+            if (p.Corner) { nodes[i] = new PathNode(p.X, p.Y); continue; }
+            var dx = (next.X - previous.X) / 6;
+            var dy = (next.Y - previous.Y) / 6;
+            nodes[i] = new PathNode(p.X, p.Y, -dx, -dy, dx, dy);
+        }
+        return nodes;
+    }
+}

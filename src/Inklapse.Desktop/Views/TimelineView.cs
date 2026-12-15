@@ -32,6 +32,145 @@ public sealed class TimelineView : Grid
     private bool backgroundSelected;
     private double frameRate = 12;
     public Action<int>? SelectFrame { get; set; }
+    /// <summary>Called with the tick under the pointer while the ruler is pressed or dragged: moves the playhead.</summary>
+    public Action<int>? Scrub { get; set; }
+    private (int Tick, bool Selected)[] keyTicks = Array.Empty<(int, bool)>();
+    private bool scrubbing;
+    private IReadOnlyList<KeyLane> lanes = Array.Empty<KeyLane>();
+    private const double LaneHeight = 22;
+
+    /// <summary>Called when a key diamond in a part's lane is clicked: select that part and move the playhead to the key.</summary>
+    public Action<Guid, int>? KeyLaneClicked { get; set; }
+
+    private static bool SameLanes(IReadOnlyList<KeyLane> a, IReadOnlyList<KeyLane> b) =>
+        a.Count == b.Count && a.Zip(b).All(pair => pair.First.Id == pair.Second.Id && pair.First.Name == pair.Second.Name && pair.First.Selected == pair.Second.Selected && pair.First.Ticks.SequenceEqual(pair.Second.Ticks) && (pair.First.Labels ?? Array.Empty<string>()).SequenceEqual(pair.Second.Labels ?? Array.Empty<string>()));
+
+    /// <summary>One row per animated part under the ruler, with a diamond at each of its keys.</summary>
+    private DrawingCanvas? laneSource;
+
+    private void ShowDrawingMenu(Control anchor, KeyLane lane, Func<string, string> header, Action<string> pick)
+    {
+        var menu = new ContextMenu();
+        foreach (var drawing in laneSource?.LaneDrawings(lane.Id) ?? Array.Empty<string>())
+        {
+            var captured = drawing;
+            var item = new MenuItem { Header = header(drawing) };
+            item.Click += (_, _) => pick(captured);
+            menu.Items.Add(item);
+        }
+        menu.Open(anchor);
+    }
+
+    private Control MakeLane(KeyLane lane, double trackWidth)
+    {
+        var row = new Grid { ColumnDefinitions = new ColumnDefinitions($"{LabelWidth},Auto"), Height = LaneHeight };
+        var label = new TextBlock { Text = lane.Name, FontSize = 13, Margin = new Thickness(18, 2, 4, 0), TextTrimming = TextTrimming.CharacterEllipsis, Foreground = Brush.Parse(lane.Selected ? "#FFC65C" : "#9FA8BC") };
+        row.Children.Add(label);
+        var track = new Canvas { Width = trackWidth, Height = LaneHeight, Background = Brush.Parse(lane.Selected ? "#2A2733" : "#1B1E25") };
+        Grid.SetColumn(track, 1);
+        row.Children.Add(track);
+        var isFaceLane = lane.Labels != null;
+        if (isFaceLane)
+        {
+            ToolTip.SetTip(label, "Double-click the row to add a key. Drag a key to move it. Right-click a key to change or delete it.");
+            track.PointerPressed += (_, e) =>
+            {
+                if (e.ClickCount < 2 || !e.GetCurrentPoint(track).Properties.IsLeftButtonPressed) return;
+                var tick = (int)Math.Floor(e.GetPosition(track).X / tickWidth);
+                if (tick < 0) return;
+                ShowDrawingMenu(track, lane, drawing => $"Show {drawing} at tick {tick}", drawing => laneSource?.LaneSetKey(lane.Id, tick, drawing));
+                e.Handled = true;
+            };
+        }
+        for (var i = 0; i < lane.Ticks.Length; i++)
+        {
+            var tick = lane.Ticks[i];
+            var keyLabel = lane.Labels != null && i < lane.Labels.Length ? lane.Labels[i] : null;
+            if (!string.IsNullOrEmpty(keyLabel))
+            {
+                var text = new TextBlock { Text = keyLabel, FontSize = 11, Foreground = Brush.Parse(lane.Selected ? "#FFC65C" : "#8C7C58"), IsHitTestVisible = false };
+                Canvas.SetLeft(text, tick * tickWidth + tickWidth / 2 + 8);
+                Canvas.SetTop(text, 4);
+                track.Children.Add(text);
+            }
+            var diamond = new Border
+            {
+                Width = 10, Height = 10, Background = Brush.Parse(lane.Selected ? "#FFC65C" : "#8C7C58"), BorderBrush = Brush.Parse("#1B1E25"), BorderThickness = new Thickness(1),
+                RenderTransform = new RotateTransform(45), Cursor = new Cursor(StandardCursorType.Hand)
+            };
+            ToolTip.SetTip(diamond, string.IsNullOrEmpty(keyLabel) ? $"{lane.Name}: key at tick {tick}" : $"{lane.Name}: {keyLabel} from tick {tick}");
+            Canvas.SetLeft(diamond, tick * tickWidth + tickWidth / 2 - 5);
+            Canvas.SetTop(diamond, 6);
+            var captured = tick;
+            if (!isFaceLane)
+                diamond.PointerPressed += (_, e) => { if (e.GetCurrentPoint(diamond).Properties.IsLeftButtonPressed) { KeyLaneClicked?.Invoke(lane.Id, captured); e.Handled = true; } };
+            else
+            {
+                // Click selects and jumps to the key; dragging it sideways moves it; right-click changes or deletes it.
+                double pressX = 0;
+                var dragging = false;
+                var pressed = false;
+                diamond.PointerPressed += (_, e) =>
+                {
+                    var point = e.GetCurrentPoint(track);
+                    if (point.Properties.IsRightButtonPressed)
+                    {
+                        var menu = new ContextMenu();
+                        var change = new MenuItem { Header = "Change drawing" };
+                        foreach (var drawing in laneSource?.LaneDrawings(lane.Id) ?? Array.Empty<string>())
+                        {
+                            var name = drawing;
+                            var option = new MenuItem { Header = name };
+                            option.Click += (_, _) => laneSource?.LaneSetKey(lane.Id, captured, name);
+                            change.Items.Add(option);
+                        }
+                        var delete = new MenuItem { Header = "Delete key" };
+                        delete.Click += (_, _) => laneSource?.LaneDeleteKey(lane.Id, captured);
+                        menu.Items.Add(change);
+                        menu.Items.Add(delete);
+                        menu.Open(diamond);
+                        e.Handled = true;
+                        return;
+                    }
+                    if (!point.Properties.IsLeftButtonPressed) return;
+                    pressed = true; dragging = false; pressX = point.Position.X;
+                    e.Pointer.Capture(diamond);
+                    e.Handled = true;
+                };
+                diamond.PointerMoved += (_, e) =>
+                {
+                    if (!pressed) return;
+                    var dx = e.GetPosition(track).X - pressX;
+                    if (!dragging && Math.Abs(dx) < 4) return;
+                    dragging = true;
+                    Canvas.SetLeft(diamond, captured * tickWidth + tickWidth / 2 - 5 + Math.Round(dx / tickWidth) * tickWidth);
+                };
+                diamond.PointerReleased += (_, e) =>
+                {
+                    if (!pressed) return;
+                    pressed = false;
+                    e.Pointer.Capture(null);
+                    if (!dragging) { KeyLaneClicked?.Invoke(lane.Id, captured); return; }
+                    var target = captured + (int)Math.Round((e.GetPosition(track).X - pressX) / tickWidth);
+                    if (target != captured && target >= 0) laneSource?.LaneMoveKey(lane.Id, captured, target);
+                    else Canvas.SetLeft(diamond, captured * tickWidth + tickWidth / 2 - 5);
+                };
+            }
+            track.Children.Add(diamond);
+        }
+        AddPlayhead(track, LaneHeight);
+        return row;
+    }
+
+    private void ScrubAt(PointerEventArgs e) => Scrub?.Invoke((int)Math.Floor(Math.Max(0, e.GetPosition(rows).X - LabelWidth) / tickWidth));
+
+    /// <summary>The ticks to mark with diamonds on the ruler (the selected object's keyframes).</summary>
+    public void SetKeyTicks(IReadOnlyList<(int Tick, bool Selected)> ticks)
+    {
+        if (keyTicks.AsSpan().SequenceEqual(ticks.ToArray())) return;
+        keyTicks = ticks.ToArray();
+        contentRevision = -1;
+    }
     public Action<int, int>? ChangeDuration { get; set; }
     public Action<int, int>? ShiftBoundary { get; set; }
     public Action<int, int>? ReorderFrame { get; set; }
@@ -62,6 +201,9 @@ public sealed class TimelineView : Grid
         Grid.SetColumn(corner, 1);
         Children.Add(corner);
         viewport.ScrollChanged += (_, _) => SyncBars();
+        PointerMoved += (_, e) => { if (scrubbing) ScrubAt(e); };
+        PointerReleased += (_, e) => { if (scrubbing) { scrubbing = false; e.Pointer.Capture(null); } };
+        PointerCaptureLost += (_, _) => scrubbing = false;
         viewport.PropertyChanged += (_, e) =>
         {
             if (e.Property == ScrollViewer.ExtentProperty || e.Property == ScrollViewer.ViewportProperty)
@@ -127,6 +269,11 @@ public sealed class TimelineView : Grid
     {
         // ExportProject completes an active stroke; refresh thumbnails only after pointer release.
         if (source.HasActiveStroke) return;
+        laneSource = source;
+        SetKeyTicks(source.KeyMarkers);
+        var nowLanes = source.KeyLanes;
+        if (!SameLanes(lanes, nowLanes)) { lanes = nowLanes; contentRevision = -1; }
+        if (!source.IsPlaying && source.CurrentTick != playheadTick) SetPlayheadTick(source.CurrentTick);
         if (frameRate == fps && contentRevision == source.TimelineRevision && backgroundSelected == source.EditBackground) return;
         var selectionChanged = source.SelectedExposure != selectedExposure || source.SelectedFrame != selected || backgroundSelected != source.EditBackground;
         backgroundSelected = source.EditBackground;
@@ -146,7 +293,7 @@ public sealed class TimelineView : Grid
     private void ScrollSelectionIntoView()
     {
         if (selected < 0 || selected >= frameCount || viewport.Viewport.Height < 1) return;
-        var top = backgroundSelected ? 26 : 74 + selected * RowPitch;
+        var top = (backgroundSelected ? 26 : 74 + selected * RowPitch) + lanes.Count * (LaneHeight + 3);
         var y = viewport.Offset.Y;
         if (top < y) y = top;
         else if (top + RowHeight > y + viewport.Viewport.Height) y = top + RowHeight - viewport.Viewport.Height;
@@ -166,6 +313,7 @@ public sealed class TimelineView : Grid
         var totalTicks = PlaybackTiming.TotalTicks(clips.Select(item => item.Exposure).ToArray());
         var trackWidth = (totalTicks + 40) * tickWidth;
         rows.Children.Add(MakeRuler(trackWidth, totalTicks));
+        foreach (var lane in lanes) rows.Children.Add(MakeLane(lane, trackWidth));
         rows.Children.Add(MakeBackgroundRow(trackWidth, totalTicks));
         for (var i = 0; i < frameCount; i++)
             rows.Children.Add(MakeFrameRow(i, trackWidth));
@@ -191,6 +339,25 @@ public sealed class TimelineView : Grid
             Canvas.SetTop(label, 2);
             ruler.Children.Add(label);
         }
+        foreach (var (key, isSelected) in keyTicks)
+        {
+            var diamond = new Border { Width = 9, Height = 9, Background = Brush.Parse(isSelected ? "#FFC65C" : "#8C7C58"), BorderBrush = Brush.Parse("#1B1E25"), BorderThickness = new Thickness(1), RenderTransform = new RotateTransform(45), IsHitTestVisible = false };
+            Canvas.SetLeft(diamond, key * tickWidth + tickWidth / 2 - 4.5);
+            Canvas.SetTop(diamond, 15);
+            ruler.Children.Add(diamond);
+        }
+        // Press or drag along the ruler to move the playhead to that tick.
+        ruler.Cursor = new Cursor(StandardCursorType.Hand);
+        ToolTip.SetTip(ruler, "Click or drag to move the playhead");
+        ruler.PointerPressed += (_, e) =>
+        {
+            if (!e.GetCurrentPoint(ruler).Properties.IsLeftButtonPressed) return;
+            // The view itself holds the pointer: the rows are rebuilt as the playhead crosses frames, which would drop a capture held by the ruler.
+            scrubbing = true;
+            e.Pointer.Capture(this);
+            ScrubAt(e);
+            e.Handled = true;
+        };
         AddPlayhead(ruler, 26);
         return row;
     }
@@ -576,6 +743,7 @@ public sealed class TimelineView : Grid
         /// <summary>Draws one object scaled from the 1280x720 project space into the thumbnail.</summary>
         private void DrawItem(DrawingContext context, CanvasObject item)
         {
+            if (item.Hidden) return;
             var rect = new Rect(item.X * Bounds.Width / 1280, item.Y * Bounds.Height / 720,
                 item.Width * Bounds.Width / 1280, item.Height * Bounds.Height / 720);
             using var transform = context.PushTransform(Matrix.CreateTranslation(-rect.Center.X, -rect.Center.Y) *
@@ -583,6 +751,52 @@ public sealed class TimelineView : Grid
             if (item.Kind is ObjectKinds.Image or ObjectKinds.Fill && item.PngBase64 != null) DrawImageItem(context, item, rect);
             else if (item.Kind == "Text") DrawTextItem(context, item, rect);
             else if (item.Kind == "Gradient") context.FillRectangle(GradientBrushes.For(item), rect);
+            else if (item.Kind == ObjectKinds.Shape && item.Nodes != null && item.SourceWidth > 0 && item.SourceHeight > 0)
+            {
+                var kx = rect.Width / item.SourceWidth;
+                var ky = rect.Height / item.SourceHeight;
+                var points = BezierShapes.Flatten(item.Nodes, item.PathClosed);
+                var geometry = new StreamGeometry();
+                using (var path = geometry.Open())
+                {
+                    path.BeginFigure(new Point(rect.X + points[0].X * kx, rect.Y + points[0].Y * ky), item.FillColor != null);
+                    foreach (var p in points.Skip(1)) path.LineTo(new Point(rect.X + p.X * kx, rect.Y + p.Y * ky));
+                    path.EndFigure(item.PathClosed);
+                }
+                var pen = item.StrokeColor != null ? new Pen(Brush.Parse(item.StrokeColor), Math.Max(0.6, item.StrokeWidth * Math.Sqrt(kx * ky)), lineJoin: PenLineJoin.Round, lineCap: PenLineCap.Round) : null;
+                context.DrawGeometry(item.FillColor != null ? Brush.Parse(item.FillColor) : null, pen, geometry);
+                if (item.Layers != null)
+                    foreach (var layer in item.Layers)
+                    {
+                        var layerPoints = BezierShapes.Flatten(layer.Nodes, layer.Closed);
+                        if (layerPoints.Count < 2) continue;
+                        var layerGeometry = new StreamGeometry();
+                        using (var path = layerGeometry.Open())
+                        {
+                            path.BeginFigure(new Point(rect.X + layerPoints[0].X * kx, rect.Y + layerPoints[0].Y * ky), layer.Fill != null);
+                            foreach (var p in layerPoints.Skip(1)) path.LineTo(new Point(rect.X + p.X * kx, rect.Y + p.Y * ky));
+                            path.EndFigure(layer.Closed);
+                        }
+                        var layerPen = layer.Stroke != null ? new Pen(Brush.Parse(layer.Stroke), Math.Max(0.6, layer.StrokeWidth * Math.Sqrt(kx * ky)), lineJoin: PenLineJoin.Round, lineCap: PenLineCap.Round) : null;
+                        using (context.PushOpacity(layer.Opacity))
+                            context.DrawGeometry(layer.Fill != null ? Brush.Parse(layer.Fill) : null, layerPen, layerGeometry);
+                    }
+            }
+            else if (item.Kind == ObjectKinds.Drawing && item.Strokes != null && item.Styles != null && item.SourceWidth > 0 && item.SourceHeight > 0)
+            {
+                var kx = rect.Width / item.SourceWidth;
+                var ky = rect.Height / item.SourceHeight;
+                for (var i = 0; i < item.Strokes.Length; i++)
+                {
+                    var stroke = item.Strokes[i];
+                    var color = Color.Parse(item.Styles[i].Color);
+                    var brush = new SolidColorBrush(Color.FromArgb((byte)Math.Round(255 * item.Styles[i].Opacity), color.R, color.G, color.B));
+                    var pen = new Pen(brush, Math.Max(1, item.Styles[i].Width * Math.Sqrt(kx * ky)), lineCap: PenLineCap.Round);
+                    Point At(InkPoint p) => new(rect.X + p.X * kx, rect.Y + p.Y * ky);
+                    if (stroke.Length == 1) context.DrawEllipse(brush, null, At(stroke[0]), 1, 1);
+                    for (var j = 1; j < stroke.Length; j++) context.DrawLine(pen, At(stroke[j - 1]), At(stroke[j]));
+                }
+            }
         }
 
         /// <summary>Draws an embedded PNG, decoding it once and caching it by object id.</summary>

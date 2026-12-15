@@ -1,3 +1,4 @@
+using Inklapse.Core.Animation;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -289,9 +290,24 @@ public sealed partial class DrawingCanvas : Control
         e.Handled = true;
     }
 
-    private Point DocumentPoint(Point position) => new(
-        Math.Clamp((position.X - Page.X) / Scale, 0, DocumentWidth),
-        Math.Clamp((position.Y - Page.Y) / Scale, 0, DocumentHeight));
+    /// <summary>True for the tools that work on objects, which may be moved onto the pasteboard around the page.</summary>
+    private bool PasteboardTool => Tool is DrawingTool.Select or DrawingTool.NodeEdit;
+
+    private Point DocumentPoint(Point position) => PasteboardTool
+        ? new(Math.Clamp((position.X - Page.X) / Scale, PasteboardMinX, PasteboardMaxX), Math.Clamp((position.Y - Page.Y) / Scale, PasteboardMinY, PasteboardMaxY))
+        : new(Math.Clamp((position.X - Page.X) / Scale, 0, DocumentWidth), Math.Clamp((position.Y - Page.Y) / Scale, 0, DocumentHeight));
+
+    /// <summary>Dims everything outside the page and outlines the page, so what is off-stage reads as such. Exports only ever contain the page.</summary>
+    private void DrawOffPageShade(DrawingContext context, Rect page)
+    {
+        var view = new Rect(Bounds.Size);
+        var shade = new SolidColorBrush(Color.Parse("#0F1115"), 0.62);
+        context.FillRectangle(shade, new Rect(view.X, view.Y, view.Width, Math.Max(0, page.Y - view.Y)));
+        context.FillRectangle(shade, new Rect(view.X, page.Bottom, view.Width, Math.Max(0, view.Bottom - page.Bottom)));
+        context.FillRectangle(shade, new Rect(view.X, page.Y, Math.Max(0, page.X - view.X), page.Height));
+        context.FillRectangle(shade, new Rect(page.Right, page.Y, Math.Max(0, view.Right - page.Right), page.Height));
+        context.DrawRectangle(null, new Pen(new SolidColorBrush(Color.Parse("#FFFFFF"), 0.35), 1), page);
+    }
 
     public override void Render(DrawingContext context)
     {
@@ -299,11 +315,13 @@ public sealed partial class DrawingCanvas : Control
         context.FillRectangle(Brushes.Transparent, Bounds.WithX(0).WithY(0));
         var page = Page;
         context.FillRectangle(Brushes.White, page);
-        using (context.PushClip(page))
+        // Playing shows only the page. Editing also shows what sits on the pasteboard around it, dimmed.
+        using (context.PushClip(IsPlaying ? page : new Rect(Bounds.Size)))
         {
             DrawLayers(context, page);
             if (!IsPlaying)
             {
+                DrawOffPageShade(context, page);
                 if (Tool is DrawingTool.Eraser or DrawingTool.BackgroundEraser && eraserPreview is { } preview)
                 {
                     var radius = EraserRadius * Scale;
@@ -318,6 +336,9 @@ public sealed partial class DrawingCanvas : Control
                 DrawItemSelection(context, page);
                 DrawGuides(context, page);
                 DrawZoomBand(context);
+                DrawPenPreview(context, page);
+                DrawNodeEdit(context, page);
+                DrawFaceGhost(context, page);
                 if (SelectedObject is { } selected && selectedStrokes.Count == 0)
                 {
                     var rect = ObjectRect(selected, page);
@@ -371,6 +392,7 @@ public sealed partial class DrawingCanvas : Control
     }
     private static bool HitsObject(CanvasObject item, Point point)
     {
+        if (item.Hidden || item.Opacity <= 0.01) return false; // a hidden part, or a swap drawing that is not showing, cannot be clicked
         if (item.Kind == ObjectKinds.Fill || ObjectKinds.IsMark(item.Kind)) return false; // fills are not selectable (the Magic Eraser removes them); eraser marks are invisible
         var local = RotatePoint(point, ObjectCenter(item), -item.Rotation);
         return new Rect(item.X, item.Y, item.Width, item.Height).Contains(local);
@@ -419,16 +441,16 @@ public sealed partial class DrawingCanvas : Control
         ProjectLayer Build() => ToProjectLayer(layer, shown.ToHashSet());
         if (EditingMask && layerIndex == activeLayer && NeedsMask(layer, frames))
         {
-            var ghost = rasters.Get("ghost" + layerIndex, key, width, height, Build, shown, ignoreMask: true);
+            var ghost = rasters.Get("ghost" + layerIndex, key, width, height, Build, shown, ignoreMask: true, DisplayTick);
             using (context.PushOpacity(0.3)) context.DrawImage(ghost, new Rect(ghost.Size), page);
         }
-        var picture = rasters.Get("layer" + layerIndex, key, width, height, Build, shown, ignoreMask: false);
+        var picture = rasters.Get("layer" + layerIndex, key, width, height, Build, shown, ignoreMask: false, DisplayTick);
         using (context.PushRenderOptions(new RenderOptions { BitmapBlendingMode = BlendMapping.ToAvalonia(layer.BlendMode) }))
             context.DrawImage(picture, new Rect(picture.Size), page);
     }
 
     /// <summary>A cheap fingerprint of everything that changes how a layer looks, so its picture is remade only when needed.</summary>
-    private static int PictureKey(CanvasLayer layer, int[] frames, int width)
+    private int PictureKey(CanvasLayer layer, int[] frames, int width)
     {
         var hash = new HashCode();
         hash.Add(width);
@@ -444,6 +466,7 @@ public sealed partial class DrawingCanvas : Control
             {
                 hash.Add(item.Id); hash.Add(item.X); hash.Add(item.Y); hash.Add(item.Width); hash.Add(item.Height); hash.Add(item.Rotation);
                 hash.Add(item.Text); hash.Add(item.FontSize); hash.Add(item.Color); hash.Add(item.EndColor); hash.Add(item.GradientStops);
+                hash.Add(item.Tweens != null || item.Parent != null ? DisplayTick : 0); hash.Add(item.Opacity); hash.Add(item.Parent);
                 hash.Add(item.StackAfter); hash.Add(item.EraseAfterStrokes); hash.Add(item.EraseRadius); hash.Add(item.EraseHardness);
                 hash.Add(item.ErasePoints?.Length); hash.Add(item.MaskReveal); hash.Add(item.PngBase64?.Length);
             }
@@ -477,10 +500,13 @@ public sealed partial class DrawingCanvas : Control
     {
         foreach (var item in items)
         {
-            if (ObjectKinds.IsMark(item.Kind)) continue;
+            if (ObjectKinds.IsMark(item.Kind) || item.Hidden) continue;
             if (position is { } at ? ObjectKinds.StackPosition(item, strokeCount) != at : item.Kind == ObjectKinds.Fill) continue;
             var rect = ObjectRect(item, page);
+            // A shape clipped to its parent shows only where the parent's shape is, so shading and markings stay inside it.
+            using var clip = (IDisposable?)(item.ClipToParent && ParentClip(items, item, page) is { } parentClip ? context.PushGeometryClip(parentClip) : null);
             using var transform = context.PushTransform(ObjectTransform(item, rect));
+            using var fade = context.PushOpacity(Math.Clamp(item.Opacity, 0, 1));
             if (item.Kind is ObjectKinds.Image or ObjectKinds.Fill && item.PngBase64 != null)
             {
                 if (!imageCache.TryGetValue(item.Id, out var image))
@@ -518,8 +544,137 @@ public sealed partial class DrawingCanvas : Control
             }
             else if (item.Kind == "Gradient")
                 context.FillRectangle(GradientBrushes.For(item), rect);
+            else if (item.Kind == ObjectKinds.Drawing && item.Strokes != null && item.Styles != null && item.SourceWidth > 0 && item.SourceHeight > 0)
+            {
+                // The object's strokes live in their own space; scale that to the box and draw them with the normal stroke renderer.
+                var (content, styles) = DrawingContent(item);
+                var source = new Rect(0, 0, item.SourceWidth * Scale, item.SourceHeight * Scale);
+                using (context.PushTransform(Matrix.CreateScale(item.Width / item.SourceWidth, item.Height / item.SourceHeight) * Matrix.CreateTranslation(rect.X, rect.Y)))
+                    DrawStrokes(context, content, styles, source);
+            }
+            else if (item.Kind == ObjectKinds.Shape && item.Nodes != null && item.SourceWidth > 0 && item.SourceHeight > 0)
+            {
+                // The path lives in the object's own space; scale that to the box. The outline is scaled with it.
+                var brush = item.FillColor != null ? Brush.Parse(item.FillColor) : null;
+                var tapered = BezierShapes.IsTapered(item);
+                var pen = item.StrokeColor != null && !tapered ? new Pen(Brush.Parse(item.StrokeColor), item.StrokeWidth, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round) : null;
+                using (context.PushTransform(Matrix.CreateScale(rect.Width / item.SourceWidth, rect.Height / item.SourceHeight) * Matrix.CreateTranslation(rect.X, rect.Y)))
+                {
+                    if (tapered) context.DrawGeometry(Brush.Parse(item.StrokeColor!), null, TaperGeometryOf(item));
+                    else context.DrawGeometry(brush, pen, ShapeGeometryOf(item));
+                    if (item.Layers != null)
+                        foreach (var layer in item.Layers)
+                        {
+                            using (context.PushOpacity(layer.Opacity))
+                                context.DrawGeometry(layer.Fill != null ? Brush.Parse(layer.Fill) : null,
+                                    layer.Stroke != null ? new Pen(Brush.Parse(layer.Stroke), layer.StrokeWidth, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round) : null, LayerGeometry(layer));
+                        }
+                }
+            }
         }
     }
+
+    /// <summary>The parent shape's outline in screen space, to clip a child to. Null when the parent is not a shape.</summary>
+    private Geometry? ParentClip(List<CanvasObject> items, CanvasObject item, Rect page)
+    {
+        if (item.Parent is not { } parentId) return null;
+        var parent = items.FirstOrDefault(other => other.Id == parentId);
+        if (parent is not { Kind: ObjectKinds.Shape, Nodes: not null } || parent.SourceWidth <= 0 || parent.SourceHeight <= 0) return null;
+        var rect = ObjectRect(parent, page);
+        var matrix = Matrix.CreateScale(rect.Width / parent.SourceWidth, rect.Height / parent.SourceHeight) * Matrix.CreateTranslation(rect.X, rect.Y) * ObjectTransform(parent, rect);
+        var geometry = ShapeGeometryOf(parent).Clone();
+        geometry.Transform = new MatrixTransform(matrix);
+        return geometry;
+    }
+
+    private readonly Dictionary<Guid, (PathNode[] Source, double Start, double End, double Width, StreamGeometry Geometry)> taperCache = new();
+
+    /// <summary>The filled polygon of a tapered stroke, kept until its path or taper changes.</summary>
+    private StreamGeometry TaperGeometryOf(CanvasObject item)
+    {
+        if (taperCache.TryGetValue(item.Id, out var cached) && ReferenceEquals(cached.Source, item.Nodes) && cached.Start == item.TaperStart && cached.End == item.TaperEnd && cached.Width == item.StrokeWidth) return cached.Geometry;
+        if (taperCache.Count > 512) taperCache.Clear();
+        var polygon = BezierShapes.TaperedStroke(item.Nodes!, item.StrokeWidth, item.TaperStart, item.TaperEnd);
+        var geometry = new StreamGeometry();
+        using (var path = geometry.Open())
+        {
+            if (polygon.Count > 0)
+            {
+                path.BeginFigure(new Point(polygon[0].X, polygon[0].Y), true);
+                foreach (var p in polygon.Skip(1)) path.LineTo(new Point(p.X, p.Y));
+            }
+            else path.BeginFigure(new Point(0, 0), true);
+            path.EndFigure(true);
+        }
+        taperCache[item.Id] = (item.Nodes!, item.TaperStart, item.TaperEnd, item.StrokeWidth, geometry);
+        return geometry;
+    }
+
+    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<ShapeLayer, StreamGeometry> layerCache = new();
+
+    /// <summary>The geometry of a shape layer, kept for as long as the layer exists.</summary>
+    private StreamGeometry LayerGeometry(ShapeLayer layer) => layerCache.GetValue(layer, key =>
+    {
+        var geometry = new StreamGeometry();
+        var nodes = key.Nodes;
+        using var path = geometry.Open();
+        path.BeginFigure(new Point(nodes[0].X, nodes[0].Y), true);
+        for (var s = 0; s < BezierShapes.SegmentCount(nodes, key.Closed); s++)
+        {
+            var a = nodes[s];
+            var b = nodes[(s + 1) % nodes.Length];
+            if (a.OutX == 0 && a.OutY == 0 && b.InX == 0 && b.InY == 0) path.LineTo(new Point(b.X, b.Y));
+            else path.CubicBezierTo(new Point(a.X + a.OutX, a.Y + a.OutY), new Point(b.X + b.InX, b.Y + b.InY), new Point(b.X, b.Y));
+        }
+        path.EndFigure(key.Closed);
+        return geometry;
+    });
+
+    private readonly Dictionary<Guid, (PathNode[] Source, bool Closed, StreamGeometry Geometry)> shapeCache = new();
+
+    /// <summary>The Avalonia geometry for a shape object's path, kept until its nodes change.</summary>
+    private StreamGeometry ShapeGeometryOf(CanvasObject item)
+    {
+        if (shapeCache.TryGetValue(item.Id, out var cached) && ReferenceEquals(cached.Source, item.Nodes) && cached.Closed == item.PathClosed) return cached.Geometry;
+        if (shapeCache.Count > 512) shapeCache.Clear();
+        var geometry = new StreamGeometry();
+        var nodes = item.Nodes!;
+        using (var path = geometry.Open())
+        {
+            // Always a fillable figure: whether it is filled is up to the brush, so switching Fill on later still works with this cached geometry.
+            path.BeginFigure(new Point(nodes[0].X, nodes[0].Y), true);
+            for (var s = 0; s < BezierShapes.SegmentCount(nodes, item.PathClosed); s++)
+            {
+                var a = nodes[s];
+                var b = nodes[(s + 1) % nodes.Length];
+                if (a.OutX == 0 && a.OutY == 0 && b.InX == 0 && b.InY == 0) path.LineTo(new Point(b.X, b.Y));
+                else path.CubicBezierTo(new Point(a.X + a.OutX, a.Y + a.OutY), new Point(b.X + b.InX, b.Y + b.InY), new Point(b.X, b.Y));
+            }
+            path.EndFigure(item.PathClosed);
+        }
+        shapeCache[item.Id] = (nodes, item.PathClosed, geometry);
+        return geometry;
+    }
+
+    private readonly Dictionary<Guid, (InkPoint[][] Source, List<List<Point>> Strokes, List<InkStyle> Styles)> drawingCache = new();
+
+    /// <summary>A drawing object's strokes in the form the stroke renderer takes, kept until the object's strokes change.</summary>
+    private (List<List<Point>> Strokes, List<InkStyle> Styles) DrawingContent(CanvasObject item)
+    {
+        if (drawingCache.TryGetValue(item.Id, out var cached) && ReferenceEquals(cached.Source, item.Strokes)) return (cached.Strokes, cached.Styles);
+        if (drawingCache.Count > 256) drawingCache.Clear();
+        var strokes = item.Strokes!.Select(stroke => stroke.Select(p => new Point(p.X, p.Y)).ToList()).ToList();
+        var styles = item.Styles!.ToList();
+        drawingCache[item.Id] = (item.Strokes!, strokes, styles);
+        return (strokes, styles);
+    }
+
+    /// <summary>The timeline tick the canvas shows: the playhead while playing, otherwise the start of the selected frame.</summary>
+    private double DisplayTick => CurrentTick;
+
+    /// <summary>The objects posed for the tick on show (tweens and parent motion applied); the list itself when nothing is animated.</summary>
+    private List<CanvasObject> Posed(List<CanvasObject> items) =>
+        items.Any(item => item.Tweens != null || item.Parent != null) ? ObjectAnimator.Pose(items, DisplayTick).ToList() : items;
 
     private const int EraseMaskWidth = 1920;
 
@@ -529,6 +684,7 @@ public sealed partial class DrawingCanvas : Control
     /// </summary>
     private void DrawLayer(DrawingContext context, List<List<Point>> content, List<InkStyle> layerStyles, List<CanvasObject> items, Rect page)
     {
+        items = Posed(items);
         var count = content.Count;
         var positions = ObjectStacking.Positions(items, count);
         DrawObjects(context, items, page, count, 0);
@@ -627,8 +783,15 @@ public sealed partial class DrawingCanvas : Control
         base.OnPointerPressed(e);
         var position = e.GetPosition(this);
         var properties = e.GetCurrentPoint(this).Properties;
+        if (PlacingFace != null)
+        {
+            if (properties.IsLeftButtonPressed && Page.Contains(position)) PlaceFaceAt(DocumentPoint(position)); else CancelFacePlacement();
+            e.Handled = true;
+            return;
+        }
+        if (properties.IsRightButtonPressed && TryDeleteNodeAtPointer(position)) { e.Handled = true; return; }
         if (TryZoomOutClick(e, position, properties) || TryShowRegionMenu(e, position, properties) || TryShowItemMenu(e, position, properties) || TryShowImageMenu(e, position, properties) || TryStartPan(e, position, properties)) return;
-        if (IsPlaying || activePointer != null || eraserPointer != null || !properties.IsLeftButtonPressed || !Page.Contains(position))
+        if (IsPlaying || activePointer != null || eraserPointer != null || !properties.IsLeftButtonPressed || !(Page.Contains(position) || (PasteboardTool && new Rect(Bounds.Size).Contains(position))))
             return;
         if (LayerBlocksEditing()) return;
         Focus();
@@ -741,6 +904,10 @@ public sealed partial class DrawingCanvas : Control
                 if (marqueeText != null && PointGrabsRegion(documentPoint)) { StartMarquee(e, documentPoint); return true; }
                 BeginTypeMask(documentPoint, Tool == DrawingTool.VerticalTextMask);
                 return true;
+            case DrawingTool.Pen:
+                return PressPen(e, documentPoint);
+            case DrawingTool.NodeEdit:
+                return PressNodeEdit(e, position, documentPoint);
             case DrawingTool.Select or DrawingTool.Text or DrawingTool.VerticalText:
                 PressObjectTool(e, position, documentPoint);
                 return true;
@@ -861,7 +1028,8 @@ public sealed partial class DrawingCanvas : Control
     {
         base.OnPointerMoved(e);
         UpdateHoverFeedback(e);
-        if (MovePan(e) || MoveReplace(e) || MoveObjectDrag(e) || MoveItemDrag(e) || MoveEraser(e) || MoveZoomDrag(e) || MoveMarquee(e) || MoveGradient(e)) return;
+        UpdateFaceHover(e);
+        if (MovePan(e) || MoveReplace(e) || MovePen(e) || MoveNodeEdit(e) || MoveObjectDrag(e) || MoveItemDrag(e) || MoveEraser(e) || MoveZoomDrag(e) || MoveMarquee(e) || MoveGradient(e)) return;
         if (activeStroke == null || e.Pointer != activePointer) return;
         var point = DocumentPoint(e.GetPosition(this));
         if (IsFreehand)
@@ -877,8 +1045,9 @@ public sealed partial class DrawingCanvas : Control
     private void UpdateHoverFeedback(PointerEventArgs e)
     {
         var pointerPosition = e.GetPosition(this);
+        UpdatePenHover(e);
         // While something is being dragged (rotating, resizing, moving) the cursor stays as it was when the drag began.
-        if ((activeObjectPointer != null || itemDragPointer != null || marqueePointer != null || zoomPointer != null) && Tool is not (DrawingTool.Eraser or DrawingTool.BackgroundEraser)) return;
+        if ((activeObjectPointer != null || itemDragPointer != null || marqueePointer != null || zoomPointer != null || nodePointer != null || penPointer != null) && Tool is not (DrawingTool.Eraser or DrawingTool.BackgroundEraser)) return;
         if (Tool is DrawingTool.Eraser or DrawingTool.BackgroundEraser && !IsPlaying)
         {
             eraserPreview = Page.Contains(pointerPosition) ? DocumentPoint(pointerPosition) : null;
@@ -886,6 +1055,8 @@ public sealed partial class DrawingCanvas : Control
         }
         else if (Tool == DrawingTool.Zoom && !IsPlaying) { Cursor = e.KeyModifiers.HasFlag(KeyModifiers.Alt) ? CursorFactory.ZoomOut : CursorFactory.ZoomIn; marqueeCursorSet = true; }
         else if (MarqueeToolActive && !IsPlaying) { Cursor = MarqueeCursor(pointerPosition); marqueeCursorSet = true; }
+        else if (Tool == DrawingTool.Pen && !IsPlaying) { Cursor = CursorOfType(StandardCursorType.Cross); marqueeCursorSet = true; }
+        else if (Tool == DrawingTool.NodeEdit && !IsPlaying) { Cursor = NodeEditCursor(pointerPosition) ?? CursorOfType(StandardCursorType.Arrow); marqueeCursorSet = true; }
         else if (marqueeCursorSet && Tool != DrawingTool.Select) { Cursor = null; marqueeCursorSet = false; }
         else if (Tool == DrawingTool.Select && !IsPlaying && ItemHandleCursor(pointerPosition) is { } handleCursor) Cursor = handleCursor;
         else if (Tool == DrawingTool.Select && !IsPlaying && SelectedObject is { } selected) Cursor = CursorOver(selected, pointerPosition);
@@ -951,25 +1122,31 @@ public sealed partial class DrawingCanvas : Control
             ratio = Math.Max(ratio, Math.Max(10 / item.Width, 10 / item.Height));
             (width, height) = (item.Width * ratio, item.Height * ratio);
         }
-        width = Math.Min(width, DocumentWidth);
-        height = Math.Min(height, DocumentHeight);
+        width = Math.Min(width, PasteboardMaxX - PasteboardMinX);
+        height = Math.Min(height, PasteboardMaxY - PasteboardMinY);
         var anchorLocal = new Point(signX > 0 ? item.X : item.X + item.Width, signY > 0 ? item.Y : item.Y + item.Height);
         var anchor = RotatePoint(anchorLocal, ObjectCenter(item), item.Rotation);
         var offset = RotatePoint(new Point(-signX * width / 2, -signY * height / 2), new Point(0, 0), item.Rotation);
         var center = new Point(anchor.X - offset.X, anchor.Y - offset.Y);
         return item with
         {
-            X = Math.Clamp(center.X - width / 2, 0, DocumentWidth - width),
-            Y = Math.Clamp(center.Y - height / 2, 0, DocumentHeight - height),
+            X = Math.Clamp(center.X - width / 2, PasteboardMinX, PasteboardMaxX - width),
+            Y = Math.Clamp(center.Y - height / 2, PasteboardMinY, PasteboardMaxY - height),
             Width = width, Height = height
         };
     }
 
     private static CanvasObject MovedBy(CanvasObject item, Vector delta) => item with
     {
-        X = Math.Clamp(item.X + delta.X, 0, DocumentWidth - item.Width),
-        Y = Math.Clamp(item.Y + delta.Y, 0, DocumentHeight - item.Height)
+        X = Math.Clamp(item.X + delta.X, PasteboardMinX, PasteboardMaxX - item.Width),
+        Y = Math.Clamp(item.Y + delta.Y, PasteboardMinY, PasteboardMaxY - item.Height)
     };
+
+    /// <summary>The pasteboard: objects may sit up to two pages beyond each edge of the page (saved in the file, cropped on export).</summary>
+    private static double PasteboardMinX => -ProjectValidator.PasteboardPages * DocumentWidth;
+    private static double PasteboardMaxX => (ProjectValidator.PasteboardPages + 1) * DocumentWidth;
+    private static double PasteboardMinY => -ProjectValidator.PasteboardPages * DocumentHeight;
+    private static double PasteboardMaxY => (ProjectValidator.PasteboardPages + 1) * DocumentHeight;
 
     /// <summary>The style for a new stroke: Pencil is hard-edged, Mixer Brush picks up the colour it starts on.</summary>
     private InkStyle StrokeStyleForTool(Point start)
@@ -1061,7 +1238,7 @@ public sealed partial class DrawingCanvas : Control
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
     {
         base.OnPointerReleased(e);
-        if (ReleasePan(e) || ReleaseReplace(e) || ReleaseObjectDrag(e) || ReleaseItemDrag(e) || ReleaseEraser(e) || ReleaseZoomDrag(e) || ReleaseMarquee(e) || ReleaseGradient(e)) return;
+        if (ReleasePan(e) || ReleaseReplace(e) || ReleasePen(e) || ReleaseNodeEdit(e) || ReleaseObjectDrag(e) || ReleaseItemDrag(e) || ReleaseEraser(e) || ReleaseZoomDrag(e) || ReleaseMarquee(e) || ReleaseGradient(e)) return;
         if (e.Pointer != activePointer || e.InitialPressMouseButton != MouseButton.Left) return;
         var point = DocumentPoint(e.GetPosition(this));
         if (activeStroke != null)
@@ -1265,10 +1442,10 @@ public sealed partial class DrawingCanvas : Control
         Changed();
     }
 
-    private void ReplaceObject(CanvasObject item)
+    private void ReplaceObject(CanvasObject item, bool keyEdits = true)
     {
         var index = currentObjects.FindIndex(existing => existing.Id == item.Id);
-        if (index >= 0) currentObjects[index] = item;
+        if (index >= 0) currentObjects[index] = keyEdits ? KeyEdits(currentObjects[index], item) : item;
     }
 
     /// <summary>Adds outline points, kept inside the page so the project can always be saved.</summary>
@@ -1422,12 +1599,48 @@ public sealed partial class DrawingCanvas : Control
     {
         var current = SelectedObject;
         if (current == null || current.Id != updated.Id || current.Kind != updated.Kind || current == updated) return;
-        if (updated.X < 0 || updated.Y < 0 || updated.Width < 10 || updated.Height < 10 ||
-            updated.X + updated.Width > DocumentWidth || updated.Y + updated.Height > DocumentHeight ||
+        // A hidden anchor (a pair of eyes) is a thin invisible line: its width scales everything hanging from it, and its height is ignored.
+        if (current.Hidden && currentObjects.Any(item => item.Parent == current.Id) && (updated.Width != current.Width || updated.Height != current.Height))
+        {
+            if (updated.Width != current.Width && current.Width > 0) ScaleGroup(current, updated.Width / current.Width);
+            return;
+        }
+        if (updated.X < PasteboardMinX || updated.Y < PasteboardMinY || (updated.Width < 10 && updated.Width != current.Width) || (updated.Height < 10 && updated.Height != current.Height) ||
+            updated.X + updated.Width > PasteboardMaxX || updated.Y + updated.Height > PasteboardMaxY ||
             updated.FontSize is < 6 or > 300 || updated.FontFamily.Length is < 1 or > 100 || updated.Text?.Length > 10000 || !double.IsFinite(updated.Rotation)) return;
         FinishStroke();
         ReplaceObject(updated);
         history.Record("Edit object", Capture());
+        Changed();
+    }
+
+    /// <summary>Scales a part and everything hanging from it by <paramref name="factor"/> about the part's centre.</summary>
+    private void ScaleGroup(CanvasObject root, double factor)
+    {
+        factor = Math.Clamp(factor, 0.1, 10);
+        var members = new HashSet<Guid> { root.Id };
+        for (var grew = true; grew;)
+        {
+            grew = false;
+            foreach (var item in currentObjects)
+                if (item.Parent is { } parentId && members.Contains(parentId) && members.Add(item.Id)) grew = true;
+        }
+        var centre = new Point(root.X + root.Width / 2, root.Y + root.Height / 2);
+        var scaled = new List<CanvasObject>();
+        foreach (var item in currentObjects.Where(item => members.Contains(item.Id)))
+        {
+            var width = item.Width * factor;
+            var height = item.Height * factor;
+            var cx = centre.X + (item.X + item.Width / 2 - centre.X) * factor;
+            var cy = centre.Y + (item.Y + item.Height / 2 - centre.Y) * factor;
+            var x = cx - width / 2;
+            var y = cy - height / 2;
+            if (x < PasteboardMinX || y < PasteboardMinY || x + width > PasteboardMaxX || y + height > PasteboardMaxY) return;
+            scaled.Add(item with { X = x, Y = y, Width = width, Height = height });
+        }
+        FinishStroke();
+        foreach (var item in scaled) ReplaceObject(item);
+        history.Record("Scale group", Capture());
         Changed();
     }
 
@@ -1496,7 +1709,7 @@ public sealed partial class DrawingCanvas : Control
         {
             if (currentObjects[i] is { Kind: ObjectKinds.Erase } mark && mark.EraseAfterStrokes > strokeIndex)
                 currentObjects[i] = mark with { EraseAfterStrokes = Math.Max(strokeIndex, mark.EraseAfterStrokes + delta) };
-            else if (currentObjects[i] is { Kind: ObjectKinds.Gradient or ObjectKinds.Image, StackAfter: { } stack } layered && stack > strokeIndex && stack != ObjectKinds.InFront)
+            else if (currentObjects[i] is { Kind: ObjectKinds.Gradient or ObjectKinds.Image or ObjectKinds.Drawing or ObjectKinds.Shape, StackAfter: { } stack } layered && stack > strokeIndex && stack != ObjectKinds.InFront)
                 currentObjects[i] = layered with { StackAfter = Math.Max(strokeIndex, stack + delta) };
         }
     }
@@ -1845,8 +2058,20 @@ public sealed partial class DrawingCanvas : Control
     private static ProjectLayer ToProjectLayer(CanvasLayer layer, ISet<int>? onlyFrames = null) => new(layer.Name, layer.Visible, layer.Locked, layer.Opacity, layer.Shared,
         layer.Strokes.Select<List<List<Point>>, LayerContent>((slot, i) => onlyFrames != null && !onlyFrames.Contains(i)
             ? new LayerContent(Array.Empty<InkPoint[]>(), Array.Empty<InkStyle>(), Array.Empty<CanvasObject>())
-            : new LayerContent(slot.Select(stroke => stroke.Select(p => new InkPoint(p.X, p.Y)).ToArray()).ToArray(), layer.Styles[i].ToArray(), layer.Objects[i].ToArray())).ToArray(),
+            : new LayerContent(slot.Select(stroke => stroke.Select(p => new InkPoint(p.X, p.Y)).ToArray()).ToArray(), layer.Styles[i].ToArray(), layer.Objects[i].Select(AtLeastMinimumSize).ToArray())).ToArray(),
         layer.BlendMode);
+
+    /// <summary>
+    /// Saved projects need every object at least 10 x 10. A thinner one (a pair's anchor line made by an older build) is grown about its centre,
+    /// so the project can still be saved; the drawing inside is stretched with it, which for a hidden anchor line changes nothing visible.
+    /// </summary>
+    private static CanvasObject AtLeastMinimumSize(CanvasObject item)
+    {
+        if (item.Width >= 10 && item.Height >= 10) return item;
+        var width = Math.Max(10, item.Width);
+        var height = Math.Max(10, item.Height);
+        return item with { Width = width, Height = height, X = Math.Max(0, item.X - (width - item.Width) / 2), Y = Math.Max(0, item.Y - (height - item.Height) / 2) };
+    }
 
     private static CanvasLayer FromProjectLayer(ProjectLayer layer) => new(layer.Name, layer.Shared)
     {
@@ -2010,6 +2235,7 @@ public sealed partial class DrawingCanvas : Control
 
     private void Changed()
     {
+        SyncAnimatedBases();
         TimelineRevision++;
         InvalidateVisual();
         DrawingChanged?.Invoke();

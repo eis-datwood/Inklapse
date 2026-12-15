@@ -108,12 +108,12 @@ public sealed partial class DrawingCanvas
         foreach (var original in itemDragObjects)
         {
             var centre = Map(original.X + original.Width / 2, original.Y + original.Height / 2);
-            var width = Math.Clamp(original.Width * sx, 10, DocumentWidth);
-            var height = Math.Clamp(original.Height * sy, 10, DocumentHeight);
+            var width = Math.Clamp(original.Width * sx, 10, PasteboardMaxX - PasteboardMinX);
+            var height = Math.Clamp(original.Height * sy, 10, PasteboardMaxY - PasteboardMinY);
             var updated = original with
             {
                 Width = width, Height = height,
-                X = Math.Clamp(centre.X - width / 2, 0, DocumentWidth - width), Y = Math.Clamp(centre.Y - height / 2, 0, DocumentHeight - height),
+                X = Math.Clamp(centre.X - width / 2, PasteboardMinX, PasteboardMaxX - width), Y = Math.Clamp(centre.Y - height / 2, PasteboardMinY, PasteboardMaxY - height),
                 Rotation = original.Rotation + angle
             };
             if (original.Kind == ObjectKinds.Text) updated = updated with { FontSize = Math.Clamp(original.FontSize * widthScale, 6, 300) };

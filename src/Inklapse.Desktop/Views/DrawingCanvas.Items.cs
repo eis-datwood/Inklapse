@@ -87,7 +87,13 @@ public sealed partial class DrawingCanvas
         if (string.IsNullOrEmpty(group))
         {
             if (stroke != null) selectedStrokes.Add(stroke);
-            if (objectId is { } id) selectedObjects.Add(id);
+            if (objectId is { } id)
+            {
+                selectedObjects.Add(id);
+                // The drawings of a swap set (an eye's open, closed and happy versions) move together, so none is left behind.
+                if (currentObjects.FirstOrDefault(item => item.Id == id)?.SwapSet is { } swap)
+                    foreach (var mate in currentObjects.Where(item => item.SwapSet == swap && !item.Hidden)) selectedObjects.Add(mate.Id);
+            }
             return;
         }
         for (var i = 0; i < strokes.Count; i++)
@@ -285,6 +291,12 @@ public sealed partial class DrawingCanvas
     /// </summary>
     private bool TryPressItems(PointerPressedEventArgs e, Point position, Point documentPoint)
     {
+        if (PivotMode && SelectedObject != null && !IsPlaying && !LayerBlocksEditing())
+        {
+            SetPivotAt(documentPoint);
+            e.Handled = true;
+            return true;
+        }
         if (TryStartItemTransform(e, documentPoint)) return true;
         var selected = SelectedObject;
         if (selected != null)
@@ -293,6 +305,15 @@ public sealed partial class DrawingCanvas
             if (IsOnRotationHandle(selected, documentPoint) || ResizeCorner(rect, RotatePoint(position, rect.Center, -selected.Rotation)) >= 0) return false;
         }
         var hitObject = currentObjects.LastOrDefault(item => HitsObject(item, documentPoint));
+        // A hidden anchor (a pair of eyes) is selected: grabbing anything that hangs from it drags the anchor, so both move together.
+        if (selected is { Hidden: true } anchor && !e.KeyModifiers.HasFlag(KeyModifiers.Shift) &&
+            ((hitObject != null && IsDescendantOf(hitObject.Id, anchor.Id)) || new Rect(anchor.X, anchor.Y, anchor.Width, anchor.Height).Inflate(6 / Scale).Contains(documentPoint)))
+        {
+            SelectWithDescendants(anchor);
+            BeginItemDrag(e, documentPoint);
+            Changed();
+            return true;
+        }
         var strokeIndex = StrokeIndexAt(documentPoint);
         var useObject = hitObject != null && (strokeIndex < 0 || ObjectKinds.StackPosition(hitObject, strokes.Count) > strokeIndex);
         // Inside the selection box, something behind it that is not selected does not take over the click.
@@ -318,6 +339,25 @@ public sealed partial class DrawingCanvas
             if (!add) ClearItemSelection();
             SelectEntryMembers(group, useObject ? null : strokes[strokeIndex], useObject ? hitObject!.Id : null);
             SyncPrimarySelection();
+        }
+        // Double-click a shape to edit its points (the same as picking the Node tool with it selected).
+        if (useObject && e.ClickCount >= 2 && hitObject is { Kind: ObjectKinds.Shape, Nodes: not null, SwapSet: null })
+        {
+            ClearItemSelection();
+            selectedObjectId = hitObject.Id;
+            selectedObjects.Add(hitObject.Id);
+            Tool = DrawingTool.NodeEdit;
+            Changed();
+            e.Handled = true;
+            return true;
+        }
+        // A part with others hanging from it (a head with its face) is dragged together with them: a part that is not animated does not carry its children by itself.
+        if (useObject && !add && currentObjects.Any(item => item.Parent == hitObject!.Id))
+        {
+            SelectWithDescendants(hitObject!);
+            BeginItemDrag(e, documentPoint);
+            Changed();
+            return true;
         }
         if (useObject && string.IsNullOrEmpty(group) && SelectedItemCount == 1)
         {
@@ -395,13 +435,34 @@ public sealed partial class DrawingCanvas
         itemDragStrokes = Enumerable.Range(0, strokes.Count).Where(i => selectedStrokes.Contains(strokes[i])).Select(i => (i, strokes[i])).ToList();
         itemDragStyles = itemDragStrokes.Select(entry => currentStyles[entry.Item1]).ToList();
         itemTransform = ItemTransform.None;
-        itemDragObjects = currentObjects.Where(item => selectedObjects.Contains(item.Id)).ToList();
+        itemDragObjects = currentObjects.Where(item => selectedObjects.Contains(item.Id) && !FollowsMovingParent(item)).ToList();
         itemDragBounds = SelectionBounds() ?? default;
         BuildSnapTargets(selectedStrokes, selectedObjects);
         itemDragStart = documentPoint;
         itemDragMoved = false;
         itemDragPointer = e.Pointer;
         e.Pointer.Capture(this);
+    }
+
+    /// <summary>
+    /// True when a selected part hangs from another selected part that will carry it. With Auto-key on, moving the parent after its first key keys a shift that
+    /// its children follow, so moving the child as well would shift it twice. At or before the parent's first key the move redefines its rest pose, which
+    /// children do not follow, and with Auto-key off nothing is keyed; in those cases every part is moved directly.
+    /// </summary>
+    private bool FollowsMovingParent(CanvasObject item)
+    {
+        if (!AutoKey) return false;
+        var anchor = Active.Shared ? 0 : SelectedExposureStart;
+        var current = item;
+        for (var depth = 0; current.Parent is { } parentId && depth < 64; depth++)
+        {
+            var parent = currentObjects.FirstOrDefault(other => other.Id == parentId);
+            if (parent == null) return false;
+            var first = parent.Tweens?.FirstOrDefault(t => t.Property == Inklapse.Core.Animation.TweenProperties.X)?.Keys.FirstOrDefault()?.Time ?? anchor;
+            if (selectedObjects.Contains(parent.Id) && CurrentTick > first + 1e-6) return true;
+            current = parent;
+        }
+        return false;
     }
 
     /// <summary>The box around everything selected, in document coordinates.</summary>
@@ -435,12 +496,17 @@ public sealed partial class DrawingCanvas
             return true;
         }
         var raw = DocumentPoint(e.GetPosition(this)) - itemDragStart;
-        // Points and objects must stay on the page, so the whole selection stops at the edge together.
-        var dx = Math.Clamp(raw.X, -Math.Max(0, itemDragBounds.Left), Math.Max(0, DocumentWidth - itemDragBounds.Right));
-        var dy = Math.Clamp(raw.Y, -Math.Max(0, itemDragBounds.Top), Math.Max(0, DocumentHeight - itemDragBounds.Bottom));
+        // Strokes must stay on the page, so a selection with strokes stops at the edge together. Objects alone may go off the page, onto the pasteboard.
+        var pasteboard = itemDragStrokes.Count == 0;
+        double MinDx() => pasteboard ? PasteboardMinX - itemDragBounds.Left : -Math.Max(0, itemDragBounds.Left);
+        double MaxDx() => pasteboard ? PasteboardMaxX - itemDragBounds.Right : Math.Max(0, DocumentWidth - itemDragBounds.Right);
+        double MinDy() => pasteboard ? PasteboardMinY - itemDragBounds.Top : -Math.Max(0, itemDragBounds.Top);
+        double MaxDy() => pasteboard ? PasteboardMaxY - itemDragBounds.Bottom : Math.Max(0, DocumentHeight - itemDragBounds.Bottom);
+        var dx = Math.Clamp(raw.X, MinDx(), MaxDx());
+        var dy = Math.Clamp(raw.Y, MinDy(), MaxDy());
         var (snapX, snapY) = SnapMove(new Rect(itemDragBounds.X + dx, itemDragBounds.Y + dy, itemDragBounds.Width, itemDragBounds.Height), !e.KeyModifiers.HasFlag(KeyModifiers.Alt));
-        dx = Math.Clamp(dx + snapX, -Math.Max(0, itemDragBounds.Left), Math.Max(0, DocumentWidth - itemDragBounds.Right));
-        dy = Math.Clamp(dy + snapY, -Math.Max(0, itemDragBounds.Top), Math.Max(0, DocumentHeight - itemDragBounds.Bottom));
+        dx = Math.Clamp(dx + snapX, MinDx(), MaxDx());
+        dy = Math.Clamp(dy + snapY, MinDy(), MaxDy());
         ApplyItemOffset(dx, dy);
         itemDragMoved |= dx != 0 || dy != 0;
         InvalidateVisual();
@@ -506,5 +572,6 @@ public sealed partial class DrawingCanvas
             context.DrawRectangle(null, new Pen(accent, 2), rect);
         }
         DrawItemHandles(context, page);
+        DrawPivot(context, page);
     }
 }

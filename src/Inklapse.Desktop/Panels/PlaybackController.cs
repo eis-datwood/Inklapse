@@ -37,7 +37,8 @@ public sealed class PlaybackController
     public void Start()
     {
         canvas.CompleteStroke();
-        startTick = canvas.SelectedExposureStart;
+        // Play from the playhead (like most video and animation apps); from the start when it is at the end.
+        startTick = canvas.CurrentTick < PlaybackTiming.TotalTicks(canvas.Exposures) ? canvas.CurrentTick : 0;
         canvas.PlaybackTick = startTick;
         canvas.IsPlaying = true;
         timeline.SetPlayheadTick(startTick);
@@ -52,9 +53,12 @@ public sealed class PlaybackController
     {
         timer.Stop();
         clock.Stop();
+        // Pausing leaves the playhead where playback got to, so the next Play carries on from there (or from wherever you move it).
+        var stoppedAt = canvas.IsPlaying ? canvas.PlaybackTick : (int?)null;
         canvas.IsPlaying = false;
+        if (stoppedAt is { } tick) canvas.ScrubTo(tick);
         canvas.PlaybackFrameIndex = canvas.SelectedFrame;
-        timeline.SetPlayheadTick(null);
+        timeline.SetPlayheadTick(canvas.CurrentTick);
         PlayButton.Content = "Play";
         canvas.InvalidateVisual();
         stateChanged();

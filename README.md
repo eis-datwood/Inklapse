@@ -19,6 +19,14 @@ Inklapse is an early preview of a cross-platform animation editor. The current r
 
 Each animation below is an editable `.inklapse` project in the [`samples`](samples) folder next to its GIF: open one in Inklapse, change anything, export your own.
 
+**New: rigged characters and keyframe animation**
+
+<div align="center">
+  <img src="samples/cat-family.gif" alt="Three cartoon cats, Juniper, Biscuit and Mochi, walk, hop and wave in a backyard" width="560">
+</div>
+
+**Cat family**: three rigged cats (Mochi, Biscuit and Juniper) built from filled Bezier shapes with parent links and joints. Shading, cheek blush and tail rings are shapes clipped to their parent; brows, whiskers and smiles are tapered strokes; eyelids and mouths are swap drawings. Saved clips (Idle, Walk, Wave, Hop, Talk) and poses (Neutral, Surprised, Giggle) are laid onto the cats at different ticks. Open [`cat-family.inklapse`](samples/cat-family.inklapse) to see the keys on the timeline. To use the cats in your own animation, choose **View > Characters…**, **Import characters…**, pick [`cat-characters.json`](samples/cat-characters.json), then **Place in scene** and **Apply clip to selection**. Draw your own parts with the **Pen** tool (P) and reshape them with the **Direct Selection** tool (A).
+
 **New: layers, masks and blend modes**
 
 | | |
@@ -45,6 +53,8 @@ Each animation below is an editable `.inklapse` project in the [`samples`](sampl
 - Drag a corner of a selected group or several items to scale it, or the round handle to rotate it. Copy, Cut and Paste work on selected items and bring back the real strokes, text and objects, even in another animation. Drop image files onto the canvas to add them. **File > Open Recent** lists your last projects. The selected object's size, rotation, font and stacking are in the bar under the menu.
 - Type tools (**T**, right-click for the rest): Horizontal and Vertical Type make editable text, and the Horizontal and Vertical Type Mask tools turn what you type into a text-shaped selection that the Marquee tools can move and that **Ctrl+X**, **Ctrl+C**, **Delete** and **Alt+Backspace** (Fill selection) work on.
 - Marquees (rectangular and elliptical): dragging a box selects every stroke and object completely inside it (a group only when all its members are inside) and keeps the Marquee tool, so you can drag, group or delete them straight away. When nothing is fully inside, the box stays a region like Photoshop's: drag inside it to move it, **Ctrl+C** copies what the active layer shows there, **Ctrl+X** or **Delete** clears it exactly along the edge, **Ctrl+V** pastes the copy as an image object, and **Ctrl+A** selects the page. Images, text and fills that cross a cut edge are left as they are. Pick colors with the Eyedropper, pan with the Hand tool, zoom with the Zoom tool.
+- Draw **shapes** with the **Pen** (**P**): click for a corner, click and drag for a curve, close a path to fill it. Reshape them with the **Direct Selection** tool (**A**): drag nodes and handles, click an outline to add a node, Alt+click a node to smooth or corner it. A shape has a fill, an outline, an optional **taper** on open lines, and can be **clipped to its parent** shape for shading and markings.
+- **Rig** and **animate** drawings: make strokes into an **object**, give parts a **parent** and a **pivot** (joint), and keyframe them on the timeline with **Auto-key**, easing curves and a draggable **playhead**. Save a rig as a **character**, with named **clips** and **poses**, in **View → Characters…** and reuse it in any animation. See [Make your first character](docs/MAKE-A-CHARACTER.md).
 - Arrange frame exposures in a stacked timeline. Drag blocks to move them, drag their edges to change duration, and use onion skin while drawing.
 - Work in **layers** (Layers panel, next to History): add, duplicate, drag to reorder, rename (double-click), hide, lock, fade and **blend** them (Multiply, Screen, Overlay and more). Give a layer a **mask** to hide parts of it without erasing: tick *Paint on mask*, then the Pencil reveals and the Eraser hides, or use *Hide all* / *Show all*. A layer has its own drawing on every frame; a **shared** layer (marked ∞, like the old background) shows one drawing on every frame. Old projects open with their background as a shared layer.
 - The **Items** list under the layers shows every stroke, text, image and gradient of the selected layer. Select items there (Ctrl/Shift for several) or click strokes with the Select tool, then **Group** them so they select and move together, rename, or delete them. Drag with the Select tool to move a selection. Moving and resizing show **alignment guides** that snap to nearby items (hold Alt to turn snapping off).
@@ -52,6 +62,14 @@ Each animation below is an editable `.inklapse` project in the [`samples`](sampl
 - Save editable `.inklapse` projects and export MP4/H.264, WebM/VP9 video or a looping **animated GIF** (480 to 1280 px wide, with a palette built for your animation). The Windows MSI includes FFmpeg, so no separate encoder install is needed.
 - Open **Edit → Settings** (**Ctrl+,**) for preferences, saved per user in `%AppData%\Inklapse\settings.json`: show the background in timeline frame previews, and **Shortcuts**, where every command (tools, file, edit, animation, view) can be given a different key, cleared, or reset. Escape is the only fixed key.
 - Dock or float the toolbox, canvas, history, timeline and brush panels. Use **F11** for full screen and **F12** for a focused, distraction-free drawing view.
+
+## Make your first character
+
+Draw a character with the Pen tool, link its parts like a skeleton, shade it, animate it with keyframes and save it to a library you can reuse in any animation. The step-by-step guide has screenshots with each button highlighted and a short video: **[Make your first character](docs/MAKE-A-CHARACTER.md)**.
+
+<div align="center">
+  <a href="docs/MAKE-A-CHARACTER.md"><img src="docs/tutorial/character-wave.gif" alt="A small blue character waves its arm, which swings from the shoulder" width="360"></a>
+</div>
 
 ## Install and update
 

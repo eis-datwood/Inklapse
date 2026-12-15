@@ -114,6 +114,8 @@ public sealed partial class MainWindow
     private void WireTimelineView()
     {
         timelineView.SelectFrame = index => EditFrames(() => canvas.SelectFrame(index));
+        timelineView.KeyLaneClicked = (id, tick) => { StopPlayback(); canvas.SelectParts(new List<Guid> { id }); canvas.ScrubTo(tick); UpdateStatus(); };
+        timelineView.Scrub = tick => { StopPlayback(); canvas.ScrubTo(tick); UpdateStatus(); };
         timelineView.SelectBackground = () => { StopPlayback(); backgroundMode.IsChecked = true; };
         timelineView.RowExtendsToEnd = canvas.RowExtendsToEnd;
         timelineView.SetRowExtendsToEnd = (frame, enabled) => { StopPlayback(); canvas.SetRowExtendsToEnd(frame, enabled); };
