@@ -35,7 +35,41 @@ public static class HeadShapes
         new HeadShape("Dog", Through(Corner(4, 10), (22, 2), (50, 0), (78, 2), Corner(96, 10), (100, 46), (92, 76), (70, 96), (50, 100), (30, 96), (8, 76), (0, 46)), 1.0, "#D9B38C")
     };
 
-    public static HeadShape Find(string name) => All.FirstOrDefault(shape => shape.Name == name) ?? All[0];
+    // A turned head: the jaw swings toward the side the head faces and the far cheek narrows.
+    private static PathNode[] ThreeQuarter(PathNode[] nodes) => nodes.Select(n =>
+    {
+        var t = n.Y / 100;
+        var far = n.X > 50;
+        var fx = far ? 0.84 : 0.93;
+        var x = 50 + (n.X - 50) * fx - 10 * t * t;
+        var skew = -20 * t / 100;
+        return new PathNode(x, n.Y, n.InX * fx + n.InY * skew, n.InY, n.OutX * fx + n.OutY * skew, n.OutY);
+    }).ToArray();
+
+    private static PathNode[] Flip(PathNode[] nodes) => nodes.Select(n => n with { X = 100 - n.X, InX = -n.InX, OutX = -n.OutX }).ToArray();
+
+    // Profiles face left: forehead, brow, nose and lip line run down the left edge to the chin; the skull and neck fill the right.
+    private static PathNode[] Profile() => Through((50, 0), (76, 6), (94, 24), (100, 46), (96, 68), (86, 84), (70, 94), (50, 98), (32, 100), (18, 92), (10, 74), (6, 56), (7, 40), (10, 24), (26, 6));
+
+    /// <summary>Heads for a view: the front heads turned three-quarters, or side profiles. Names read "Anime 3/4 Left".</summary>
+    public static IReadOnlyList<HeadShape> ForView(string view)
+    {
+        if (view == FaceViews.Front || !FaceViews.All.Contains(view)) return All;
+        var right = FaceViews.FacesRight(view);
+        if (FaceViews.IsThreeQuarter(view))
+            return All.Select(shape => new HeadShape($"{shape.Name} {view}", right ? Flip(ThreeQuarter(shape.Nodes)) : ThreeQuarter(shape.Nodes), shape.Aspect, shape.Fill)).ToArray();
+        var profile = Profile();
+        if (right) profile = Flip(profile);
+        return new[]
+        {
+            new HeadShape($"Anime {view}", profile, 1.1, "#FBDCC6"),
+            new HeadShape($"Adult {view}", profile, 1.25, Skin),
+            new HeadShape($"Chibi {view}", profile, 0.95, "#FBDCC6")
+        };
+    }
+
+    public static HeadShape Find(string name) =>
+        All.FirstOrDefault(shape => shape.Name == name) ?? FaceViews.All.Skip(1).SelectMany(ForView).FirstOrDefault(shape => shape.Name == name) ?? All[0];
 
     internal readonly record struct Spot(double X, double Y, bool Corner)
     {

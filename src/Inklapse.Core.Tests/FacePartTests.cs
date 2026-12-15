@@ -121,4 +121,32 @@ public class FacePartTests
                 Assert.All(parts, part => Assert.True(part.Width >= 10 && part.Height >= 10, $"{set.Style} {set.Name} {part.Name}: {part.Width:0.0}x{part.Height:0.0}"));
             }
     }
+    [Fact]
+    public void Turned_views_place_valid_parts_and_heads()
+    {
+        foreach (var view in FaceViews.All)
+        {
+            foreach (var set in FaceParts.Sets.Select(set => FaceViews.Apply(set, view)))
+                foreach (var width in new[] { 20.0, 60.0, 300.0 })
+                {
+                    var parts = FaceParts.PlaceAt(set, width, 640, 360, 640, Guid.NewGuid(), null);
+                    Assert.All(parts, part => Assert.True(part.Width >= 10 && part.Height >= 10 && double.IsFinite(part.X), $"{view} {set.Style} {set.Name} {part.Name}: {part.Width:0.0}x{part.Height:0.0}"));
+                }
+            Assert.NotEmpty(HeadShapes.ForView(view));
+            Assert.All(HeadShapes.ForView(view), head => Assert.Equal(head.Name, HeadShapes.Find(head.Name).Name));
+        }
+    }
+
+    [Fact]
+    public void Side_views_show_one_eye_and_turned_views_mirror()
+    {
+        var eye = FaceParts.Find("Eye", "Detailed Anime")!;
+        Assert.False(FaceViews.Apply(eye, "Side Left").Pair);
+        Assert.True(FaceViews.Apply(eye, "3/4 Left").Pair);
+        var left = FaceViews.Apply(eye, "3/4 Left");
+        var right = FaceViews.Apply(eye, "3/4 Right");
+        Assert.Equal(-right.Shift, left.Shift);
+        Assert.NotEqual(left.FarIsLeft, right.FarIsLeft);
+        Assert.Equal("Detailed Anime", FaceViews.Apply(FaceParts.Find("Nose", "Detailed Anime")!, "Side Right").Style);
+    }
 }

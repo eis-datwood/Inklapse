@@ -60,6 +60,9 @@ public sealed class CharacterLibraryPanel : Border
         libraryColumn.Children.Add(detail);
         libraryColumn.Children.Add(Wrapped(place, deleteCharacter));
         var styleBox = new ComboBox { ItemsSource = FaceParts.Styles, SelectedIndex = 0, HorizontalAlignment = HorizontalAlignment.Stretch };
+        var viewBox = new ComboBox { ItemsSource = FaceViews.All, SelectedIndex = 0, HorizontalAlignment = HorizontalAlignment.Stretch };
+        var headTiles = new WrapPanel { Orientation = Orientation.Horizontal, ItemSpacing = 8, LineSpacing = 8 };
+        string View() => viewBox.SelectedItem as string ?? FaceViews.Front;
         // A gallery of every drawing in the chosen style: pick the exact one to place, and see it before you do.
         var gallery = new StackPanel { Spacing = 8 };
         void ShowStyle()
@@ -68,7 +71,7 @@ public sealed class CharacterLibraryPanel : Border
             var style = styleBox.SelectedItem as string ?? "";
             foreach (var feature in FaceParts.Features)
             {
-                if (FaceParts.Find(feature, style) is not { } set || !FaceParts.Has(feature, style)) continue;
+                if (FaceParts.Find(feature, style, View()) is not { } set || !FaceParts.Has(feature, style)) continue;
                 var tiles = new WrapPanel { Orientation = Orientation.Horizontal, ItemSpacing = 6, LineSpacing = 6 };
                 for (var i = 0; i < set.Variants.Length; i++)
                 {
@@ -79,7 +82,9 @@ public sealed class CharacterLibraryPanel : Border
                     {
                         canvas.BeginFacePlacement(set, index);
                         var noun = FaceParts.Plural(set.Name).ToLowerInvariant();
-                        status.Text = canvas.PlacingFace == null ? "Could not start placing that." : set.Pair
+                        status.Text = canvas.PlacingFace == null ? "Could not start placing that." : set.View != FaceViews.Front
+                            ? $"Move over the head to preview. The {noun} snap to the {set.View} position, so just choose the height, then click. Esc or right-click cancels."
+                            : set.Pair
                             ? $"Move over the head to preview, then click where the {noun} go on one side. The other side mirrors. Esc or right-click cancels."
                             : $"Move over the head to preview, then click where the {noun} goes. Esc or right-click cancels.";
                     };
@@ -91,21 +96,28 @@ public sealed class CharacterLibraryPanel : Border
         }
         styleBox.SelectionChanged += (_, _) => ShowStyle();
         ShowStyle();
+        void ShowHeads()
+        {
+            headTiles.Children.Clear();
+            foreach (var shape in HeadShapes.ForView(View()))
+            {
+                var captured = shape.Name;
+                var label = View() == FaceViews.Front ? shape.Name : shape.Name[..^(View().Length + 1)];
+                var tile = new Button
+                {
+                    Content = new StackPanel { Spacing = 2, Children = { HeadTile(shape), new TextBlock { Text = label, FontSize = 12, HorizontalAlignment = HorizontalAlignment.Center, Foreground = Brush.Parse("#C9CFDD") } } },
+                    Padding = new Thickness(4), Background = Brushes.Transparent
+                };
+                ToolTip.SetTip(tile, $"Add a {label.ToLowerInvariant()} head" + (View() == FaceViews.Front ? "" : $" ({View()})"));
+                tile.Click += (_, _) => status.Text = canvas.AddHead(captured);
+                headTiles.Children.Add(tile);
+            }
+        }
+        viewBox.SelectionChanged += (_, _) => { ShowHeads(); ShowStyle(); };
+        ShowHeads();
         var faceButtons = gallery;
         canvas.FacePlacementEnded += message => status.Text = message;
-        var headTiles = new WrapPanel { Orientation = Orientation.Horizontal, ItemSpacing = 8, LineSpacing = 8 };
-        foreach (var shape in HeadShapes.All)
-        {
-            var captured = shape.Name;
-            var tile = new Button
-            {
-                Content = new StackPanel { Spacing = 2, Children = { HeadTile(shape), new TextBlock { Text = shape.Name, FontSize = 12, HorizontalAlignment = HorizontalAlignment.Center, Foreground = Brush.Parse("#C9CFDD") } } },
-                Padding = new Thickness(4), Background = Brushes.Transparent
-            };
-            ToolTip.SetTip(tile, $"Add a {shape.Name.ToLowerInvariant()} head");
-            tile.Click += (_, _) => status.Text = canvas.AddHead(captured);
-            headTiles.Children.Add(tile);
-        }
+        faceColumn.Children.Add(Section("View", "Which way the head faces. Heads and face parts below are drawn for this view, and parts snap to the right spot on a turned head.", viewBox));
         faceColumn.Children.Add(Section("Start a character", "Faces hang from a head. Click a shape to add it (or draw your own), then place eyes, brows and a mouth on it. Click again for a second character.", headTiles));
         faceColumn.Children.Add(Section("Colors", "Recolor the selected face (or every face when nothing is selected) in one click.",
             ColorRow("Hair", DrawingCanvas.FaceColorPart.Hair, new[] { "#2B2B33", "#5B3A29", "#8A5A3C", "#C9A24B", "#E8D8A0", "#B33A3A", "#E5679A", "#5F8BE0", "#8E6AD8", "#E8E8F0" }),

@@ -9,7 +9,8 @@ public sealed record FaceVariant(string Name, PathNode[] Nodes, bool Closed, str
 /// A feature of a face with several drawings to swap between. A pair (eyes, brows, cheeks) is placed twice, mirrored. <c>Width</c> and <c>Height</c> are the box
 /// each drawing is made in (<c>Style</c> groups sets that match, such as Human, Anime or Cat); <c>FromCentreX</c>, <c>AtY</c> and <c>RelativeWidth</c> say where it sits on the part it is placed on (fractions of that part's box).
 /// </summary>
-public sealed record FaceSet(string Name, bool Pair, double Width, double Height, double FromCentreX, double AtY, double RelativeWidth, FaceVariant[] Variants, string Style = "Cartoon", bool Behind = false);
+public sealed record FaceSet(string Name, bool Pair, double Width, double Height, double FromCentreX, double AtY, double RelativeWidth, FaceVariant[] Variants, string Style = "Cartoon", bool Behind = false,
+    double Shift = 0, double FarScale = 1, bool FarIsLeft = false, string View = "Front");
 
 /// <summary>A starter library of eyes, brows, noses and mouths that drop onto a head as swap sets, ready to cut between.</summary>
 public static partial class FaceParts
@@ -259,6 +260,9 @@ public static partial class FaceParts
     public static FaceSet? Find(string name, string? style = null) =>
         (style == null ? null : InStyle(name, style)) ?? Sets.FirstOrDefault(set => set.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
 
+    /// <summary>The set for a feature in a style as drawn and placed in a view (see <see cref="FaceViews"/>).</summary>
+    public static FaceSet? Find(string name, string? style, string view) => Find(name, style) is { } set ? FaceViews.Apply(set, view) : null;
+
     /// <summary>True when the style has this feature (its own, or the shared animal one).</summary>
     public static bool Has(string name, string style) => InStyle(name, style) != null;
 
@@ -279,6 +283,7 @@ public static partial class FaceParts
     public static (double X, double Y, double CentreLine, double Width) DefaultSpot(FaceSet set, double partX, double partY, double partWidth, double partHeight)
     {
         var line = partX + partWidth / 2;
+        line += partWidth * set.Shift;
         return (set.Pair ? line - partWidth * set.FromCentreX : line, partY + partHeight * set.AtY, line, partWidth * set.RelativeWidth);
     }
 
@@ -303,12 +308,18 @@ public static partial class FaceParts
         var boxHeight = set.Height * scale;
         var result = new List<CanvasObject>();
         Guid? holder = parent;
-        var sides = new[] { (Label: "", X: x, Mirrored: false) };
+        var sides = new[] { (Label: "", X: x, Mirrored: false, Factor: 1.0) };
         if (set.Pair)
         {
             var left = x <= centreLine;
             var other = 2 * centreLine - x;
-            sides = new[] { (Label: " L", X: left ? x : other, Mirrored: false), (Label: " R", X: left ? other : x, Mirrored: true) };
+            // The far side of a turned head is narrower (never below the 10-wide minimum a saved shape needs).
+            double Narrow(double factor) => Math.Max(factor, 10.0 / (set.Width * scale));
+            sides = new[]
+            {
+                (Label: " L", X: left ? x : other, Mirrored: false, Factor: set.FarIsLeft ? Narrow(set.FarScale) : 1.0),
+                (Label: " R", X: left ? other : x, Mirrored: true, Factor: set.FarIsLeft ? 1.0 : Narrow(set.FarScale))
+            };
             var span = Math.Abs(other - x);
             // Saved projects need every object to be at least 10 x 10, so the thin anchor line sits in a 10-high box.
             var anchorWidth = Math.Max(10, span + 4);
@@ -317,21 +328,23 @@ public static partial class FaceParts
             result.Add(anchor);
             holder = anchor.Id;
         }
-        foreach (var (label, centreX, mirrored) in sides)
+        foreach (var (label, centreX, mirrored, factor) in sides)
         {
+            var sideWidth = boxWidth * factor;
+            PathNode Fit(PathNode n) => new(n.X * scale * factor, n.Y * scale, n.InX * scale * factor, n.InY * scale, n.OutX * scale * factor, n.OutY * scale);
             var swapName = set.Name + label;
             for (var i = 0; i < set.Variants.Length; i++)
             {
                 var variant = set.Variants[i];
                 var nodes = mirrored ? Mirror(variant.Nodes, set.Width) : variant.Nodes;
-                result.Add(new CanvasObject(Guid.NewGuid(), ObjectKinds.Shape, centreX - boxWidth / 2, y - boxHeight / 2, boxWidth, boxHeight,
+                result.Add(new CanvasObject(Guid.NewGuid(), ObjectKinds.Shape, centreX - sideWidth / 2, y - boxHeight / 2, sideWidth, boxHeight,
                     Name: $"{swapName} {(set.Style == "Cartoon" ? "" : set.Style + " ")}{variant.Name}", Group: group, Parent: holder, Opacity: i == first ? 1 : 0, SwapSet: swapName,
-                    Nodes: nodes.Select(n => new PathNode(n.X * scale, n.Y * scale, n.InX * scale, n.InY * scale, n.OutX * scale, n.OutY * scale)).ToArray(),
+                    Nodes: nodes.Select(Fit).ToArray(),
                     PathClosed: variant.Closed, FillColor: variant.Fill, StrokeColor: variant.Stroke, StrokeWidth: variant.Stroke == null ? 0 : variant.StrokeWidth * scale,
-                    SourceWidth: boxWidth, SourceHeight: boxHeight,
+                    SourceWidth: sideWidth, SourceHeight: boxHeight,
                     Layers: variant.Layers?.Select(layer => layer with
                     {
-                        Nodes = (mirrored ? Mirror(layer.Nodes, set.Width) : layer.Nodes).Select(n => new PathNode(n.X * scale, n.Y * scale, n.InX * scale, n.InY * scale, n.OutX * scale, n.OutY * scale)).ToArray(),
+                        Nodes = (mirrored ? Mirror(layer.Nodes, set.Width) : layer.Nodes).Select(Fit).ToArray(),
                         StrokeWidth = layer.StrokeWidth * scale
                     }).ToArray()));
             }

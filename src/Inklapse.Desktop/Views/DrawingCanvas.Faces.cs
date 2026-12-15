@@ -65,6 +65,12 @@ public sealed partial class DrawingCanvas
     {
         var width = target != null ? target.Width * set.RelativeWidth : DocumentWidth / 3 * set.RelativeWidth;
         var line = set.Pair ? (target != null ? target.X + target.Width / 2 : DocumentWidth / 2) : point.X;
+        // On a turned head the part snaps to where it belongs for that view; the pointer only chooses the height.
+        if (set.View != FaceViews.Front && target != null)
+        {
+            var centre = target.X + target.Width / 2 + set.Shift * target.Width;
+            return FaceParts.PlaceAt(set, width, set.Pair ? centre - target.Width * set.FromCentreX : centre, point.Y, centre, target.Id, target.Group, PlacingVariant);
+        }
         return FaceParts.PlaceAt(set, width, point.X, point.Y, line, target?.Id, target?.Group, PlacingVariant);
     }
 

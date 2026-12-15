@@ -345,6 +345,30 @@ internal static class DetailedFaces
         }
     };
 
+    private const string NoseLine = "#B07468";
+
+    private static FaceVariant NoseLineVariant(string name, params PathNode[] nodes) => new(name, nodes, false, null, NoseLine, 1.5);
+
+    /// <summary>Noses for a head turned three-quarters to the left: a long bridge curving into a hook, with a short mark for the far nostril.</summary>
+    internal static readonly FaceVariant[] ThreeQuarterNoses =
+    {
+        NoseLineVariant("Hook J", new PathNode(6, 1.5, 0, 0, 1, 3), new PathNode(9, 8, 0, -3, -1, 1), new PathNode(6, 9.5, 2, 0, 0, 0)),
+        new FaceVariant("Wing J", new[] { new PathNode(7, 1.5, 0, 0, 1, 3), new PathNode(10, 7.5, 0, -3, -1, 1), new PathNode(7.5, 9, 2, 0, 0, 0) }, false, null, NoseLine, 1.5,
+            new[] { Stroke(FaceParts.Curve(1.5, 9, 5.5, 9, 1.2), NoseLine, 1.3) }),
+        new FaceVariant("Shadow", new[] { new PathNode(10, 2, 0, 0, -1.5, 4), new PathNode(5, 9.5, 0, -3, 3, 0), new PathNode(9, 8, -1, 1, 0, -3.5) }, true, "#8A5A4C", null, 0),
+        NoseLineVariant("Curve", new PathNode(8, 2, 0, 0, 2, 2.5), new PathNode(8, 9.5, 0, -2.5, 0, 0)),
+        NoseLineVariant("Tick", new PathNode(9, 4, 0, 0, 0, 0), new PathNode(7.5, 9, 0, 0, 0, 0))
+    };
+
+    /// <summary>Noses for a head in side view facing left: the bridge runs down to the tip, which points out past the face.</summary>
+    internal static readonly FaceVariant[] SideNoses =
+    {
+        NoseLineVariant("Point", new PathNode(9, 1, 0, 0, -2, 3), new PathNode(2.5, 8, 1.5, -3, 0, 1.5), new PathNode(8, 10.5, -2, 0, 0, 0)),
+        NoseLineVariant("Soft", new PathNode(8, 1, 0, 0, -1, 3), new PathNode(3.5, 7.5, 0.5, -2, 0, 1), new PathNode(7, 9.5, -2, 0, 0, 0)),
+        new FaceVariant("Button", Ell(5, 7, 2.6, 2.4), true, "#F0C3B2", NoseLine, 1.2),
+        NoseLineVariant("Long", new PathNode(10, 0.8, 0, 0, -2, 4), new PathNode(1.8, 9, 1.8, -3.5, 0, 1.2), new PathNode(8, 11, -2.5, 0, 0, 0))
+    };
+
     private static FaceVariant LipsMouth(string name, double lift)
     {
         var upper = new[]
