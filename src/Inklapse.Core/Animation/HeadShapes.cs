@@ -49,6 +49,29 @@ public static class HeadShapes
         return new PathNode(x, n.Y, n.InX * fx + n.InY * skew, n.InY, n.OutX * fx + n.OutY * skew, n.OutY);
     }).ToArray();
 
+    // A head turned three-quarters to the left, drawn as a head rather than squeezed from the front one: the near cheek and jaw come forward, the jaw angle turns into
+    // a clear corner on that side, and the chin sits toward the way the head faces. squareJaw gives a male jaw a corner at the angle and a broader chin.
+    private static PathNode[] QuarterOutline(double chinX, double jawX, double cheekX, bool squareJaw = false)
+    {
+        Spot jaw = squareJaw ? Corner(jawX, 84) : (jawX, 83);
+        var chinLeft = squareJaw ? (chinX - 4, 99) : (chinX - 12, 94);
+        var chinRight = squareJaw ? (chinX + 22, 99) : (chinX + 18, 98);
+        return Through((46, 0), (72, 4), (91, 18), (98, 40), (96, 62), (85, 80), (68, 93), chinRight, (chinX, 100), chinLeft, jaw, (cheekX, 62), (3, 44), (6, 26), (15, 10), (30, 2));
+    }
+
+    // The jaw plane: a line from the ear down to the chin, as drawn on turned heads.
+    private static ShapeLayer JawLine(double chinX, double jawX, double cheekX) =>
+        new(new[] { new PathNode(cheekX + 14, 54, 0, 0, 1, 9), new PathNode(jawX + 14, 84, -1, -8, 4, 4), new PathNode(chinX + 8, 97, -6, -2, 0, 0) }, false, null, "#27304A", 1.6, 0.45);
+
+    private static readonly IReadOnlyDictionary<string, (double Chin, double Jaw, double Cheek, bool Square)> QuarterHeads = new Dictionary<string, (double, double, double, bool)>
+    {
+        ["Female"] = (36, 13, 6, false),
+        ["Male"] = (32, 8, 3, true),
+        ["Anime"] = (32, 14, 6, false),
+        ["Adult"] = (34, 11, 5, false),
+        ["Chibi"] = (40, 16, 7, false)
+    };
+
     private static PathNode[] Flip(PathNode[] nodes) => nodes.Select(n => n with { X = 100 - n.X, InX = -n.InX, OutX = -n.OutX }).ToArray();
 
     // Profiles face left: forehead, brow, nose and lip line run down the left edge to the chin; the skull and neck fill the right.
@@ -109,6 +132,13 @@ public static class HeadShapes
         if (FaceViews.IsThreeQuarter(view))
             return All.Select(shape =>
             {
+                if (QuarterHeads.TryGetValue(shape.Name, out var drawn))
+                {
+                    var outline = QuarterOutline(drawn.Chin, drawn.Jaw, drawn.Cheek, drawn.Square);
+                    var jawLine = JawLine(drawn.Chin, drawn.Jaw, drawn.Cheek);
+                    if (right) { outline = Flip(outline); jawLine = jawLine with { Nodes = Flip(jawLine.Nodes) }; }
+                    return new HeadShape($"{shape.Name} {view}", outline, shape.Aspect, shape.Fill, (Shading(outline, !right, 13) ?? Array.Empty<ShapeLayer>()).Append(jawLine).ToArray());
+                }
                 var turned = right ? Flip(ThreeQuarter(shape.Nodes)) : ThreeQuarter(shape.Nodes);
                 return new HeadShape($"{shape.Name} {view}", turned, shape.Aspect, shape.Fill, Shading(turned, !right, 13));
             }).ToArray();
