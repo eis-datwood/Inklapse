@@ -10,11 +10,12 @@ public static class CursorFactory
 {
     private const int Size = 32;
 
-    private static Cursor? zoomIn, zoomOut, rotate;
+    private static Cursor? zoomIn, zoomOut, rotate, bucket;
 
     public static Cursor ZoomIn => zoomIn ??= Magnifier(plus: true);
     public static Cursor ZoomOut => zoomOut ??= Magnifier(plus: false);
     public static Cursor Rotate => rotate ??= RotateArrow();
+    public static Cursor Bucket => bucket ??= PaintBucket();
 
     private static Cursor Create(Action<SKCanvas> draw, PixelPoint hotSpot)
     {
@@ -41,6 +42,32 @@ public static class CursorFactory
         shape(canvas, halo);
         shape(canvas, core);
     }
+
+    /// <summary>A tipped paint bucket with a drop falling from its lip; the click point is the drop, where the paint lands.</summary>
+    private static Cursor PaintBucket() => Create(canvas =>
+    {
+        canvas.Save();
+        canvas.Translate(18, 13);
+        canvas.RotateDegrees(-28);
+        using var body = new SKPath();
+        body.MoveTo(-8, -5); body.LineTo(8, -5); body.LineTo(5, 9); body.LineTo(-5, 9); body.Close();
+        using (var fill = new SKPaint { IsAntialias = true, Style = SKPaintStyle.Fill, Color = new SKColor(236, 238, 244) }) canvas.DrawPath(body, fill);
+        using (var paint = new SKPaint { IsAntialias = true, Style = SKPaintStyle.Fill, Color = new SKColor(86, 140, 232) }) canvas.DrawOval(new SKRect(-7.5f, -7.5f, 7.5f, -2.5f), paint);
+        Outlined(canvas, (c, paint) =>
+        {
+            c.DrawPath(body, paint);
+            c.DrawOval(new SKRect(-8, -7.5f, 8, -2.5f), paint);
+            using var handle = new SKPath();
+            handle.AddArc(new SKRect(-8, -13, 8, -1), 200, 140);
+            c.DrawPath(handle, paint);
+        }, 1.5f);
+        canvas.Restore();
+        // The drop, falling from the lip of the bucket.
+        using var drop = new SKPath();
+        drop.MoveTo(5, 21); drop.CubicTo(7.5f, 24, 7.5f, 25.5f, 5, 27.5f); drop.CubicTo(2.5f, 25.5f, 2.5f, 24, 5, 21); drop.Close();
+        Outlined(canvas, (c, paint) => c.DrawPath(drop, paint), 1.1f);
+        using (var fill = new SKPaint { IsAntialias = true, Style = SKPaintStyle.Fill, Color = new SKColor(86, 140, 232) }) canvas.DrawPath(drop, fill);
+    }, new PixelPoint(5, 27));
 
     private static Cursor Magnifier(bool plus) => Create(canvas =>
     {

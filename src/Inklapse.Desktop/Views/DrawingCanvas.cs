@@ -1057,6 +1057,7 @@ public sealed partial class DrawingCanvas : Control
         }
         else if (Tool == DrawingTool.Zoom && !IsPlaying) { Cursor = e.KeyModifiers.HasFlag(KeyModifiers.Alt) ? CursorFactory.ZoomOut : CursorFactory.ZoomIn; marqueeCursorSet = true; }
         else if (MarqueeToolActive && !IsPlaying) { Cursor = MarqueeCursor(pointerPosition); marqueeCursorSet = true; }
+        else if (Tool == DrawingTool.PaintBucket && !IsPlaying) { Cursor = CursorFactory.Bucket; marqueeCursorSet = true; }
         else if (Tool == DrawingTool.Pen && !IsPlaying) { Cursor = CursorOfType(StandardCursorType.Cross); marqueeCursorSet = true; }
         else if (Tool == DrawingTool.NodeEdit && !IsPlaying) { Cursor = NodeEditCursor(pointerPosition) ?? CursorOfType(StandardCursorType.Arrow); marqueeCursorSet = true; }
         else if (marqueeCursorSet && Tool != DrawingTool.Select) { Cursor = null; marqueeCursorSet = false; }
